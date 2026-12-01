@@ -100,8 +100,42 @@ impl GQLAstBuilder {
                 patterns,
                 span: span.clone(),
             },
+            where_clause: None,
             span: span.clone(),
         })
+    }
+
+    /// Appends the pipeline steps of one MATCH graph pattern.
+    ///
+    /// A mandatory MATCH becomes a MATCH step followed by a FILTER step for its
+    /// WHERE clause. An OPTIONAL MATCH keeps its WHERE clause inside the
+    /// `MatchClause`, because the condition is part of the optional pattern: a
+    /// FILTER after it would drop the rows that the OPTIONAL MATCH must keep.
+    pub(super) fn push_match_steps(
+        pipeline: &mut Vec<QueryStep>,
+        graph_pattern: &GraphPatternContextAll,
+        optional: bool,
+        span: &Span,
+    ) -> GqlResult<()> {
+        let mut match_clause = Self::build_match_clause(graph_pattern, optional)?;
+        let where_clause = graph_pattern
+            .graphPatternWhereClause()
+            .map(|where_ctx| Self::build_where_clause_from_context(&where_ctx))
+            .transpose()?;
+
+        if optional {
+            match_clause.where_clause = where_clause;
+            pipeline.push(QueryStep::Match(match_clause));
+        } else {
+            pipeline.push(QueryStep::Match(match_clause));
+            if let Some(where_clause) = where_clause {
+                pipeline.push(QueryStep::Filter(FilterClause {
+                    condition: where_clause.condition,
+                    span: span.clone(),
+                }));
+            }
+        }
+        Ok(())
     }
 
     /// Function to build a PropertyAccess from a PropertyAccessContext, extracting the object and property expressions from the context, building the corresponding Expressions for each, and returning the resulting PropertyAccess. If the CST structure does not match the expected format for a property access, it returns a parse error indicating that the CST is not valid.

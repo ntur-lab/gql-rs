@@ -197,6 +197,12 @@ pub(super) fn validate_match_clause(
             }
         }
     }
+
+    if let Some(where_clause) = &clause.where_clause {
+        validate_expression(&where_clause.condition, declared_variables)?;
+        validate_predicate_condition_type(&where_clause.condition, declared_variables, "OPTIONAL MATCH WHERE")?;
+        check_no_aggregates_in_where(&where_clause.condition)?;
+    }
     Ok(())
 }
 

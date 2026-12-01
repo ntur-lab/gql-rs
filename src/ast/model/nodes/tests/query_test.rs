@@ -42,6 +42,7 @@ fn match_step() -> QueryStep {
             patterns: vec![],
             span: span(),
         },
+        where_clause: None,
         span: span(),
     })
 }

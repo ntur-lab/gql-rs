@@ -58,6 +58,7 @@ fn match_clause_registers_variables_and_rejects_bad_shapes() {
             patterns: vec![valid_path],
             span: span(),
         },
+        where_clause: None,
         span: span(),
     };
     let mut declared = HashSet::new();
@@ -75,6 +76,7 @@ fn match_clause_registers_variables_and_rejects_bad_shapes() {
             ])],
             span: span(),
         },
+        where_clause: None,
         span: span(),
     };
     assert!(validate_match_clause(&bad_clause, &mut HashSet::new()).is_err());

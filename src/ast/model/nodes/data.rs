@@ -258,6 +258,14 @@ pub struct MatchClause {
     pub optional: bool,
     /// Match payload.
     pub match_clause: MatchClauseItem,
+    /// WHERE condition of an OPTIONAL MATCH.
+    ///
+    /// It belongs to the optional pattern: matches that fail it are discarded
+    /// before deciding whether the incoming row is kept with NULL bindings.
+    /// The WHERE of a mandatory MATCH is emitted as a separate FILTER step
+    /// instead, so this is always `None` when `optional` is false.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub where_clause: Option<WhereClause>,
     /// Source range covered by this AST node.
     pub span: Span,
 }

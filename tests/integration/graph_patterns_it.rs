@@ -680,3 +680,63 @@ fn test_path_pattern_multiset_sets_alternation_metadata() {
     assert_eq!(alternation.operator, PathAlternationOperator::MultisetAlternation);
     assert_eq!(alternation.alternatives.len(), 2);
 }
+
+fn basic_pipeline(query: &str) -> Vec<QueryStep> {
+    let mut analyzer = DefaultGQLQueryAnalyzer::new();
+    analyzer
+        .exec(query)
+        .unwrap_or_else(|error| panic!("query: {query}, error: {error}"));
+    let ast = analyzer.get_ast().expect("ast must be available");
+    let Statement::Query(Query::Basic(query)) = &ast.statement else {
+        panic!("expected basic query statement");
+    };
+    query.pipeline.clone()
+}
+
+#[test]
+fn optional_match_keeps_its_where_clause_inside_the_match() {
+    let pipeline = basic_pipeline(
+        "MATCH (n) WHERE n.name = 'a' OPTIONAL MATCH (n)-[r]-(m) WHERE m.name = 'b' RETURN n, r, m",
+    );
+
+    // MATCH, then FILTER for its WHERE, then OPTIONAL MATCH holding its own WHERE.
+    assert!(matches!(&pipeline[0], QueryStep::Match(m) if !m.optional && m.where_clause.is_none()));
+    assert!(matches!(&pipeline[1], QueryStep::Filter(_)));
+    let QueryStep::Match(optional_match) = &pipeline[2] else {
+        panic!("expected OPTIONAL MATCH as third pipeline step, got {:?}", pipeline[2]);
+    };
+    assert!(optional_match.optional);
+    let where_clause = optional_match
+        .where_clause
+        .as_ref()
+        .expect("OPTIONAL MATCH must keep its WHERE clause");
+    assert!(matches!(where_clause.condition, Expression::Binary(_)));
+    assert!(
+        !pipeline[3..].iter().any(|step| matches!(step, QueryStep::Filter(_))),
+        "the WHERE of an OPTIONAL MATCH must not become a FILTER step"
+    );
+}
+
+#[test]
+fn filter_after_optional_match_stays_a_filter_step() {
+    let pipeline = basic_pipeline("MATCH (n) OPTIONAL MATCH (n)-[r]-(m) FILTER m.name = 'b' RETURN n");
+
+    assert!(matches!(&pipeline[1], QueryStep::Match(m) if m.optional && m.where_clause.is_none()));
+    assert!(matches!(&pipeline[2], QueryStep::Filter(_)));
+}
+
+#[test]
+fn optional_match_where_is_validated() {
+    let mut analyzer = DefaultGQLQueryAnalyzer::new();
+    let result = analyzer.exec("MATCH (n) OPTIONAL MATCH (n)-[r]-(m) WHERE x.name = 'b' RETURN n");
+    assert!(
+        matches!(result, Err(GqlError::Validation { .. })),
+        "undeclared variable must be rejected, got {result:?}"
+    );
+    assert!(
+        analyzer
+            .exec("MATCH (n) OPTIONAL MATCH (n)-[r]-(m) WHERE count(m) > 1 RETURN n")
+            .is_err(),
+        "aggregates are not allowed in WHERE"
+    );
+}
