@@ -794,6 +794,29 @@ pub(super) fn validate_page_value(name: &str, value: &PageValue) -> Result<(), G
     Ok(())
 }
 
+/// Returns the type to compare with the test expression of a simple CASE.
+///
+/// A plain WHEN value is compared as it is. A partial comparison (`WHEN < 5`)
+/// is completed with the test expression as its left operand, so its right
+/// operand is the value to compare. Partial predicates such as `WHEN IS NULL`
+/// or `WHEN IS TYPED INT` apply to a test value of any type: there is nothing
+/// to compare.
+fn simple_case_when_value_type(
+    when_value: &Expression,
+    inferred: &HashMap<String, TypeSpec>,
+    declared_variables: &HashSet<String>,
+) -> Option<TypeSpec> {
+    match when_value {
+        Expression::WhenOperand(operand) => match &operand.kind {
+            WhenOperandKind::Comparison { right, .. } => {
+                infer_expression_type(right, inferred, Some(declared_variables))
+            }
+            _ => None,
+        },
+        other => infer_expression_type(other, inferred, Some(declared_variables)),
+    }
+}
+
 /// Function to validate CASE branches and optional ELSE expressions.
 pub(super) fn validate_case_expression(
     case_expression: &CaseExpression,
@@ -811,7 +834,7 @@ pub(super) fn validate_case_expression(
                     validate_expression(when_value, declared_variables)?;
                     if let (Some(t), Some(w)) = (
                         test_type.clone(),
-                        infer_expression_type(when_value, &inferred, Some(declared_variables)),
+                        simple_case_when_value_type(when_value, &inferred, declared_variables),
                     ) && !are_comparison_types_compatible(&t, &w)
                     {
                         return Err(validation_err(
