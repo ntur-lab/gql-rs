@@ -492,4 +492,22 @@ mod structural_expression_tests {
             ));
         }
     }
+
+    #[test]
+    fn simple_case_accepts_partial_when_operands() {
+        for query in [
+            "RETURN CASE 7 WHEN < 5 THEN 'small' WHEN >= 5 THEN 'big' END",
+            "RETURN CASE 7 WHEN IS NULL THEN 'null' ELSE 'not null' END",
+            "RETURN CASE 7 WHEN IS TYPED INT THEN 'int' END",
+        ] {
+            let expression = single_return_expression(query);
+            assert!(matches!(expression, Expression::Case(_)), "query: {query}");
+        }
+    }
+
+    #[test]
+    fn simple_case_still_rejects_incompatible_when_values() {
+        assert!(analyze("RETURN CASE 7 WHEN < 'five' THEN 'small' END").is_err());
+        assert!(analyze("RETURN CASE 7 WHEN 'seven' THEN 'equal' END").is_err());
+    }
 }
