@@ -474,7 +474,19 @@ pub(super) fn validate_next_statement(
     next_stmt: &NextStatement,
     declared_variables: &mut HashSet<String>,
 ) -> Result<(), GqlError> {
-    validate_statement(&next_stmt.source_statement, declared_variables)?;
+    // NEXT passes on the result of its source statement. When the source query returns
+    // named columns, the statement after NEXT sees exactly those columns, aliases included
+    // (`RETURN n AS x NEXT RETURN count(x)`), and no longer the variables it did not return.
+    // A source without a projection (`MATCH (n) NEXT RETURN n`) passes on its bindings.
+    match next_stmt.source_statement.as_ref() {
+        Statement::Query(query) => {
+            let outputs = validate_query_output(query, declared_variables)?;
+            if !outputs.is_empty() {
+                *declared_variables = outputs;
+            }
+        }
+        source => validate_statement(source, declared_variables)?,
+    }
 
     if let Some(yield_clause) = &next_stmt.yield_clause {
         validate_yield_clause(yield_clause)?;

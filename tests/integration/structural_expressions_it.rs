@@ -549,4 +549,14 @@ mod structural_expression_tests {
     fn reserved_words_still_need_quoting_as_binding_variables() {
         assert!(analyze("MATCH path=(a)-[r]->(b) RETURN 1").is_err());
     }
+
+    #[test]
+    fn next_passes_on_the_returned_columns_with_their_aliases() {
+        analyze("MATCH (n) RETURN n AS x NEXT RETURN count(x)").expect("an alias returned before NEXT is visible after it");
+        analyze("MATCH (n) RETURN n.name AS name NEXT RETURN name").expect("a projected property alias is visible after NEXT");
+        analyze("MATCH (n) NEXT RETURN n").expect("a source without RETURN passes on its bindings");
+
+        let error = analyze("MATCH (n) RETURN n AS x NEXT RETURN n").expect_err("a variable not returned before NEXT is not visible");
+        assert!(matches!(error, GqlError::Validation { .. }), "got {error:?}");
+    }
 }
