@@ -1758,7 +1758,7 @@ impl GQLAstBuilder {
             {
                 for scoped_var in ref_list.bindingVariableReference_all() {
                     arguments.push(Expression::Variable {
-                        name: scoped_var.get_text(),
+                        name: Self::identifier_text(&scoped_var.get_text()),
                         span: span.clone(),
                     });
                 }
@@ -1788,7 +1788,7 @@ impl GQLAstBuilder {
         let span = Self::extract_span(cst);
 
         if let Some(binding) = cst.bindingVariable() {
-            let variable_name = binding.get_text();
+            let variable_name = Self::identifier_text(&binding.get_text());
             let value_expr = cst
                 .valueExpression()
                 .ok_or_else(|| Self::parse_err("Expected valueExpression in LET".to_string()))?;
@@ -1807,6 +1807,7 @@ impl GQLAstBuilder {
                 .bindingVariable()
                 .ok_or_else(|| Self::parse_err("Expected bindingVariable in VALUE definition".to_string()))?
                 .get_text();
+            let variable_name = Self::identifier_text(&variable_name);
 
             let initializer = value_def
                 .optTypedValueInitializer()
@@ -1857,7 +1858,7 @@ impl GQLAstBuilder {
                 let alias = it
                     .yieldItemAlias()
                     .and_then(|a| a.bindingVariable())
-                    .map(|b| b.get_text().trim().to_string());
+                    .map(|b| Self::identifier_text(b.get_text().trim()));
 
                 Ok(YieldItem {
                     column_name,
