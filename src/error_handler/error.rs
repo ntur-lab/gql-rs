@@ -185,6 +185,24 @@ impl GqlError {
         }
     }
 
+    /// Appends a hint to the error message, keeping the error kind and its context.
+    pub fn with_hint(self, hint: &str) -> Self {
+        match self {
+            GqlError::Parse { message, context } => GqlError::Parse {
+                message: format!("{message}. Hint: {hint}"),
+                context,
+            },
+            GqlError::Validation { message, context } => GqlError::Validation {
+                message: format!("{message}. Hint: {hint}"),
+                context,
+            },
+            GqlError::Generic { message, context } => GqlError::Generic {
+                message: format!("{message}. Hint: {hint}"),
+                context,
+            },
+        }
+    }
+
     /// Getter methods for error message and context fields for easier access in handling code.
     pub fn message(&self) -> &str {
         match self {

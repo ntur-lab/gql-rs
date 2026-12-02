@@ -126,3 +126,63 @@ mod syntax_error_tests {
         assert!(analyzer.get_ast().is_some());
     }
 }
+
+mod syntax_error_hint_tests {
+    use gql_rs::{GqlError, parse};
+
+    fn parse_error_message(query: &str) -> String {
+        match parse(query) {
+            Err(GqlError::Parse { message, .. }) => message,
+            other => panic!("Expected a parse error for {query}, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn single_quoted_property_name_gets_a_hint() {
+        let message = parse_error_message("INSERT (p:Person {'name': 'Lorenzo'}) RETURN p");
+        assert!(message.starts_with("Syntax error at line 1"), "{message}");
+        assert!(
+            message.contains("Hint: property names are identifiers, not strings: write {name: ...} or {`name`: ...}"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn reserved_word_as_variable_gets_a_hint() {
+        let message = parse_error_message("MATCH path=(a)-[r]->(b) RETURN 1");
+        assert!(message.contains("Hint: 'path' is a reserved word"), "{message}");
+        assert!(message.contains("`path`"), "{message}");
+    }
+
+    #[test]
+    fn in_predicate_gets_a_hint() {
+        let message = parse_error_message("MATCH (n:Actor) WHERE n.age IN [40] RETURN n");
+        assert!(message.contains("Hint: GQL has no IN predicate"), "{message}");
+    }
+
+    #[test]
+    fn optional_block_without_match_gets_a_hint() {
+        let message = parse_error_message(
+            "MATCH (n) OPTIONAL { FOR relId IN [1, 2] MATCH (n)-[r]-(m) } RETURN n",
+        );
+        assert!(message.contains("Hint: an OPTIONAL { ... } block may only contain MATCH statements"), "{message}");
+    }
+
+    #[test]
+    fn unrelated_syntax_errors_get_no_hint() {
+        let message = parse_error_message("MATCH (n RETURN n");
+        assert!(!message.contains("Hint:"), "{message}");
+    }
+
+    #[test]
+    fn valid_queries_using_the_same_words_still_parse() {
+        for query in [
+            "FOR x IN [1, 2] RETURN x",
+            "MATCH `path`=(a)-[r]->(b) RETURN `path`",
+            "MATCH (n {name: 'Lorenzo'}) RETURN n",
+            "MATCH (n) OPTIONAL { MATCH (n)-[r]-(m) } RETURN n",
+        ] {
+            parse(query).unwrap_or_else(|error| panic!("{query}: {error}"));
+        }
+    }
+}
