@@ -510,4 +510,43 @@ mod structural_expression_tests {
         assert!(analyze("RETURN CASE 7 WHEN < 'five' THEN 'small' END").is_err());
         assert!(analyze("RETURN CASE 7 WHEN 'seven' THEN 'equal' END").is_err());
     }
+
+    #[test]
+    fn accent_quoted_binding_variables_are_accepted_and_unquoted() {
+        // `path` is a reserved word: the accent-quoted form is the way to use it as a variable.
+        let query = "MATCH `path`=(a)-[r]->(b) RETURN `path`";
+        let ast = analyze(query).unwrap_or_else(|error| panic!("query: {query}, error: {error}"));
+        let Statement::Query(Query::Basic(basic)) = &ast.statement else {
+            panic!("expected a basic query for: {query}");
+        };
+        let QueryStep::Match(match_clause) = &basic.pipeline[0] else {
+            panic!("expected MATCH as first step, got {:?}", basic.pipeline[0]);
+        };
+        assert_eq!(match_clause.match_clause.patterns[0].variable.as_deref(), Some("path"));
+        assert!(matches!(
+            single_return_expression(query),
+            Expression::Variable { name, .. } if name == "path"
+        ));
+
+        let expression = single_return_expression("MATCH (`my node`) RETURN `my node`.name");
+        assert_property(&expression, "my node", "name");
+
+        assert!(matches!(
+            single_return_expression("FOR `x` IN [1, 2] RETURN `x`"),
+            Expression::Variable { name, .. } if name == "x"
+        ));
+    }
+
+    #[test]
+    fn double_quoted_sequences_in_expressions_stay_string_literals() {
+        assert!(matches!(
+            single_return_expression("RETURN \"LARUS\""),
+            Expression::Literal(Literal::String(value)) if value == "LARUS"
+        ));
+    }
+
+    #[test]
+    fn reserved_words_still_need_quoting_as_binding_variables() {
+        assert!(analyze("MATCH path=(a)-[r]->(b) RETURN 1").is_err());
+    }
 }

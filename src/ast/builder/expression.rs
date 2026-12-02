@@ -426,7 +426,7 @@ impl GQLAstBuilder {
                 } else if let Some(labeled_predicate) = predicate_ctx.labeledPredicate() {
                     let variable = labeled_predicate
                         .elementVariableReference()
-                        .map(|ctx| ctx.get_text())
+                        .map(|ctx| Self::identifier_text(&ctx.get_text()))
                         .ok_or_else(|| {
                             Self::parse_err("CST not valid: elementVariableReference missing in labeledPredicate".into())
                         })?;
@@ -473,7 +473,7 @@ impl GQLAstBuilder {
                 } else if let Some(directed_predicate) = predicate_ctx.directedPredicate() {
                     let variable = directed_predicate
                         .elementVariableReference()
-                        .map(|ctx| ctx.get_text())
+                        .map(|ctx| Self::identifier_text(&ctx.get_text()))
                         .ok_or_else(|| {
                             Self::parse_err(
                                 "CST not valid: elementVariableReference missing in directedPredicate"
@@ -511,7 +511,7 @@ impl GQLAstBuilder {
                     let node_variable = source_dest_predicate
                         .nodeReference()
                         .and_then(|ctx| ctx.elementVariableReference())
-                        .map(|ctx| ctx.get_text())
+                        .map(|ctx| Self::identifier_text(&ctx.get_text()))
                         .ok_or_else(|| {
                             Self::parse_err(
                                 "CST not valid: node reference missing in source/destination predicate"
@@ -523,7 +523,7 @@ impl GQLAstBuilder {
                         let edge_variable = source_part
                             .edgeReference()
                             .and_then(|ctx| ctx.elementVariableReference())
-                            .map(|ctx| ctx.get_text())
+                            .map(|ctx| Self::identifier_text(&ctx.get_text()))
                             .ok_or_else(|| {
                                 Self::parse_err(
                                     "CST not valid: edge reference missing in sourcePredicatePart2"
@@ -562,7 +562,7 @@ impl GQLAstBuilder {
                         let edge_variable = destination_part
                             .edgeReference()
                             .and_then(|ctx| ctx.elementVariableReference())
-                            .map(|ctx| ctx.get_text())
+                            .map(|ctx| Self::identifier_text(&ctx.get_text()))
                             .ok_or_else(|| {
                                 Self::parse_err(
                                     "CST not valid: edge reference missing in destinationPredicatePart2"
@@ -604,7 +604,7 @@ impl GQLAstBuilder {
                         .elementVariableReference_all()
                         .into_iter()
                         .map(|ctx| Expression::Variable {
-                            name: ctx.get_text(),
+                            name: Self::identifier_text(&ctx.get_text()),
                             span: span.clone(),
                         })
                         .collect::<Vec<_>>();
@@ -620,7 +620,7 @@ impl GQLAstBuilder {
                         .elementVariableReference_all()
                         .into_iter()
                         .map(|ctx| Expression::Variable {
-                            name: ctx.get_text(),
+                            name: Self::identifier_text(&ctx.get_text()),
                             span: span.clone(),
                         })
                         .collect::<Vec<_>>();
@@ -1573,7 +1573,7 @@ impl GQLAstBuilder {
         if let Some(binding_variable_reference) =
             value_expression_primary.bindingVariableReference()
         {
-            let name = binding_variable_reference.get_text();
+            let name = Self::identifier_text(&binding_variable_reference.get_text());
 
             if name.eq_ignore_ascii_case("true") {
                 return Ok(Expression::Literal(Literal::Boolean(true)));
@@ -2275,7 +2275,7 @@ impl GQLAstBuilder {
         let span = Self::extract_span(operand);
         if let Some(var_ref) = operand.elementVariableReference() {
             return Ok(Expression::Variable {
-                name: var_ref.get_text(),
+                name: Self::identifier_text(&var_ref.get_text()),
                 span: span.clone(),
             });
         }
@@ -2374,7 +2374,7 @@ impl GQLAstBuilder {
             let edge_reference = source_part
                 .edgeReference()
                 .and_then(|e| e.elementVariableReference())
-                .map(|e| e.get_text());
+                .map(|e| Self::identifier_text(&e.get_text()));
             return Ok(Expression::WhenOperand(WhenOperandExpression {
                 kind: WhenOperandKind::SourcePredicate {
                     negated: source_part.NOT().is_some(),
@@ -2388,7 +2388,7 @@ impl GQLAstBuilder {
             let edge_reference = destination_part
                 .edgeReference()
                 .and_then(|e| e.elementVariableReference())
-                .map(|e| e.get_text());
+                .map(|e| Self::identifier_text(&e.get_text()));
             return Ok(Expression::WhenOperand(WhenOperandExpression {
                 kind: WhenOperandKind::DestinationPredicate {
                     negated: destination_part.NOT().is_some(),
@@ -2420,7 +2420,7 @@ impl GQLAstBuilder {
 
         if let Some(binding) = primary.bindingVariableReference() {
             return Ok(Expression::Variable {
-                name: binding.get_text(),
+                name: Self::identifier_text(&binding.get_text()),
                 span,
             });
         }
@@ -2672,7 +2672,7 @@ impl GQLAstBuilder {
     /// literals) fail explicitly instead of storing the source text of the object.
     fn property_reference_object(base_primary: &ValueExpressionPrimaryContextAll) -> GqlResult<String> {
         if let Some(binding) = base_primary.bindingVariableReference() {
-            return Ok(binding.get_text());
+            return Ok(Self::identifier_text(&binding.get_text()));
         }
 
         if let Some(inner) = base_primary

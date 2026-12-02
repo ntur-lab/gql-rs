@@ -455,7 +455,7 @@ impl GQLAstBuilder {
         let id = filler
             .as_ref()
             .and_then(|f| f.elementVariableDeclaration())
-            .map(|v| v.get_text());
+            .map(|v| Self::identifier_text(&v.get_text()));
 
         let labels = filler
             .as_ref()
@@ -505,7 +505,7 @@ impl GQLAstBuilder {
         let id = filler
             .as_ref()
             .and_then(|f| f.elementVariableDeclaration())
-            .map(|v| v.get_text());
+            .map(|v| Self::identifier_text(&v.get_text()));
 
         let labels = filler
             .as_ref()
@@ -577,6 +577,7 @@ impl GQLAstBuilder {
                 .bindingVariableReference()
                 .ok_or_else(|| Self::parse_err("Expected bindingVariableReference".to_string()))?
                 .get_text();
+            let binding = Self::identifier_text(&binding);
             let prop_name = prop
                 .propertyName()
                 .ok_or_else(|| Self::parse_err("Expected propertyName".to_string()))?
@@ -600,6 +601,7 @@ impl GQLAstBuilder {
                 .bindingVariableReference()
                 .ok_or_else(|| Self::parse_err("Expected bindingVariableReference".to_string()))?
                 .get_text();
+            let variable = Self::identifier_text(&variable);
             let label_name = label_item
                 .labelName()
                 .ok_or_else(|| Self::parse_err("Expected labelName".to_string()))?
@@ -616,6 +618,7 @@ impl GQLAstBuilder {
                 .bindingVariableReference()
                 .ok_or_else(|| Self::parse_err("Expected bindingVariableReference".to_string()))?
                 .get_text();
+            let variable = Self::identifier_text(&variable);
             let property_list = all_prop.propertyKeyValuePairList();
             let properties = if let Some(list) = property_list {
                 Self::build_property_key_value_pair_list(&list)?
@@ -657,6 +660,7 @@ impl GQLAstBuilder {
                 .bindingVariableReference()
                 .ok_or_else(|| Self::parse_err("Expected bindingVariableReference".to_string()))?
                 .get_text();
+            let binding = Self::identifier_text(&binding);
             let prop_name = prop
                 .propertyName()
                 .ok_or_else(|| Self::parse_err("Expected propertyName".to_string()))?
@@ -675,6 +679,7 @@ impl GQLAstBuilder {
                 .bindingVariableReference()
                 .ok_or_else(|| Self::parse_err("Expected bindingVariableReference".to_string()))?
                 .get_text();
+            let variable = Self::identifier_text(&variable);
             let label_name = label_item
                 .labelName()
                 .ok_or_else(|| Self::parse_err("Expected labelName".to_string()))?

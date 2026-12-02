@@ -206,7 +206,7 @@ impl GQLAstBuilder {
             variable: path_pattern
                 .pathVariableDeclaration()
                 .and_then(|declaration| declaration.pathVariable())
-                .map(|path_variable| path_variable.get_text()),
+                .map(|path_variable| Self::identifier_text(&path_variable.get_text())),
             path_mode,
             path_search,
             simplified_pattern: Self::extract_simplified_pattern_text(path_pattern),
@@ -979,7 +979,7 @@ impl GQLAstBuilder {
 
         let id = filler
             .elementVariableDeclaration()
-            .map(|variable_declaration| variable_declaration.get_text());
+            .map(|variable_declaration| Self::identifier_text(&variable_declaration.get_text()));
 
         let labels = filler
             .isLabelExpression()
@@ -1027,7 +1027,7 @@ impl GQLAstBuilder {
         let (id, labels, properties, where_clause) = if let Some(filler) = filler {
             let id = filler
                 .elementVariableDeclaration()
-                .map(|variable_declaration| variable_declaration.get_text());
+                .map(|variable_declaration| Self::identifier_text(&variable_declaration.get_text()));
 
             let labels = filler
                 .isLabelExpression()
@@ -1281,7 +1281,7 @@ impl GQLAstBuilder {
         let variable = for_item
             .forItemAlias()
             .and_then(|a| a.bindingVariable())
-            .map(|v| v.get_text().to_string())
+            .map(|v| Self::identifier_text(&v.get_text()))
             .ok_or_else(|| Self::parse_err("CST not valid: bindingVariable missing in forItemAlias".into()))?;
 
         let expression = for_item
@@ -1293,7 +1293,7 @@ impl GQLAstBuilder {
         let ordinality_or_offset_variable = for_stmt
             .forOrdinalityOrOffset()
             .and_then(|ctx| ctx.bindingVariable())
-            .map(|ctx| ctx.get_text());
+            .map(|ctx| Self::identifier_text(&ctx.get_text()));
 
         Ok(ForClause {
             variable,

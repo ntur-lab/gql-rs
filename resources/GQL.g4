@@ -3023,6 +3023,9 @@ subpathVariable
 
 bindingVariable
     : regularIdentifier
+    // DELIMITED_IDENTIFIER: only the accent-quoted form, since a double-quoted
+    // sequence in an expression is a character string literal.
+    | ACCENT_QUOTED_CHARACTER_SEQUENCE
     ;
 
 // 21.2 <literal>

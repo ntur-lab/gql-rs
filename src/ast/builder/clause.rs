@@ -121,7 +121,7 @@ impl GQLAstBuilder {
             .ok_or_else(|| Self::parse_err("CST not valid: bindingVariableReference missing in groupingElement".into()))?;
 
         Ok(GroupKey::BindingVariable {
-            name: binding_ref.get_text(),
+            name: Self::identifier_text(&binding_ref.get_text()),
             span,
         })
     }
