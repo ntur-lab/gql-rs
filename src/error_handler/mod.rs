@@ -39,5 +39,7 @@ pub mod error;
 // Internal crate modules.
 pub(crate) mod error_listener;
 
+pub(crate) mod hints;
+
 #[cfg(test)]
 mod tests;

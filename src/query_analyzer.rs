@@ -55,6 +55,7 @@ use crate::antlr::gqlparser::GQLParser;
 use crate::ast::model::{QueryAST, Span};
 use crate::error_handler::error::GqlError;
 use crate::error_handler::error_listener::GqlErrorListener;
+use crate::error_handler::hints::syntax_hint;
 use crate::types::GqlResult;
 use antlr_rust::common_token_stream::CommonTokenStream;
 use antlr_rust::int_stream::IntStream;
@@ -131,7 +132,10 @@ pub fn parse(query: &str) -> GqlResult<QueryAST> {
     };
 
     if let Some(error) = first_error {
-        return Err(error);
+        return Err(match syntax_hint(query) {
+            Some(hint) => error.with_hint(&hint),
+            None => error,
+        });
     }
 
     let cst_root = cst_root_result.map_err(|error| GqlError::parse(format!("ANTLR parsing failed: {:?}", error)))?;
