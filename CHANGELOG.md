@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.0.6] - 2026-12-02
+
+### Added
+- **Syntax error hints:** When a query fails to parse, its tokens are scanned for common mistakes and a `Hint: ...` is appended to the first error, keeping the original message and position (#47):
+  - a single-quoted property name in a property map (`{'name': ...}`);
+  - a reserved word used as a path or element variable (`MATCH path = ...`);
+  - `IN` used as a predicate (`WHERE n.age IN [...]`);
+  - an `OPTIONAL { ... }` block that does not start with `MATCH`.
+- **`GqlError::with_hint`:** Appends a hint to an error message (#47).
+
+### Fixed
+- **Simple `CASE` with partial operands:** `CASE x WHEN < 5 THEN ...` (comparison and other partial `WHEN` operands) no longer fails type validation by typing the operand as `BOOLEAN` (#43).
+- **Accent-quoted binding variables:** Element and path variables may be delimited with backticks (`` MATCH `path` = (a)-[r]->(b) RETURN `path` ``), as ISO GQL allows; reserved words stay reserved when unquoted (#45).
+- **`NEXT` scope:** Columns returned before `NEXT` (including aliases) are the variables visible after it, so `RETURN n.name AS name NEXT RETURN name` validates (#46).
+
+### Changed
+- **Breaking (AST):** `MatchClause` has a new `where_clause: Option<WhereClause>` field holding the `WHERE` of an `OPTIONAL MATCH`, which is now validated and kept inside the optional block instead of being lifted into the enclosing query; downstream code constructing `MatchClause` must set it (it is omitted from JSON when `None`) (#44).
+- **Grammar:** `bindingVariable` also accepts `ACCENT_QUOTED_CHARACTER_SEQUENCE`; the generated parser was regenerated (#45).
+
 ## [0.0.5] - 2026-11-26
 
 ### Added
