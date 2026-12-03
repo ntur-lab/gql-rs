@@ -99,17 +99,59 @@ pub(super) fn validate_procedure_body(
     }
 
     let block = &body.statements;
-    let mut output = validate_statement_output(&block.first, &mut scope)?;
+    let mut previous = &block.first;
+    let mut output = validate_statement_output(previous, &mut scope)?;
+
     for continuation in &block.continuations {
         if let Some(yield_clause) = &continuation.yield_clause {
             validate_yield_clause(yield_clause)?;
+
+            if has_known_output_columns(previous) {
+                for item in &yield_clause.items {
+                    let column = item.column_name.trim();
+                    if !output.contains(column) {
+                        return Err(validation_err(
+                            format!("NEXT YIELD column '{column}' is absent from the previous result"),
+                            Some(&item.span),
+                        ));
+                    }
+                }
+            }
+
             scope.extend(yield_clause.items.iter().map(|item| {
                 item.alias.as_deref().unwrap_or(&item.column_name).trim().to_owned()
             }));
         }
-        output = validate_statement_output(&continuation.statement, &mut scope)?;
+
+        previous = &continuation.statement;
+        output = validate_statement_output(previous, &mut scope)?;
     }
+
     Ok(output)
+}
+
+
+fn has_known_output_columns(statement: &Statement) -> bool {
+    match statement {
+        Statement::Query(Query::Basic(query)) => match &query.result_statement {
+            PrimitiveResultStatement::Finish { .. } => true,
+            PrimitiveResultStatement::Return { return_clause, .. } => {
+                match &return_clause.projection {
+                    ReturnProjection::Items(items) => items.iter().all(|item| {
+                        item.alias.as_ref().is_some_and(|alias| !alias.trim().is_empty())
+                            || matches!(&item.expression, Expression::Variable { .. })
+                    }),
+                    ReturnProjection::Wildcard => false,
+                }
+            }
+        },
+        Statement::Query(Query::Nested(query)) => {
+            has_known_output_columns(query.body.statements.last())
+        }
+        Statement::Nested(body) => has_known_output_columns(body.statements.last()),
+        Statement::Focused(focused) => has_known_output_columns(&focused.statement),
+        _ => false,
+    }
 }
 
 fn validate_statement_output(statement: &Statement, scope: &mut HashSet<String>) -> Result<HashSet<String>, GqlError> {
