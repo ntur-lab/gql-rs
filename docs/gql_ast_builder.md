@@ -112,15 +112,16 @@ Main blocks:
 
 - `build_match_clause`
 - `build_path_pattern_from_context`
-- `extract_path_terms` / `extract_path_terms_from_expression`
-- `build_elements_from_primary` / `build_elements_from_simplified_path_context`
+- `build_path_expression` / `extract_path_terms_from_expression`
+- `build_element_from_primary` / `build_element_from_factor`
+- `build_simplified_path`
 - `build_node_from_context`
 - `build_edge_from_context`
 - `build_quantifier_from_context`
 - `build_label_expression_from_context`
 - `build_property_map_from_context`
 
-This part is crucial for translating nodes/edges, directions, quantifiers, and label expressions.
+The builder reads match mode, KEEP and WHERE from the graph pattern and YIELD from its binding table. It preserves parenthesized and simplified path operands before attaching their quantifiers.
 
 ## Expression Construction
 

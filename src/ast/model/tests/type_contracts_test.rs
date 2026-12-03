@@ -165,6 +165,14 @@ fn pattern_types_implement_the_model_contract() {
         PathPattern,
         PathAlternation,
         PathAlternationOperator,
+        GraphMatchMode,
+        GraphPatternYieldItem,
+        KeepClause,
+        PathGroup,
+        QuantifiedPath,
+        PathCount,
+        SimplifiedPath,
+        SimplifiedPathExpression,
         PathSearch,
         PathMode,
         PatternElement,
@@ -208,7 +216,6 @@ fn representative_expression_and_pattern_round_trip_preserves_structure() {
         variable: Some("path".to_string()),
         path_mode: Some(PathMode::Trail),
         path_search: Some(PathSearch::AnyShortest),
-        simplified_pattern: None,
         alternation: None,
         elements: vec![
             PatternElement::Node(Node {

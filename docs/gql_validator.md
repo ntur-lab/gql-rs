@@ -79,6 +79,13 @@ Important checks:
 - GROUP BY consistency with non-aggregated variables in RETURN;
 - semantically valid ORDER BY and LIMIT/OFFSET.
 
+Graph-pattern validation collects element and path bindings across the pattern,
+then validates element, subpath and graph predicates. A top-level path binding
+is unavailable in a subpath predicate. An explicit graph-pattern
+YIELD limits which of those bindings are added to the surrounding scope. The
+validator traverses grouped operands and alternation branches and applies each
+quantifier's checks at the corresponding operand.
+
 ## Aggregations and GROUP BY
 
 Key functions:

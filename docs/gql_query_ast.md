@@ -125,7 +125,30 @@ For `MATCH`/`INSERT` patterns:
 - EdgeDirection, PathMode, PathSearch, PathQuantifier
 - PropertyMap, PropertyItem
 
-These types represent graph structure (nodes/edges, directions, labels, properties).
+A `MatchClauseItem` carries the graph match mode, `KEEP` prefix, graph
+`WHERE` and explicit `YIELD` items. `PathPattern.elements` represents a single
+sequence. For an alternation, traverse `PathPattern.alternation.alternatives`,
+which contains each operand once. Each operand can contain further groups.
+
+`PatternElement::Group` holds a parenthesized subpath, its local mode and binding,
+and its predicate. `PatternElement::Quantified` wraps a complete primary. A
+quantifier on a single edge remains in `Edge.quantifier`.
+`PatternElement::Simplified` holds its default direction and a recursive expression
+containing concatenation, alternation, conjunction, groups, direction overrides,
+negation and quantification.
+
+### Graph pattern AST migration
+
+- Read graph-pattern `WHERE` from `MatchClauseItem.where_clause`. An explicit
+  `FILTER` or a separate `SELECT` predicate still has its own representation.
+- Traverse grouped and quantified nodes recursively. A quantifier after a group
+  belongs to the group operand, whose edges keep their own quantifiers.
+- Read simplified paths from `PatternElement::Simplified`. This replaces the
+  `simplified_pattern` text and the synthesized node/edge sequences. A multihop
+  alternative keeps its complete operand sequence.
+- Edge direction now distinguishes either orientation, either orientation or undirected, and any direction.
+- Counted path searches represent the count as a literal or a parameter.
+  Reparse original GQL to regenerate serialized ASTs that flattened these constructs.
 
 ## Expression and Type System Area
 

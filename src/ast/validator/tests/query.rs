@@ -55,6 +55,10 @@ fn match_clause_registers_variables_and_rejects_bad_shapes() {
     let clause = MatchClause {
         optional: false,
         match_clause: MatchClauseItem {
+            match_mode: None,
+            keep: None,
+            where_clause: None,
+            yield_items: None,
             patterns: vec![valid_path],
             span: span(),
         },
@@ -69,6 +73,10 @@ fn match_clause_registers_variables_and_rejects_bad_shapes() {
     let bad_clause = MatchClause {
         optional: false,
         match_clause: MatchClauseItem {
+            match_mode: None,
+            keep: None,
+            where_clause: None,
+            yield_items: None,
             patterns: vec![path(vec![
                 PatternElement::Edge(edge(Some("e"))),
                 PatternElement::Node(node(Some("n"))),

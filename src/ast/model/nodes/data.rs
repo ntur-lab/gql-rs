@@ -303,6 +303,9 @@ pub struct MatchClause {
 impl MatchClause {
     pub(crate) fn transaction_intent(&self) -> TransactionIntent {
         TransactionIntent::combine(self.match_clause.patterns.iter().map(PathPattern::transaction_intent))
+            .merge(self.match_clause.where_clause.as_ref().map_or(TransactionIntent::ReadOnly, |predicate| {
+                predicate.condition.transaction_intent()
+            }))
     }
 }
 
@@ -311,7 +314,41 @@ impl MatchClause {
 pub struct MatchClauseItem {
     /// Path patterns to match.
     pub patterns: Vec<PathPattern>,
+    /// Explicit graph match mode, if supplied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub match_mode: Option<GraphMatchMode>,
+    /// Pattern-wide KEEP prefix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<KeepClause>,
+    /// Predicate evaluated before exporting graph pattern bindings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub where_clause: Option<WhereClause>,
+    /// Explicit list of bindings produced by this graph pattern.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yield_items: Option<Vec<GraphPatternYieldItem>>,
     /// Source range covered by this AST node.
+    pub span: Span,
+}
+
+/// Records which element bindings may be reused by a graph match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GraphMatchMode {
+    RepeatableElements,
+    DifferentEdges,
+}
+
+/// A KEEP clause applies a path prefix at graph-pattern level.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KeepClause {
+    pub path_mode: Option<PathMode>,
+    pub path_search: Option<PathSearch>,
+    pub span: Span,
+}
+
+/// An element or path binding selected by graph-pattern YIELD.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GraphPatternYieldItem {
+    pub variable: String,
     pub span: Span,
 }
 

@@ -47,14 +47,6 @@ mod program;
 // Internal AST builder entrypoint.
 pub(crate) struct GQLAstBuilder;
 
-// Temporary edge atom used during simplified-path desugaring.
-#[derive(Clone)]
-pub(super) struct SimplifiedEdgeAtom {
-    direction: EdgeDirection,
-    labels: Option<Expression>,
-    quantifier: Option<PathQuantifier>,
-}
-
 // Classifies top-level path expression flavor to preserve alternation semantics.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PathExpressionFlavor {
