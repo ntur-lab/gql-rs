@@ -161,6 +161,17 @@ mod syntax_error_hint_tests {
     }
 
     #[test]
+    fn in_predicate_gets_a_hint_even_when_the_query_has_a_let() {
+        for query in [
+            "LET x = 1 MATCH (n:Actor) WHERE n.age IN [40] RETURN n",
+            "MATCH (n:Actor) WHERE n.age IN [40] RETURN LET x = 1 IN x END",
+        ] {
+            let message = parse_error_message(query);
+            assert!(message.contains("Hint: GQL has no IN predicate"), "{query}: {message}");
+        }
+    }
+
+    #[test]
     fn optional_block_without_match_gets_a_hint() {
         let message = parse_error_message(
             "MATCH (n) OPTIONAL { FOR relId IN [1, 2] MATCH (n)-[r]-(m) } RETURN n",

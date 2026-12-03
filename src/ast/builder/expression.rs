@@ -1617,7 +1617,7 @@ impl GQLAstBuilder {
                 name: fn_names::ELEMENT_ID.to_string(),
                 distinct: DistinctQualifier::None,
                 arguments: vec![Expression::Variable {
-                    name: element_ref.get_text(),
+                    name: Self::identifier_text(&element_ref.get_text()),
                     span: span.clone(),
                 }],
                 span: span.clone(),
@@ -2499,7 +2499,7 @@ impl GQLAstBuilder {
             return Ok(Self::builtin_call(
                 fn_names::ELEMENT_ID,
                 vec![Expression::Variable {
-                    name: element_ref.get_text(),
+                    name: Self::identifier_text(&element_ref.get_text()),
                     span: span.clone(),
                 }],
                 span,

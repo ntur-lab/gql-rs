@@ -147,15 +147,31 @@ fn optional_block_without_match(tokens: &[LexedToken]) -> Option<String> {
 
 /// `WHERE n.age IN [40]`: GQL has no IN predicate (IN only appears in FOR and LET ... IN).
 fn in_predicate(tokens: &[LexedToken]) -> Option<String> {
-    if tokens.iter().any(|token| token.kind == gqllexer::LET) {
-        return None;
-    }
     tokens.iter().enumerate().find_map(|(index, token)| {
         let after_for_variable = index >= 2 && tokens[index - 2].kind == gqllexer::FOR;
-        (token.kind == gqllexer::IN && !after_for_variable).then(|| {
+        let in_let_expression = closes_let_expression(tokens, index);
+        (token.kind == gqllexer::IN && !after_for_variable && !in_let_expression).then(|| {
             "GQL has no IN predicate: iterate the list with FOR (FOR x IN [...] MATCH ... WHERE n.prop = x) \
              or compare the values one by one."
                 .to_string()
         })
     })
+}
+
+/// Whether the IN at `index` belongs to a `LET ... IN ... END` expression: a LET comes before it
+/// and an END not taken by a CASE comes after it.
+fn closes_let_expression(tokens: &[LexedToken], index: usize) -> bool {
+    if !tokens[..index].iter().any(|token| token.kind == gqllexer::LET) {
+        return false;
+    }
+    let mut open_cases = 0usize;
+    for token in &tokens[index + 1..] {
+        match token.kind {
+            gqllexer::CASE => open_cases += 1,
+            gqllexer::END if open_cases == 0 => return true,
+            gqllexer::END => open_cases -= 1,
+            _ => {}
+        }
+    }
+    false
 }
