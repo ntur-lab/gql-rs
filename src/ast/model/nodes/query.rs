@@ -27,8 +27,8 @@ use serde::{Deserialize, Serialize};
 /// Represents a GQL query statement.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Query {
-    /// Basic single-pipeline query.
-    Basic(BasicQuery),
+    /// Single ordered data-access pipeline.
+    Basic(QueryClauses),
     /// Query in a nested procedure scope.
     Nested(NestedQuery),
     /// Set operation between two queries.
@@ -53,19 +53,18 @@ pub struct NestedQuery {
     pub span: Span,
 }
 
-/// Represents a basic query,
-/// consisting of a sequence of query steps followed by a terminal result statement.
+/// Ordered read and mutation clauses, with an optional terminal result.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BasicQuery {
-    /// Ordered query pipeline steps.
-    pub pipeline: Vec<QueryStep>,
-    /// Terminal result-producing statement.
-    pub result_statement: PrimitiveResultStatement,
+pub struct QueryClauses {
+    /// Clauses in source order.
+    pub pipeline: Vec<QueryClause>,
+    /// Explicit terminal result, when present.
+    pub result_statement: Option<PrimitiveResultStatement>,
     /// Source range covered by this AST node.
     pub span: Span,
 }
 
-impl BasicQuery {
+impl QueryClauses {
     /// Aggregates transaction requirements from all pipeline/query parts.
     pub fn transaction_intent(&self) -> TransactionIntent {
         let mut intent = TransactionIntent::ReadOnly;
@@ -77,13 +76,15 @@ impl BasicQuery {
             }
         }
 
-        intent.merge(self.result_statement.transaction_intent())
+        intent.merge(self.result_statement.as_ref().map_or(
+            TransactionIntent::ReadOnly, PrimitiveResultStatement::transaction_intent,
+        ))
     }
 }
 
-/// Represents a step in the execution pipeline of a GQL query.
+/// A clause in an ordered GQL data-access pipeline.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum QueryStep {
+pub enum QueryClause {
     /// MATCH step.
     Match(MatchClause),
     /// LET step.
@@ -102,21 +103,32 @@ pub enum QueryStep {
     UseGraph(GraphExpressionClause),
     /// Nested subquery step.
     FromSubquery(Box<Query>),
+    Insert(InsertStatement),
+    Set(SetStatement),
+    Remove(RemoveStatement),
+    Delete(DeleteStatement),
+    /// CALL parsed in a data-modifying grammar alternative.
+    DataModifyingCall(CallClause),
 }
 
-impl QueryStep {
+impl QueryClause {
     /// Returns the transaction requirement introduced by this query step.
     pub fn transaction_intent(&self) -> TransactionIntent {
         match self {
-            QueryStep::Match(clause) => clause.transaction_intent(),
-            QueryStep::Let(statement) => statement.transaction_intent(),
-            QueryStep::Filter(filter) => filter.condition.transaction_intent(),
-            QueryStep::Having(filter) => filter.condition.transaction_intent(),
-            QueryStep::For(clause) => clause.expression.transaction_intent(),
-            QueryStep::Page(clause) => clause.transaction_intent(),
-            QueryStep::Call(call) => call.transaction_intent(),
-            QueryStep::UseGraph(_) => TransactionIntent::ReadOnly,
-            QueryStep::FromSubquery(query) => query.transaction_intent(),
+            QueryClause::Insert(statement) => statement.transaction_intent(),
+            QueryClause::Set(statement) => statement.transaction_intent(),
+            QueryClause::Remove(statement) => statement.transaction_intent(),
+            QueryClause::Delete(statement) => statement.transaction_intent(),
+            QueryClause::DataModifyingCall(call) => TransactionIntent::DataWrite.merge(call.transaction_intent()),
+            QueryClause::Match(clause) => clause.transaction_intent(),
+            QueryClause::Let(statement) => statement.transaction_intent(),
+            QueryClause::Filter(filter) => filter.condition.transaction_intent(),
+            QueryClause::Having(filter) => filter.condition.transaction_intent(),
+            QueryClause::For(clause) => clause.expression.transaction_intent(),
+            QueryClause::Page(clause) => clause.transaction_intent(),
+            QueryClause::Call(call) => call.transaction_intent(),
+            QueryClause::UseGraph(_) => TransactionIntent::ReadOnly,
+            QueryClause::FromSubquery(query) => query.transaction_intent(),
         }
     }
 }

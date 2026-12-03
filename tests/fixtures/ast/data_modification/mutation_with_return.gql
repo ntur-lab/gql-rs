@@ -1,0 +1,5 @@
+USE social
+MATCH (n)
+INSERT (m:Person)
+SET m.active = TRUE
+RETURN m

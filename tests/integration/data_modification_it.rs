@@ -20,120 +20,92 @@
 //   Nicola Miotto <nicola.miotto@ntur-lab.com>,
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
-use gql_rs::ast::{DataStatement, DeleteMode, PatternElement, Statement, TransactionIntent};
-use gql_rs::{DefaultGQLQueryAnalyzer, GQLQueryAnalyzer};
+use gql_rs::ast::{
+    DeleteMode, PatternElement, PrimitiveResultStatement, ProgramActivity, ProgramBody, Query,
+    QueryClause, QueryClauses, Statement, TransactionActivity, TransactionIntent,
+};
+use gql_rs::{QueryAST, analyze, parse};
+
+fn clauses(statement: &Statement) -> &QueryClauses {
+    let Statement::Query(Query::Basic(query)) = statement else {
+        panic!("expected a data-access pipeline, got {statement:?}");
+    };
+    query
+}
 
 #[test]
 fn match_insert_reuses_matched_node_bindings() {
-    let query = "MATCH (a:Person), (b:Person)\n\
-                     WHERE a.name = 'P1' AND b.name = 'P3'\n\
-                     INSERT (a)-[:LIKES]->(b)";
-    let mut analyzer = DefaultGQLQueryAnalyzer::new();
-    analyzer.exec(query).expect("MATCH ... INSERT should analyze");
-
-    let ast = analyzer.get_ast().expect("analysis should produce an AST");
-    let Statement::Next(sequence) = ast.single_statement().expect("single statement") else {
-        panic!("expected MATCH input feeding INSERT, got {:?}", ast.single_statement());
+    let ast = analyze("MATCH (a:Person), (b:Person)\n\
+                       WHERE a.name = 'P1' AND b.name = 'P3'\n\
+                       INSERT (a)-[:LIKES]->(b)").unwrap();
+    let query = clauses(ast.single_statement().unwrap());
+    let [QueryClause::Match(_), QueryClause::Filter(_), QueryClause::Insert(insert)] = query.pipeline.as_slice() else {
+        panic!("expected MATCH, WHERE and INSERT");
     };
-
-    let Statement::Query(gql_rs::ast::Query::Basic(input)) = sequence.source_statement.as_ref() else {
-        panic!("expected MATCH query as INSERT input");
-    };
-    assert!(matches!(
-        input.pipeline.as_slice(),
-        [gql_rs::ast::QueryStep::Match(_), gql_rs::ast::QueryStep::Filter(_)]
-    ));
-
-    let Statement::Data(DataStatement::Insert(insert)) = sequence.target_statement.as_ref() else {
-        panic!("expected INSERT after MATCH input");
-    };
-    assert_eq!(insert.patterns.len(), 1);
-
     let elements = &insert.patterns[0].elements;
     assert_eq!(elements.len(), 3);
     assert!(matches!(&elements[0], PatternElement::Node(node) if node.id.as_deref() == Some("a")));
     assert!(matches!(&elements[2], PatternElement::Node(node) if node.id.as_deref() == Some("b")));
     assert_eq!(ast.transaction_intent(), TransactionIntent::DataWrite);
-
-    let serialized = serde_json::to_value(ast).expect("AST should serialize");
-    assert!(serialized["body"]["Activity"]["activity"]["Transaction"]["WithBody"]["body"]["statements"]["first"]["Next"]["source_statement"]["Query"].is_object());
-    assert!(serialized["body"]["Activity"]["activity"]["Transaction"]["WithBody"]["body"]["statements"]["first"]["Next"]["target_statement"]["Data"]["Insert"].is_object());
+    assert!(query.result_statement.is_none());
 }
 
 #[test]
-fn matched_insert_preserves_terminal_return() {
-    use gql_rs::ast::{PrimitiveResultStatement, Query};
-    let ast = gql_rs::analyze("MATCH (n) INSERT (m) RETURN m").unwrap();
-    let Statement::Next(sequence) = ast.single_statement().expect("single statement") else {
-        panic!("expected input and insert");
-    };
-    let Statement::Next(insert_and_result) = sequence.target_statement.as_ref() else {
-        panic!("expected INSERT followed by RETURN");
-    };
-    assert!(matches!(
-        insert_and_result.source_statement.as_ref(),
-        Statement::Data(DataStatement::Insert(_))
-    ));
-    let Statement::Query(Query::Basic(result)) = insert_and_result.target_statement.as_ref() else {
-        panic!("expected result query");
-    };
-    assert!(matches!(
-        result.result_statement,
-        PrimitiveResultStatement::Return { .. }
-    ));
-    assert!(gql_rs::analyze("MATCH (n) INSERT (m) RETURN missing").is_err());
+fn mutation_pipeline_preserves_order_and_clause_spans() {
+    let ast = analyze("MATCH (n)\nSET n.active = TRUE\nREMOVE n.oldProperty\nDELETE n").unwrap();
+    let query = clauses(ast.single_statement().unwrap());
+    let [QueryClause::Match(matched), QueryClause::Set(set), QueryClause::Remove(remove), QueryClause::Delete(delete)] =
+        query.pipeline.as_slice() else { panic!("expected MATCH, SET, REMOVE, DELETE in source order") };
+    assert_eq!(
+        [matched.span.start_line, set.span.start_line, remove.span.start_line, delete.span.start_line],
+        [1, 2, 3, 4]
+    );
+    assert_eq!(matched.span.start_col, 0);
+    assert_eq!((query.span.start_line, query.span.end_line), (1, 4));
+    assert!(query.result_statement.is_none());
+    assert_eq!(ast.transaction_intent(), TransactionIntent::DataWrite);
 }
 
 #[test]
-fn insert_never_silently_discards_following_operations() {
-    for query in [
-        "MATCH (n) INSERT (m) SET m.name = 'Nicola'",
-        "MATCH (n) INSERT (m) INSERT (p)",
-        "MATCH (n) INSERT (m) MATCH (p) RETURN p",
-    ] {
-        assert!(
-            gql_rs::parse(query).is_err(),
-            "unsupported pipeline must fail explicitly: {query}"
-        );
-    }
+fn reads_and_repeated_mutations_can_follow_insert() {
+    let ast = analyze("MATCH (n) INSERT (m) SET m.name = 'Nicola' INSERT (p) MATCH (q) RETURN p, q").unwrap();
+    let query = clauses(ast.single_statement().unwrap());
+    assert!(matches!(query.pipeline.as_slice(), [
+        QueryClause::Match(_), QueryClause::Insert(_), QueryClause::Set(_),
+        QueryClause::Insert(_), QueryClause::Match(_),
+    ]));
+    assert!(matches!(query.result_statement, Some(PrimitiveResultStatement::Return { .. })));
+    assert!(analyze("MATCH (n) INSERT (m) RETURN missing").is_err());
+    assert!(analyze("MATCH (n) SET m.name = 'Nicola' INSERT (m)").is_err());
+    assert!(analyze("REMOVE m.name INSERT (m)").is_err());
+    assert!(analyze("MATCH (n) DELETE missing").is_err());
 }
 
 #[test]
 fn focused_insert_keeps_graph_context_and_write_intent() {
-    for query in ["USE social INSERT (m)", "USE social MATCH (n) INSERT (m) RETURN m"] {
-        let ast = gql_rs::analyze(query).unwrap();
-        let Statement::Focused(focused) = ast.single_statement().expect("single statement") else {
-            panic!("graph context must enclose the write: {query}");
+    for source in ["USE social INSERT (m)", "USE social MATCH (n) INSERT (m) RETURN m"] {
+        let ast = analyze(source).unwrap();
+        let Statement::Focused(focused) = ast.single_statement().unwrap() else {
+            panic!("expected graph focus for {source}");
         };
         assert_eq!(focused.graph_expression.text, "social");
+        assert!(clauses(&focused.statement).pipeline.iter().any(|clause| matches!(clause, QueryClause::Insert(_))));
         assert_eq!(ast.transaction_intent(), TransactionIntent::DataWrite);
-        assert!(serde_json::to_string(&ast).unwrap().contains("Insert"));
     }
 }
 
 #[test]
-fn matched_insert_preserves_input_pagination_and_explicit_next() {
-    let ast = gql_rs::analyze("MATCH (n) ORDER BY n.name LIMIT 1 INSERT (m)").unwrap();
-    let Statement::Next(sequence) = ast.single_statement().expect("single statement") else {
-        panic!("expected input sequence");
-    };
-    let Statement::Query(gql_rs::ast::Query::Basic(input)) = sequence.source_statement.as_ref() else {
-        panic!("expected input query");
-    };
-    assert!(matches!(input.pipeline.last(), Some(gql_rs::ast::QueryStep::Page(_))));
-    let ast = gql_rs::analyze("MATCH (n) INSERT (m) RETURN m NEXT RETURN 1").unwrap();
-    use gql_rs::ast::{ProgramActivity, ProgramBody, TransactionActivity};
+fn pagination_and_explicit_next_stay_at_their_respective_levels() {
+    let ast = analyze("MATCH (n) ORDER BY n.name LIMIT 1 INSERT (m) RETURN m NEXT YIELD m RETURN m").unwrap();
     let ProgramBody::Activity {
         activity: ProgramActivity::Transaction(TransactionActivity::WithBody { body, .. }), ..
-    } = &ast.body else {
-        panic!("expected transaction body");
-    };
+    } = &ast.body else { panic!("expected transaction body") };
+    assert!(matches!(clauses(&body.statements.first).pipeline.as_slice(), [
+        QueryClause::Match(_), QueryClause::Page(_), QueryClause::Insert(_),
+    ]));
     assert_eq!(body.statements.continuations.len(), 1);
-    assert!(matches!(body.statements.continuations[0].statement, Statement::Query(_)));
-    let Statement::Next(input) = &body.statements.first else {
-        panic!("expected matched INSERT");
-    };
-    assert!(matches!(input.target_statement.as_ref(), Statement::Next(_)));
+    assert!(body.statements.continuations[0].yield_clause.is_some());
+    assert!(analyze("INSERT (m) NEXT YIELD m RETURN m").is_err());
 }
 
 #[test]
@@ -143,39 +115,46 @@ fn delete_modes_are_preserved_for_standalone_and_pipeline_statements() {
         ("DETACH ", DeleteMode::Detach),
         ("NODETACH ", DeleteMode::NoDetach),
     ] {
-        let standalone = gql_rs::parse(&format!("{modifier}DELETE n")).unwrap();
-        let Statement::Data(DataStatement::Delete(delete)) = standalone.single_statement().expect("single statement") else {
-            panic!("expected standalone DELETE for modifier {modifier:?}");
-        };
-        assert_eq!(delete.delete_clause.mode, expected_mode);
-        assert_eq!(standalone.transaction_intent(), TransactionIntent::DataWrite);
-
-        let pipeline = gql_rs::analyze(&format!("MATCH (n) {modifier}DELETE n")).unwrap();
-        let Statement::Data(DataStatement::MatchDelete(delete)) = pipeline.single_statement().expect("single statement") else {
-            panic!("expected MATCH ... DELETE for modifier {modifier:?}");
-        };
-        assert_eq!(delete.delete_clause.mode, expected_mode);
-        assert_eq!(pipeline.transaction_intent(), TransactionIntent::DataWrite);
+        for source in [format!("{modifier}DELETE n"), format!("MATCH (n) {modifier}DELETE n")] {
+            let ast = parse(&source).unwrap();
+            let query = clauses(ast.single_statement().unwrap());
+            let Some(QueryClause::Delete(delete)) = query.pipeline.last() else { panic!("expected DELETE") };
+            assert_eq!(delete.delete_clause.mode, expected_mode);
+            assert_eq!(ast.transaction_intent(), TransactionIntent::DataWrite);
+        }
     }
 }
 
 #[test]
-fn delete_mode_serializes_as_an_explicit_enum() {
-    for (query, expected_mode) in [
-        ("DELETE n", "Unspecified"),
-        ("DETACH DELETE n", "Detach"),
-        ("NODETACH DELETE n", "NoDetach"),
-    ] {
-        let ast = gql_rs::parse(query).unwrap();
-        let serialized = serde_json::to_value(ast).unwrap();
-        assert_eq!(
-            serialized["body"]["Activity"]["activity"]["Transaction"]["WithBody"]["body"]["statements"]["first"]["Data"]["Delete"]["delete_clause"]["mode"],
-            expected_mode
-        );
-        assert!(
-            serialized["body"]["Activity"]["activity"]["Transaction"]["WithBody"]["body"]["statements"]["first"]["Data"]["Delete"]["delete_clause"]
-                .get("detach")
-                .is_none()
-        );
+fn omitted_result_and_explicit_finish_survive_json_round_trip() {
+    for (source, explicit_finish) in [("INSERT (m)", false), ("INSERT (m) FINISH", true)] {
+        let ast = analyze(source).unwrap();
+        let json = serde_json::to_value(&ast).unwrap();
+        let query = &json["body"]["Activity"]["activity"]["Transaction"]["WithBody"]["body"]["statements"]
+            ["first"]["Query"]["Basic"];
+        assert!(query["pipeline"][0]["Insert"].is_object());
+        if explicit_finish {
+            assert!(query["result_statement"]["Finish"].is_object());
+        } else {
+            assert!(query["result_statement"].is_null());
+        }
+
+        let decoded: QueryAST = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), json);
     }
+}
+
+#[test]
+fn mutations_are_rejected_in_read_only_query_contexts() {
+    for source in [
+        "RETURN 1 UNION { INSERT (n) RETURN n }",
+        "RETURN 1 UNION CALL { INSERT (n) } RETURN 2",
+        "RETURN VALUE { INSERT (n) RETURN n }",
+        "RETURN EXISTS { INSERT (n) FINISH }",
+        "SELECT n FROM { INSERT (n) RETURN n }",
+    ] {
+        assert!(analyze(source).is_err(), "unexpectedly accepted {source}");
+    }
+    assert!(analyze("RETURN 1 UNION RETURN 2").is_ok());
+    assert!(analyze("RETURN VALUE { RETURN 1 }").is_ok());
 }

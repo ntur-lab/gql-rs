@@ -34,7 +34,7 @@ mod value_type_tests {
         let Statement::Query(Query::Basic(basic)) = ast.single_statement().expect("single statement") else {
             panic!("expected a basic query for: {query}");
         };
-        let PrimitiveResultStatement::Return { return_clause, .. } = &basic.result_statement else {
+        let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &basic.result_statement else {
             panic!("expected RETURN for: {query}");
         };
         return_clause
@@ -535,7 +535,7 @@ mod value_type_tests {
             .pipeline
             .iter()
             .find_map(|step| match step {
-                QueryStep::Let(let_statement) => Some(let_statement.variable_definitions.clone()),
+                QueryClause::Let(let_statement) => Some(let_statement.variable_definitions.clone()),
                 _ => None,
             })
             .unwrap_or_else(|| panic!("expected LET for: {query}"))

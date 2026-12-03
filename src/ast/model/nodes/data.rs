@@ -24,83 +24,11 @@ use super::*;
 use crate::ast::model::Span;
 use serde::{Deserialize, Serialize};
 
-/// Represents the different types of data manipulation statements.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum DataStatement {
-    /// INSERT statement.
-    Insert(InsertStatement),
-    /// SET statement.
-    Set(SetStatement),
-    /// MATCH ... SET statement.
-    MatchSet(MatchSetStatement),
-    /// REMOVE statement.
-    Remove(RemoveStatement),
-    /// MATCH ... REMOVE statement.
-    MatchRemove(MatchRemoveStatement),
-    /// DELETE statement.
-    Delete(DeleteStatement),
-    /// MATCH ... DELETE statement.
-    MatchDelete(MatchDeleteStatement),
-    /// CALL statement.
-    Call(CallStatement),
-}
-
-impl DataStatement {
-    pub(crate) fn transaction_intent(&self) -> TransactionIntent {
-        let matched = |clause: &MatchClause, condition: Option<&WhereClause>| {
-            clause.transaction_intent().merge(condition.map_or(TransactionIntent::ReadOnly, |clause| {
-                clause.condition.transaction_intent()
-            }))
-        };
-        let sets = |items: &[SetItem]| TransactionIntent::combine(items.iter().map(|item| match item {
-            SetItem::Property { value, .. } | SetItem::Variable { value, .. } => value.transaction_intent(),
-            SetItem::Label { labels, .. } => labels.transaction_intent(),
-        }));
-        let removes = |items: &[RemoveItem]| TransactionIntent::combine(items.iter().filter_map(|item| match item {
-            RemoveItem::Label { labels, .. } => Some(labels.transaction_intent()),
-            _ => None,
-        }));
-        let deletes = |clause: &DeleteClause| {
-            TransactionIntent::combine(clause.expressions.iter().map(Expression::transaction_intent))
-        };
-        let nested_intent = match self {
-            Self::Insert(statement) => TransactionIntent::combine(statement.patterns.iter().map(PathPattern::transaction_intent)),
-            Self::Set(statement) => sets(&statement.items),
-            Self::MatchSet(statement) => TransactionIntent::combine(
-                statement.match_clauses.iter().map(MatchClause::transaction_intent)
-            ).merge(statement.where_clause.as_ref().map_or(TransactionIntent::ReadOnly, |clause| {
-                clause.condition.transaction_intent()
-            })).merge(sets(&statement.items)),
-            Self::Remove(statement) => removes(&statement.remove_clause),
-            Self::MatchRemove(statement) => matched(&statement.match_clause, statement.where_clause.as_ref())
-                .merge(removes(&statement.remove_clause)),
-            Self::Delete(statement) => deletes(&statement.delete_clause),
-            Self::MatchDelete(statement) => matched(&statement.match_clause, statement.where_clause.as_ref())
-                .merge(deletes(&statement.delete_clause)),
-            Self::Call(statement) => statement.transaction_intent(),
-        };
-        TransactionIntent::DataWrite.merge(nested_intent)
-    }
-}
-
 /// Represents an INSERT statement.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InsertStatement {
     /// Path patterns to insert.
     pub patterns: Vec<PathPattern>,
-    /// Source range covered by this AST node.
-    pub span: Span,
-}
-
-/// Represents a MATCH-SET statement.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MatchSetStatement {
-    /// MATCH clauses that select target bindings.
-    pub match_clauses: Vec<MatchClause>,
-    /// Optional WHERE condition.
-    pub where_clause: Option<WhereClause>,
-    /// SET items to apply.
-    pub items: Vec<SetItem>,
     /// Source range covered by this AST node.
     pub span: Span,
 }
@@ -146,19 +74,6 @@ pub enum SetItem {
     },
 }
 
-/// Represents a MATCH-REMOVE statement.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MatchRemoveStatement {
-    /// MATCH clause selecting target bindings.
-    pub match_clause: MatchClause,
-    /// Optional WHERE condition.
-    pub where_clause: Option<WhereClause>,
-    /// REMOVE items to apply.
-    pub remove_clause: Vec<RemoveItem>,
-    /// Source range covered by this AST node.
-    pub span: Span,
-}
-
 /// Represents a REMOVE statement.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoveStatement {
@@ -196,19 +111,6 @@ pub enum RemoveItem {
     },
 }
 
-/// Represents a MATCH-DELETE statement.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MatchDeleteStatement {
-    /// MATCH clause selecting target bindings.
-    pub match_clause: MatchClause,
-    /// Optional WHERE condition.
-    pub where_clause: Option<WhereClause>,
-    /// DELETE payload.
-    pub delete_clause: DeleteClause,
-    /// Source range covered by this AST node.
-    pub span: Span,
-}
-
 /// Represents the modifier applied to a DELETE statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DeleteMode {
@@ -240,32 +142,39 @@ pub struct DeleteStatement {
     pub span: Span,
 }
 
-/// Represents a NEXT statement.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NextStatement {
-    /// Left/source statement in the chain.
-    pub source_statement: Box<Statement>,
-    /// Right/target statement in the chain.
-    pub target_statement: Box<Statement>,
-    /// Optional YIELD clause.
-    pub yield_clause: Option<YieldClause>,
-    /// Next chained step, if present.
-    pub next: Option<Box<NextStatement>>,
-    /// Source range covered by this AST node.
-    pub span: Span,
+impl InsertStatement {
+    pub(super) fn transaction_intent(&self) -> TransactionIntent {
+        TransactionIntent::DataWrite.merge(TransactionIntent::combine(
+            self.patterns.iter().map(PathPattern::transaction_intent),
+        ))
+    }
 }
 
-impl NextStatement {
-    /// NEXT chains inherit the strongest transaction requirement across segments.
-    pub fn transaction_intent(&self) -> TransactionIntent {
-        let mut intent = self.source_statement.transaction_intent();
-        intent = intent.merge(self.target_statement.transaction_intent());
+impl SetStatement {
+    pub(super) fn transaction_intent(&self) -> TransactionIntent {
+        TransactionIntent::DataWrite.merge(TransactionIntent::combine(self.items.iter().map(|item| match item {
+            SetItem::Property { value, .. } | SetItem::Variable { value, .. } => value.transaction_intent(),
+            SetItem::Label { labels, .. } => labels.transaction_intent(),
+        })))
+    }
+}
 
-        if let Some(next) = &self.next {
-            intent = intent.merge(next.transaction_intent());
-        }
+impl RemoveStatement {
+    pub(super) fn transaction_intent(&self) -> TransactionIntent {
+        TransactionIntent::DataWrite.merge(TransactionIntent::combine(self.remove_clause.iter().filter_map(|item| {
+            match item {
+                RemoveItem::Label { labels, .. } => Some(labels.transaction_intent()),
+                _ => None,
+            }
+        })))
+    }
+}
 
-        intent
+impl DeleteStatement {
+    pub(super) fn transaction_intent(&self) -> TransactionIntent {
+        TransactionIntent::DataWrite.merge(TransactionIntent::combine(
+            self.delete_clause.expressions.iter().map(Expression::transaction_intent),
+        ))
     }
 }
 

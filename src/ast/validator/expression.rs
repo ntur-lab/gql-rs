@@ -118,6 +118,7 @@ pub(super) fn validate_expression_with_types(
             validate_cast_target(cast_expression, declared_variables, inferred_types)?;
         }
         Expression::Subquery(subquery) => {
+            require_read_only_query(&subquery.query, &subquery.span)?;
             let mut subquery_variables = declared_variables.clone();
             validate_query(&subquery.query, &mut subquery_variables)?;
 
@@ -882,7 +883,7 @@ fn infer_scalar_subquery_type(
 ) -> Option<TypeSpec> {
     match query {
         Query::Basic(basic) => {
-            let PrimitiveResultStatement::Return { return_clause, .. } = &basic.result_statement else {
+            let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &basic.result_statement else {
                 return None;
             };
 

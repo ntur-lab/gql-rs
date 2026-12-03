@@ -23,16 +23,17 @@
 use crate::ast::model::*;
 
 fn finish_statement() -> Statement {
-    Statement::Query(Query::Basic(BasicQuery {
+    Statement::Query(Query::Basic(QueryClauses {
         pipeline: vec![],
-        result_statement: PrimitiveResultStatement::Finish { span: Span::default() },
+        result_statement: Some(PrimitiveResultStatement::Finish { span: Span::default() }),
         span: Span::default(),
     }))
 }
 
 fn data_statement() -> Statement {
-    Statement::Data(DataStatement::Set(SetStatement {
-        items: vec![],
+    Statement::Query(Query::Basic(QueryClauses {
+        pipeline: vec![QueryClause::Set(SetStatement { items: vec![], span: Span::default() })],
+        result_statement: None,
         span: Span::default(),
     }))
 }
@@ -80,9 +81,9 @@ fn validate_accepts_valid_query() {
 
 #[test]
 fn validate_rejects_unknown_return_variable() {
-    let ast = program(Statement::Query(Query::Basic(BasicQuery {
+    let ast = program(Statement::Query(Query::Basic(QueryClauses {
             pipeline: vec![],
-            result_statement: PrimitiveResultStatement::Return {
+            result_statement: Some(PrimitiveResultStatement::Return {
                 return_clause: ReturnClause {
                     distinct: DistinctQualifier::None,
                     projection: ReturnProjection::Items(vec![ReturnItem {
@@ -98,7 +99,7 @@ fn validate_rejects_unknown_return_variable() {
                 group_clause: None,
                 page_clause: None,
                 span: Span::default(),
-            },
+            }),
             span: Span::default(),
         })), vec![]);
 

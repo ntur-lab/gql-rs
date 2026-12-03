@@ -33,7 +33,7 @@ mod big_integer_literal_tests {
         let Statement::Query(Query::Basic(basic)) = ast.single_statement().expect("single statement") else {
             panic!("expected a basic query for: {query}");
         };
-        let PrimitiveResultStatement::Return { return_clause, .. } = &basic.result_statement else {
+        let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &basic.result_statement else {
             panic!("expected RETURN for: {query}");
         };
         return_clause.items().expect("explicit RETURN items")[0].expression.clone()

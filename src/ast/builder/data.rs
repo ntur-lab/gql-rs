@@ -23,389 +23,78 @@
 use super::*;
 
 impl GQLAstBuilder {
-    /// Function to build a DataStatement from the CST context of a linear data modifying statement, handling both ambient and focused variants, and extracting the relevant components to construct the appropriate AST nodes for the data modification operation. This function also includes error handling to ensure that the CST structure is valid and contains the expected elements for a data modifying statement. --- IGNORE ---
-    pub(super) fn build_data_statement_from_context(
+    /// Builds one ordered pipeline for the ambient or focused data-access body.
+    pub(super) fn build_data_access_pipeline(
         cst: &LinearDataModifyingStatementContextAll,
-    ) -> GqlResult<DataStatement> {
-        let span = Self::extract_span(cst);
-
-        let simple_linear = if let Some(ambient) = cst.ambientLinearDataModifyingStatement() {
-            let body = ambient
-                .ambientLinearDataModifyingStatementBody()
-                .ok_or_else(|| Self::parse_err("Expected ambientLinearDataModifyingStatementBody".to_string()))?;
-            body.simpleLinearDataAccessingStatement()
-                .ok_or_else(|| Self::parse_err("Expected simpleLinearDataAccessingStatement".to_string()))?
+    ) -> GqlResult<Statement> {
+        let (clauses, result, span) = if let Some(ambient) = cst.ambientLinearDataModifyingStatement() {
+            let body = Self::required(ambient.ambientLinearDataModifyingStatementBody(), "ambient data-access body")?;
+            (body.simpleLinearDataAccessingStatement(), body.primitiveResultStatement(), Self::extract_span(&*body))
         } else if let Some(focused) = cst.focusedLinearDataModifyingStatement() {
-            let body = focused
-                .focusedLinearDataModifyingStatementBody()
-                .ok_or_else(|| Self::parse_err("Expected focusedLinearDataModifyingStatementBody".to_string()))?;
-            body.simpleLinearDataAccessingStatement()
-                .ok_or_else(|| Self::parse_err("Expected simpleLinearDataAccessingStatement".to_string()))?
+            let body = Self::required(focused.focusedLinearDataModifyingStatementBody(), "focused data-access body")?;
+            (body.simpleLinearDataAccessingStatement(), body.primitiveResultStatement(), Self::extract_span(&*body))
         } else {
-            return Err(Self::parse_err(
-                "Expected ambient or focused linear data modifying statement".to_string(),
-            ));
+            return Self::parse_error("Expected ambient or focused data-access statement");
         };
 
-        let stmts = simple_linear.simpleDataAccessingStatement_all();
-
-        if stmts.is_empty() {
-            return Err(Self::parse_err("No statements in data modifying statement".to_string()));
-        }
-
-        if let Some(data_stmt) = stmts[0].simpleDataModifyingStatement() {
-            if stmts.len() != 1 {
-                return Err(Self::parse_err(
-                    "Standalone INSERT/SET/REMOVE/DELETE should have only one statement".to_string(),
-                ));
-            }
-            if let Some(prim) = data_stmt.primitiveDataModifyingStatement() {
-                if let Some(set_stmt) = prim.setStatement() {
-                    let items = Self::build_set_items_from_context(&set_stmt)?;
-                    Ok(DataStatement::Set(SetStatement {
-                        items,
-                        span: span.clone(),
-                    }))
-                } else if let Some(remove_stmt) = prim.removeStatement() {
-                    let items = Self::build_remove_items_from_context(&remove_stmt)?;
-                    Ok(DataStatement::Remove(RemoveStatement {
-                        remove_clause: items,
-                        span: span.clone(),
-                    }))
-                } else if let Some(delete_stmt) = prim.deleteStatement() {
-                    let mode = Self::delete_mode_from_context(&delete_stmt);
-                    let delete_item_list = delete_stmt
-                        .deleteItemList()
-                        .ok_or_else(|| Self::parse_err("Expected deleteItemList".to_string()))?;
-                    let expressions = Self::build_expressions_from_delete_item_list(&delete_item_list)?;
-                    Ok(DataStatement::Delete(DeleteStatement {
-                        delete_clause: DeleteClause {
-                            expressions,
-                            mode,
-                            span: span.clone(),
-                        },
-                        span: span.clone(),
-                    }))
-                } else if let Some(insert_stmt) = prim.insertStatement() {
-                    Self::build_insert_statement_from_context(&insert_stmt)
-                } else {
-                    Err(Self::parse_err(
-                        "Expected setStatement, removeStatement, deleteStatement, or insertStatement".to_string(),
-                    ))
-                }
-            } else if let Some(call_data_stmt) = data_stmt.callDataModifyingProcedureStatement() {
-                let call_proc = call_data_stmt
-                    .callProcedureStatement()
-                    .ok_or_else(|| Self::parse_err("CST not valid: missing callProcedureStatement in data CALL".into()))?;
-                let call_clause = Self::build_call_clause_from_context(&call_proc)?;
-                Ok(DataStatement::Call(CallStatement {
-                    call_clause,
-                    span: span.clone(),
-                }))
-            } else {
-                Err(Self::parse_err(
-                    "Expected primitiveDataModifyingStatement or callDataModifyingProcedureStatement".to_string(),
-                ))
-            }
-        } else if let Some(query_stmt) = stmts[0].simpleQueryStatement() {
-            if stmts.len() != 2 {
-                return Err(Self::parse_err(
-                    "MATCH INSERT/SET/REMOVE/DELETE should have exactly two statements".to_string(),
-                ));
-            }
-            let primitive = query_stmt
-                .primitiveQueryStatement()
-                .ok_or_else(|| Self::parse_err("Expected primitiveQueryStatement".to_string()))?;
-            let match_stmt = primitive
-                .matchStatement()
-                .ok_or_else(|| Self::parse_err("Expected matchStatement".to_string()))?;
-            let (graph_pattern, optional) = Self::extract_graph_pattern(&match_stmt)?;
-            let match_clause = Self::build_match_clause(&graph_pattern, optional)?;
-            let mut where_clause: Option<WhereClause> = None;
-            if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
-                where_clause = Some(Self::build_where_clause_from_context(&where_ctx)?);
-            }
-            let match_clauses = vec![match_clause];
-
-            let data_stmt = stmts[1]
-                .simpleDataModifyingStatement()
-                .ok_or_else(|| Self::parse_err("Expected simpleDataModifyingStatement".to_string()))?;
-            let prim = data_stmt
-                .primitiveDataModifyingStatement()
-                .ok_or_else(|| Self::parse_err("Expected primitiveDataModifyingStatement".to_string()))?;
-
-            if let Some(set_stmt) = prim.setStatement() {
-                let items = Self::build_set_items_from_context(&set_stmt)?;
-                Ok(DataStatement::MatchSet(MatchSetStatement {
-                    match_clauses,
-                    where_clause,
-                    items,
-                    span: span.clone(),
-                }))
-            } else if let Some(remove_stmt) = prim.removeStatement() {
-                let items = Self::build_remove_items_from_context(&remove_stmt)?;
-                Ok(DataStatement::MatchRemove(MatchRemoveStatement {
-                    match_clause: match_clauses[0].clone(),
-                    where_clause,
-                    remove_clause: items,
-                    span: span.clone(),
-                }))
-            } else if let Some(delete_stmt) = prim.deleteStatement() {
-                let mode = Self::delete_mode_from_context(&delete_stmt);
-                let delete_item_list = delete_stmt
-                    .deleteItemList()
-                    .ok_or_else(|| Self::parse_err("Expected deleteItemList".to_string()))?;
-                let expressions = Self::build_expressions_from_delete_item_list(&delete_item_list)?;
-                Ok(DataStatement::MatchDelete(MatchDeleteStatement {
-                    match_clause: match_clauses[0].clone(),
-                    where_clause,
-                    delete_clause: DeleteClause {
-                        expressions,
-                        mode,
-                        span: span.clone(),
-                    },
-                    span: span.clone(),
-                }))
-            } else {
-                Err(Self::parse_err(
-                    "Expected insertStatement, setStatement, removeStatement, or deleteStatement".to_string(),
-                ))
-            }
-        } else {
-            Err(Self::parse_err("Unsupported data statement type".to_string()))
-        }
-    }
-
-    fn delete_mode_from_context(delete_stmt: &DeleteStatementContextAll) -> DeleteMode {
-        if delete_stmt.DETACH().is_some() {
-            DeleteMode::Detach
-        } else if delete_stmt.NODETACH().is_some() {
-            DeleteMode::NoDetach
-        } else {
-            DeleteMode::Unspecified
-        }
-    }
-
-    /// Function to attempt building a query-like statement from a linear data modifying statement, checking if the structure of the CST corresponds to a query that can be represented as a sequence of query steps without data modification. If the structure matches, it constructs the appropriate AST nodes for the query; otherwise, it returns None to indicate that the statement is not purely query-like. This function is useful for distinguishing between statements that are intended to modify data and those that are intended to perform queries, allowing for more accurate AST construction and validation. --- IGNORE ---
-    pub(super) fn try_build_query_like_statement_from_linear_data(
-        linear_data: &LinearDataModifyingStatementContextAll,
-    ) -> GqlResult<Option<Statement>> {
-        let span = Self::extract_span(linear_data);
-
+        let clauses = Self::required(clauses, "linear data-access clauses")?;
         let mut pipeline = Vec::new();
-        let mut has_data_modify = false;
-        let mut has_input_query = false;
-        let mut input_insert = None;
-        let mut terminal_result = None;
-
-        if let Some(focused) = linear_data.focusedLinearDataModifyingStatement()
-            && let Some(body) = focused.focusedLinearDataModifyingStatementBody()
-        {
-            terminal_result = body.primitiveResultStatement();
-            if let Some(use_clause) = body.useGraphClause()
-                && let Some(graph_expr) = use_clause.graphExpression()
-            {
-                pipeline.push(QueryStep::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
-            }
-            if let Some(simple_linear) = body.simpleLinearDataAccessingStatement() {
-                let statements = simple_linear.simpleDataAccessingStatement_all();
-                for (index, statement) in statements.iter().enumerate() {
-                    if let Some(query_stmt) = statement.simpleQueryStatement() {
-                        has_input_query = true;
-                        if let Some(primitive) = query_stmt.primitiveQueryStatement() {
-                            if let Some(m) = primitive.matchStatement() {
-                                let (graph_pattern, optional) = Self::extract_graph_pattern(&m)?;
-                                let match_clause = Self::build_match_clause(&graph_pattern, optional)?;
-                                pipeline.push(QueryStep::Match(match_clause));
-
-                                if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
-                                    let where_clause = Self::build_where_clause_from_context(&where_ctx)?;
-                                    pipeline.push(QueryStep::Filter(FilterClause {
-                                        condition: where_clause.condition,
-                                        span: span.clone(),
-                                    }));
-                                }
-                            } else if let Some(l) = primitive.letStatement() {
-                                let let_clause = Self::build_let_statement_from_context(&l)?;
-                                pipeline.push(QueryStep::Let(let_clause));
-                            } else if let Some(f) = primitive.filterStatement() {
-                                let filter_clause = Self::build_filter_clause_from_context(&f)?;
-                                pipeline.push(QueryStep::Filter(filter_clause));
-                            } else if let Some(f) = primitive.forStatement() {
-                                let for_clause = Self::build_for_clause_from_context(&f)?;
-                                pipeline.push(QueryStep::For(for_clause));
-                            } else if let Some(page) = primitive.orderByAndPageStatement() {
-                                let order_clause = page.orderByClause()
-                                    .map(|ctx| Self::build_order_clause_from_context(&ctx)).transpose()?;
-                                let limit_clause = Self::build_limit_clause_from_context(&page)?;
-                                pipeline.push(QueryStep::Page(OrderByAndPageStatement {
-                                    order_clause,
-                                    limit_clause,
-                                    span: Self::extract_span(&*page),
-                                }));
-                            } else {
-                                return Self::parse_error("Unsupported input query clause before data modification");
-                            }
-                        } else if let Some(call_query) = query_stmt.callQueryStatement() {
-                            let call_proc = call_query.callProcedureStatement().ok_or_else(|| {
-                                Self::parse_err("CST not valid: missing callProcedureStatement in query CALL".into())
-                            })?;
-                            let call_clause = Self::build_call_clause_from_context(&call_proc)?;
-                            pipeline.push(QueryStep::Call(call_clause));
-                        }
-                    } else if let Some(data_stmt) = statement.simpleDataModifyingStatement() {
-                        if let Some(call_data_stmt) = data_stmt.callDataModifyingProcedureStatement() {
-                            let call_proc = call_data_stmt.callProcedureStatement().ok_or_else(|| {
-                                Self::parse_err("CST not valid: missing callProcedureStatement in data CALL".into())
-                            })?;
-                            let call_clause = Self::build_call_clause_from_context(&call_proc)?;
-                            pipeline.push(QueryStep::Call(call_clause));
-                        } else if let Some(insert_stmt) = data_stmt
-                            .primitiveDataModifyingStatement()
-                            .and_then(|primitive| primitive.insertStatement())
-                        {
-                            if index + 1 != statements.len() {
-                                return Self::parse_error("Operations after INSERT are not supported by the current AST builder");
-                            }
-                            has_data_modify = true;
-                            input_insert = Some(Self::build_insert_statement_from_context(&insert_stmt)?);
-                            break;
-                        } else {
-                            has_data_modify = true;
-                            break;
-                        }
-                    }
-                }
+        for clause in clauses.simpleDataAccessingStatement_all() {
+            if let Some(read) = clause.simpleQueryStatement() {
+                Self::append_simple_query_clauses(&read, &mut pipeline)?;
+            } else if let Some(write) = clause.simpleDataModifyingStatement() {
+                pipeline.push(Self::build_mutation_clause(&write)?);
+            } else {
+                return Self::parse_error(format!("Unsupported data-access clause: {}", clause.get_text()));
             }
         }
 
-        if let Some(ambient) = linear_data.ambientLinearDataModifyingStatement()
-            && let Some(body) = ambient.ambientLinearDataModifyingStatementBody()
-            && let Some(simple_linear) = body.simpleLinearDataAccessingStatement()
-        {
-            terminal_result = body.primitiveResultStatement();
-            let statements = simple_linear.simpleDataAccessingStatement_all();
-            for (index, statement) in statements.iter().enumerate() {
-                if let Some(query_stmt) = statement.simpleQueryStatement() {
-                    has_input_query = true;
-                    if let Some(primitive) = query_stmt.primitiveQueryStatement() {
-                        if let Some(m) = primitive.matchStatement() {
-                            let (graph_pattern, optional) = Self::extract_graph_pattern(&m)?;
-                            let match_clause = Self::build_match_clause(&graph_pattern, optional)?;
-                            pipeline.push(QueryStep::Match(match_clause));
+        let result_statement = result.as_deref()
+            .map(Self::build_result_statement_from_primitive_result_statement)
+            .transpose()?;
+        let statement = Statement::Query(Query::Basic(QueryClauses { pipeline, result_statement, span }));
+        Self::wrap_focused_linear_data_statement(cst, statement)
+    }
 
-                            if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
-                                let where_clause = Self::build_where_clause_from_context(&where_ctx)?;
-                                pipeline.push(QueryStep::Filter(FilterClause {
-                                    condition: where_clause.condition,
-                                    span: span.clone(),
-                                }));
-                            }
-                        } else if let Some(l) = primitive.letStatement() {
-                            let let_clause = Self::build_let_statement_from_context(&l)?;
-                            pipeline.push(QueryStep::Let(let_clause));
-                        } else if let Some(f) = primitive.filterStatement() {
-                            let filter_clause = Self::build_filter_clause_from_context(&f)?;
-                            pipeline.push(QueryStep::Filter(filter_clause));
-                        } else if let Some(f) = primitive.forStatement() {
-                            let for_clause = Self::build_for_clause_from_context(&f)?;
-                            pipeline.push(QueryStep::For(for_clause));
-                        } else if let Some(page) = primitive.orderByAndPageStatement() {
-                            let order_clause = page.orderByClause()
-                                .map(|ctx| Self::build_order_clause_from_context(&ctx)).transpose()?;
-                            let limit_clause = Self::build_limit_clause_from_context(&page)?;
-                            pipeline.push(QueryStep::Page(OrderByAndPageStatement {
-                                order_clause,
-                                limit_clause,
-                                span: Self::extract_span(&*page),
-                            }));
-                        } else {
-                            return Self::parse_error("Unsupported input query clause before data modification");
-                        }
-                    } else if let Some(call_query) = query_stmt.callQueryStatement() {
-                        let call_proc = call_query.callProcedureStatement().ok_or_else(|| {
-                            Self::parse_err("CST not valid: missing callProcedureStatement in query CALL".into())
-                        })?;
-                        let call_clause = Self::build_call_clause_from_context(&call_proc)?;
-                        pipeline.push(QueryStep::Call(call_clause));
-                    }
-                } else if let Some(data_stmt) = statement.simpleDataModifyingStatement() {
-                    if let Some(call_data_stmt) = data_stmt.callDataModifyingProcedureStatement() {
-                        let call_proc = call_data_stmt.callProcedureStatement().ok_or_else(|| {
-                            Self::parse_err("CST not valid: missing callProcedureStatement in data CALL".into())
-                        })?;
-                        let call_clause = Self::build_call_clause_from_context(&call_proc)?;
-                        pipeline.push(QueryStep::Call(call_clause));
-                    } else if let Some(insert_stmt) = data_stmt
-                        .primitiveDataModifyingStatement()
-                        .and_then(|primitive| primitive.insertStatement())
-                    {
-                        if index + 1 != statements.len() {
-                            return Self::parse_error("Operations after INSERT are not supported by the current AST builder");
-                        }
-                        has_data_modify = true;
-                        input_insert = Some(Self::build_insert_statement_from_context(&insert_stmt)?);
-                        break;
-                    } else {
-                        has_data_modify = true;
-                        break;
-                    }
-                }
-            }
+    fn build_mutation_clause(cst: &SimpleDataModifyingStatementContextAll) -> GqlResult<QueryClause> {
+        if let Some(call) = cst.callDataModifyingProcedureStatement() {
+            let procedure = Self::required(call.callProcedureStatement(), "data-modifying CALL")?;
+            return Self::build_call_clause_from_context(&procedure).map(QueryClause::DataModifyingCall);
         }
 
-        if has_input_query
-            && let Some(insert) = input_insert
-        {
-            // Graph focus must cover the mutation and result, not just its input.
-            if matches!(pipeline.first(), Some(QueryStep::UseGraph(_))) {
-                pipeline.remove(0);
-            }
-            let query = Query::Basic(BasicQuery {
-                pipeline,
-                result_statement: PrimitiveResultStatement::Finish { span: span.clone() },
-                span: span.clone(),
-            });
-            let mut target = Statement::Data(insert);
-            if let Some(result) = terminal_result {
-                let result_statement = Self::build_result_statement_from_primitive_result_statement(&result)?;
-                let result_span = Self::extract_span(&*result);
-                target = Statement::Next(NextStatement {
-                    source_statement: Box::new(target),
-                    target_statement: Box::new(Statement::Query(Query::Basic(BasicQuery {
-                        pipeline: Vec::new(),
-                        result_statement,
-                        span: result_span,
-                    }))),
-                    yield_clause: None,
-                    next: None,
-                    span: span.clone(),
-                });
-            }
-            let statement = Statement::Next(NextStatement {
-                source_statement: Box::new(Statement::Query(query)),
-                target_statement: Box::new(target),
-                yield_clause: None,
-                next: None,
+        let primitive = Self::required(cst.primitiveDataModifyingStatement(), "primitive data-modifying clause")?;
+        let span = Self::extract_span(&*primitive);
+        if let Some(insert) = primitive.insertStatement() {
+            Self::build_insert_statement_from_context(&insert).map(QueryClause::Insert)
+        } else if let Some(set) = primitive.setStatement() {
+            Ok(QueryClause::Set(SetStatement { items: Self::build_set_items_from_context(&set)?, span }))
+        } else if let Some(remove) = primitive.removeStatement() {
+            Ok(QueryClause::Remove(RemoveStatement {
+                remove_clause: Self::build_remove_items_from_context(&remove)?,
                 span,
-            });
-            return Self::wrap_focused_linear_data_statement(linear_data, statement).map(Some);
-        }
-
-        if !has_data_modify && !pipeline.is_empty() {
-            let query = Query::Basic(BasicQuery {
-                pipeline,
-                result_statement: PrimitiveResultStatement::Finish { span: span.clone() },
+            }))
+        } else if let Some(delete) = primitive.deleteStatement() {
+            let mode = if delete.DETACH().is_some() {
+                DeleteMode::Detach
+            } else if delete.NODETACH().is_some() {
+                DeleteMode::NoDetach
+            } else {
+                DeleteMode::Unspecified
+            };
+            let items = Self::required(delete.deleteItemList(), "DELETE items")?;
+            let delete_clause = DeleteClause {
+                expressions: Self::build_expressions_from_delete_item_list(&items)?,
+                mode,
                 span: span.clone(),
-            });
-            return Ok(Some(Statement::Query(query)));
+            };
+            Ok(QueryClause::Delete(DeleteStatement { delete_clause, span }))
+        } else {
+            Self::parse_error(format!("Unsupported mutation clause: {}", primitive.get_text()))
         }
-
-        Ok(None)
     }
 
     /// Function to build an InsertStatement from an InsertStatementContext, extracting the graph pattern and constructing the corresponding AST nodes for the INSERT operation. This function also includes error handling to ensure that the CST structure is valid and contains the expected elements for an INSERT statement, such as the graph pattern and the list of path patterns to be inserted. --- IGNORE ---
-    pub(super) fn build_insert_statement_from_context(cst: &InsertStatementContextAll) -> GqlResult<DataStatement> {
+    pub(super) fn build_insert_statement_from_context(cst: &InsertStatementContextAll) -> GqlResult<InsertStatement> {
         let span = Self::extract_span(cst);
 
         let graph = cst
@@ -422,10 +111,7 @@ impl GQLAstBuilder {
             .map(|p| Self::build_insert_path_pattern_from_context(&p))
             .collect::<GqlResult<Vec<_>>>()?;
 
-        Ok(DataStatement::Insert(InsertStatement {
-            patterns,
-            span: span.clone(),
-        }))
+        Ok(InsertStatement { patterns, span })
     }
 
     /// Function to build a PathPattern from an InsertPathPatternContext, extracting the sequence of node and edge patterns that define the path to be inserted, and constructing the corresponding AST nodes for the path pattern. This function also includes error handling to ensure that the CST structure is valid and contains the expected elements for an INSERT path pattern, such as at least one node and a consistent sequence of nodes and edges. --- IGNORE ---

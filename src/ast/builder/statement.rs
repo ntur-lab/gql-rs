@@ -40,44 +40,7 @@ impl GQLAstBuilder {
             if let Some(nested) = Self::try_build_nested_data_statement(&linear_data)? {
                 return Ok(nested);
             }
-            if let Some(query_like_statement) = Self::try_build_query_like_statement_from_linear_data(&linear_data)? {
-                return Ok(query_like_statement);
-            }
-
-            let data_statement = Self::build_data_statement_from_context(&linear_data)?;
-
-            let mut opt_primitive_result = None;
-            if let Some(ambient) = linear_data.ambientLinearDataModifyingStatement() {
-                if let Some(body) = ambient.ambientLinearDataModifyingStatementBody() {
-                    opt_primitive_result = body.primitiveResultStatement();
-                }
-            } else if let Some(focused) = linear_data.focusedLinearDataModifyingStatement()
-                && let Some(body) = focused.focusedLinearDataModifyingStatementBody()
-            {
-                opt_primitive_result = body.primitiveResultStatement();
-            }
-
-            if let Some(prim_res_ctx) = opt_primitive_result {
-                let result_statement = Self::build_result_statement_from_primitive_result_statement(&prim_res_ctx)?;
-                let prim_span = Self::extract_span(&*prim_res_ctx);
-
-                let query = Query::Basic(BasicQuery {
-                    pipeline: Vec::new(),
-                    result_statement,
-                    span: prim_span,
-                });
-
-                let statement = Statement::Next(NextStatement {
-                    source_statement: Box::new(Statement::Data(data_statement)),
-                    target_statement: Box::new(Statement::Query(query)),
-                    yield_clause: None,
-                    next: None,
-                    span: span.clone(),
-                });
-                return Self::wrap_focused_linear_data_statement(&linear_data, statement);
-            }
-
-            Self::wrap_focused_linear_data_statement(&linear_data, Statement::Data(data_statement))
+            Self::build_data_access_pipeline(&linear_data)
         } else if let Some(linear_catalog) = statement.linearCatalogModifyingStatement() {
             let stmts = linear_catalog.simpleCatalogModifyingStatement_all();
             if !stmts.is_empty() {
@@ -1021,7 +984,7 @@ impl GQLAstBuilder {
             return Self::build_query_from_nested_query_spec(&nested);
         }
 
-        let mut pipeline: Vec<QueryStep> = Vec::new();
+        let mut pipeline: Vec<QueryClause> = Vec::new();
         if let Some(simple_linear_query) = ambient.simpleLinearQueryStatement() {
             pipeline.extend(Self::build_pipeline_from_simple_linear_query_statement(
                 &simple_linear_query,
@@ -1034,9 +997,9 @@ impl GQLAstBuilder {
 
         let result_statement = Self::build_result_statement_from_primitive_result_statement(&primitive_result_statement)?;
 
-        Ok(Query::Basic(BasicQuery {
+        Ok(Query::Basic(QueryClauses {
             pipeline,
-            result_statement,
+            result_statement: Some(result_statement),
             span: span.clone(),
         }))
     }
@@ -1068,12 +1031,12 @@ impl GQLAstBuilder {
         }
 
         if let Some(focused_primitive) = focused.focusedPrimitiveResultStatement() {
-            let mut pipeline: Vec<QueryStep> = Vec::new();
+            let mut pipeline: Vec<QueryClause> = Vec::new();
 
             if let Some(use_clause) = focused_primitive.useGraphClause()
                 && let Some(graph_expr) = use_clause.graphExpression()
             {
-                pipeline.push(QueryStep::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
+                pipeline.push(QueryClause::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
             }
 
             let primitive_result_statement = focused_primitive.primitiveResultStatement().ok_or_else(|| {
@@ -1082,19 +1045,19 @@ impl GQLAstBuilder {
             let result_statement =
                 Self::build_result_statement_from_primitive_result_statement(&primitive_result_statement)?;
 
-            return Ok(Query::Basic(BasicQuery {
+            return Ok(Query::Basic(QueryClauses {
                 pipeline,
-                result_statement,
+                result_statement: Some(result_statement),
                 span: span.clone(),
             }));
         }
 
-        let mut pipeline: Vec<QueryStep> = Vec::new();
+        let mut pipeline: Vec<QueryClause> = Vec::new();
         for part in focused.focusedLinearQueryStatementPart_all() {
             if let Some(use_clause) = part.useGraphClause()
                 && let Some(graph_expr) = use_clause.graphExpression()
             {
-                pipeline.push(QueryStep::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
+                pipeline.push(QueryClause::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
             }
 
             if let Some(simple_linear) = part.simpleLinearQueryStatement() {
@@ -1109,7 +1072,7 @@ impl GQLAstBuilder {
         if let Some(use_clause) = final_part.useGraphClause()
             && let Some(graph_expr) = use_clause.graphExpression()
         {
-            pipeline.push(QueryStep::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
+            pipeline.push(QueryClause::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
         }
 
         if let Some(simple_linear) = final_part.simpleLinearQueryStatement() {
@@ -1122,84 +1085,89 @@ impl GQLAstBuilder {
 
         let result_statement = Self::build_result_statement_from_primitive_result_statement(&primitive_result_statement)?;
 
-        Ok(Query::Basic(BasicQuery {
+        Ok(Query::Basic(QueryClauses {
             pipeline,
-            result_statement,
+            result_statement: Some(result_statement),
             span: span.clone(),
         }))
     }
 
     /// Builds a Query from a NestedQuerySpecificationContext, extracting the procedure body and statement block from the CST, and constructing the corresponding AST nodes for the nested query. It performs validation to ensure that the expected structure of the CST is present and returns an error if any required component is missing or if the structure is not as expected.
-    /// Builds a pipeline of QuerySteps from a SimpleLinearQueryStatementContext, handling different types of simple query statements (e.g., MATCH, OPTIONAL MATCH, LET, FILTER, FOR, ORDER BY) and extracting the relevant components from the CST to construct the corresponding AST nodes for each step in the pipeline. It performs validation to ensure that the expected structure of the CST is present and returns an error if any required component is missing or if the structure is not as expected.
+    /// Builds a pipeline of QueryClauses from a SimpleLinearQueryStatementContext, handling different types of simple query statements (e.g., MATCH, OPTIONAL MATCH, LET, FILTER, FOR, ORDER BY) and extracting the relevant components from the CST to construct the corresponding AST nodes for each step in the pipeline. It performs validation to ensure that the expected structure of the CST is present and returns an error if any required component is missing or if the structure is not as expected.
     pub(super) fn build_pipeline_from_simple_linear_query_statement(
         simple_linear_query: &SimpleLinearQueryStatementContextAll,
-    ) -> GqlResult<Vec<QueryStep>> {
-        let span = Self::extract_span(simple_linear_query);
-        let mut pipeline: Vec<QueryStep> = Vec::new();
-
-        for simple_query_statement in simple_linear_query.simpleQueryStatement_all() {
-            if let Some(primitive) = simple_query_statement.primitiveQueryStatement() {
-                if let Some(m) = primitive.matchStatement() {
-                    for (graph_pattern, optional) in Self::extract_graph_patterns(&m)? {
-                        let match_clause = Self::build_match_clause(&graph_pattern, optional)?;
-                        pipeline.push(QueryStep::Match(match_clause));
-
-                        if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
-                            let where_clause = Self::build_where_clause_from_context(&where_ctx)?;
-                            pipeline.push(QueryStep::Filter(FilterClause {
-                                condition: where_clause.condition,
-                                span: span.clone(),
-                            }));
-                        }
-                    }
-                } else if let Some(l) = primitive.letStatement() {
-                    let let_clause = Self::build_let_statement_from_context(&l)?;
-                    pipeline.push(QueryStep::Let(let_clause));
-                } else if let Some(f) = primitive.filterStatement() {
-                    let filter_clause = Self::build_filter_clause_from_context(&f)?;
-                    pipeline.push(QueryStep::Filter(filter_clause));
-                } else if let Some(f) = primitive.forStatement() {
-                    let for_clause = Self::build_for_clause_from_context(&f)?;
-                    pipeline.push(QueryStep::For(for_clause));
-                } else if let Some(p) = primitive.orderByAndPageStatement() {
-                    let order_clause = p
-                        .orderByClause()
-                        .map(|ctx| Self::build_order_clause_from_context(&ctx))
-                        .transpose()?;
-                    let limit_clause = Self::build_limit_clause_from_context(&p)?;
-
-                    pipeline.push(QueryStep::Page(OrderByAndPageStatement {
-                        order_clause,
-                        limit_clause,
-                        span: span.clone(),
-                    }));
-                }
-
-                if primitive.matchStatement().is_none()
-                    && primitive.letStatement().is_none()
-                    && primitive.filterStatement().is_none()
-                    && primitive.forStatement().is_none()
-                    && primitive.orderByAndPageStatement().is_none()
-                {
-                    return Self::parse_error(format!(
-                        "Unsupported primitive query statement: {}",
-                        primitive.get_text()
-                    ));
-                }
-            } else if let Some(call_query) = simple_query_statement.callQueryStatement() {
-                let call_proc = call_query
-                    .callProcedureStatement()
-                    .ok_or_else(|| Self::parse_err("CST not valid: missing callProcedureStatement".into()))?;
-                let call_clause = Self::build_call_clause_from_context(&call_proc)?;
-                pipeline.push(QueryStep::Call(call_clause));
-            } else {
-                return Self::parse_error(format!(
-                    "Unknown query statement variant encountered: {}",
-                    simple_query_statement.get_text()
-                ));
-            }
+    ) -> GqlResult<Vec<QueryClause>> {
+        let mut pipeline = Vec::new();
+        for statement in simple_linear_query.simpleQueryStatement_all() {
+            Self::append_simple_query_clauses(&statement, &mut pipeline)?;
         }
         Ok(pipeline)
+    }
+
+    pub(super) fn append_simple_query_clauses(
+        simple_query_statement: &SimpleQueryStatementContextAll,
+        pipeline: &mut Vec<QueryClause>,
+    ) -> GqlResult<()> {
+        if let Some(primitive) = simple_query_statement.primitiveQueryStatement() {
+            if let Some(m) = primitive.matchStatement() {
+                Self::append_match_clauses(&m, pipeline)?;
+            } else if let Some(l) = primitive.letStatement() {
+                let let_clause = Self::build_let_statement_from_context(&l)?;
+                pipeline.push(QueryClause::Let(let_clause));
+            } else if let Some(f) = primitive.filterStatement() {
+                let filter_clause = Self::build_filter_clause_from_context(&f)?;
+                pipeline.push(QueryClause::Filter(filter_clause));
+            } else if let Some(f) = primitive.forStatement() {
+                let for_clause = Self::build_for_clause_from_context(&f)?;
+                pipeline.push(QueryClause::For(for_clause));
+            } else if let Some(p) = primitive.orderByAndPageStatement() {
+                let order_clause = p
+                    .orderByClause()
+                    .map(|ctx| Self::build_order_clause_from_context(&ctx))
+                    .transpose()?;
+                let limit_clause = Self::build_limit_clause_from_context(&p)?;
+
+                pipeline.push(QueryClause::Page(OrderByAndPageStatement {
+                    order_clause,
+                    limit_clause,
+                    span: Self::extract_span(&*p),
+                }));
+            } else {
+                return Self::parse_error(format!("Unsupported primitive query statement: {}", primitive.get_text()));
+            }
+        } else if let Some(call_query) = simple_query_statement.callQueryStatement() {
+            let call_proc = call_query
+                .callProcedureStatement()
+                .ok_or_else(|| Self::parse_err("CST not valid: missing callProcedureStatement".into()))?;
+            let call_clause = Self::build_call_clause_from_context(&call_proc)?;
+            pipeline.push(QueryClause::Call(call_clause));
+        } else {
+            return Self::parse_error(format!(
+                "Unknown query statement variant encountered: {}",
+                simple_query_statement.get_text()
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn append_match_clauses(
+        statement: &MatchStatementContextAll,
+        pipeline: &mut Vec<QueryClause>,
+    ) -> GqlResult<()> {
+        for (graph_pattern, optional, span) in Self::extract_graph_patterns(statement)? {
+            let mut clause = Self::build_match_clause(&graph_pattern, optional)?;
+            clause.span = span;
+            pipeline.push(QueryClause::Match(clause));
+
+            if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
+                let where_clause = Self::build_where_clause_from_context(&where_ctx)?;
+                pipeline.push(QueryClause::Filter(FilterClause {
+                    condition: where_clause.condition,
+                    span: where_clause.span,
+                }));
+            }
+        }
+        Ok(())
     }
 
     /// Builds a PrimitiveResultStatement from a PrimitiveResultStatementContext, handling both RETURN and FINISH statements, and extracting the relevant components from the CST to construct the corresponding AST node. It performs validation to ensure that the expected structure of the CST is present and returns an error if any required component is missing or if the structure is not as expected.
@@ -1250,13 +1218,13 @@ impl GQLAstBuilder {
     /// Builds a Query from a SelectStatementContext, handling the various components of a SELECT statement (e.g., MATCH, WHERE, RETURN, GROUP BY, HAVING, ORDER BY, LIMIT) and extracting the relevant components from the CST to construct the corresponding AST nodes for each part of the SELECT statement. It performs validation to ensure that the expected structure of the CST is present and returns an error if any required component is missing or if the structure is not as expected.
     pub(super) fn build_query_from_select_statement(select_stmt: &SelectStatementContextAll) -> GqlResult<Query> {
         let span = Self::extract_span(select_stmt);
-        let mut pipeline: Vec<QueryStep> = Vec::new();
+        let mut pipeline: Vec<QueryClause> = Vec::new();
 
         if let Some(body) = select_stmt.selectStatementBody() {
             if let Some(graph_matches) = body.selectGraphMatchList() {
                 for select_graph_match in graph_matches.selectGraphMatch_all() {
                     if let Some(graph_expression) = select_graph_match.graphExpression() {
-                        pipeline.push(QueryStep::UseGraph(Self::build_graph_expression_clause(
+                        pipeline.push(QueryClause::UseGraph(Self::build_graph_expression_clause(
                             &graph_expression,
                         )));
                     }
@@ -1265,29 +1233,18 @@ impl GQLAstBuilder {
                         .matchStatement()
                         .ok_or_else(|| Self::parse_err("CST not valid: missing matchStatement in SELECT FROM".into()))?;
 
-                    for (graph_pattern, optional) in Self::extract_graph_patterns(&match_statement)? {
-                        let match_clause = Self::build_match_clause(&graph_pattern, optional)?;
-                        pipeline.push(QueryStep::Match(match_clause));
-
-                        if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
-                            let where_clause = Self::build_where_clause_from_context(&where_ctx)?;
-                            pipeline.push(QueryStep::Filter(FilterClause {
-                                condition: where_clause.condition,
-                                span: span.clone(),
-                            }));
-                        }
-                    }
+                    Self::append_match_clauses(&match_statement, &mut pipeline)?;
                 }
             } else if let Some(query_spec) = body.selectQuerySpecification() {
                 if let Some(graph_expression) = query_spec.graphExpression() {
-                    pipeline.push(QueryStep::UseGraph(Self::build_graph_expression_clause(
+                    pipeline.push(QueryClause::UseGraph(Self::build_graph_expression_clause(
                         &graph_expression,
                     )));
                 }
 
                 if let Some(nested_query_spec) = query_spec.nestedQuerySpecification() {
                     let from_query = Self::build_query_from_nested_query_spec(&nested_query_spec)?;
-                    pipeline.push(QueryStep::FromSubquery(Box::new(from_query)));
+                    pipeline.push(QueryClause::FromSubquery(Box::new(from_query)));
                 }
             }
         }
@@ -1301,7 +1258,7 @@ impl GQLAstBuilder {
                 .ok_or_else(|| Self::parse_err("CST not valid: booleanValueExpression missing in SELECT WHERE".into()))
                 .and_then(|expr| Self::build_expression_from_context(&expr))?;
 
-            pipeline.push(QueryStep::Filter(FilterClause {
+            pipeline.push(QueryClause::Filter(FilterClause {
                 condition,
                 span: span.clone(),
             }));
@@ -1361,7 +1318,7 @@ impl GQLAstBuilder {
                 .ok_or_else(|| Self::parse_err("CST not valid: booleanValueExpression missing in HAVING".into()))
                 .and_then(|expr| Self::build_expression_from_context(&expr))?;
 
-            pipeline.push(QueryStep::Having(FilterClause {
+            pipeline.push(QueryClause::Having(FilterClause {
                 condition,
                 span: span.clone(),
             }));
@@ -1384,14 +1341,14 @@ impl GQLAstBuilder {
             None
         };
 
-        Ok(Query::Basic(BasicQuery {
+        Ok(Query::Basic(QueryClauses {
             pipeline,
-            result_statement: PrimitiveResultStatement::Return {
+            result_statement: Some(PrimitiveResultStatement::Return {
                 return_clause,
                 group_clause,
                 page_clause: page_clause.map(Box::new),
                 span: span.clone(),
-            },
+            }),
             span: span.clone(),
         }))
     }
