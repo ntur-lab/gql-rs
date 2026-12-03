@@ -77,6 +77,18 @@ fn lex(query: &str) -> Vec<LexedToken> {
     tokens
 }
 
+/// Longest piece of the query quoted in a hint, in characters.
+const MAX_QUOTED_CHARS: usize = 40;
+
+/// The text of a token as quoted in a hint, cut to `MAX_QUOTED_CHARS` so a huge literal does
+/// not end up (twice) in the error message.
+fn shortened(text: &str) -> String {
+    match text.char_indices().nth(MAX_QUOTED_CHARS) {
+        Some((cut, _)) => format!("{}...", &text[..cut]),
+        None => text.to_string(),
+    }
+}
+
 /// True for a keyword that cannot be used as an identifier.
 fn is_reserved_word(token: &LexedToken) -> bool {
     let is_word = token.text.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
@@ -93,20 +105,18 @@ fn is_reserved_word(token: &LexedToken) -> bool {
     }
 }
 
-/// `MATCH path = ...`, `(order:Label)`, `[from]`: a reserved word where a variable goes.
+/// `MATCH path = ...`, `(order:Label)`, `-[from]->`: a reserved word where a variable goes.
 fn reserved_word_as_variable(tokens: &[LexedToken]) -> Option<String> {
     tokens.windows(3).find_map(|window| {
         let [before, word, after] = window else { return None };
         let path_variable = matches!(before.kind, gqllexer::MATCH | gqllexer::COMMA) && after.kind == gqllexer::EQUALS_OPERATOR;
-        let element_variable = matches!(before.kind, gqllexer::LEFT_PAREN | gqllexer::LEFT_BRACKET)
-            && matches!(
-                after.kind,
-                gqllexer::COLON | gqllexer::RIGHT_PAREN | gqllexer::RIGHT_BRACKET | gqllexer::LEFT_BRACE
-            );
+        let element_variable = (before.kind == gqllexer::LEFT_PAREN || BRACKET_OPENERS.contains(&before.kind))
+            && (matches!(after.kind, gqllexer::COLON | gqllexer::RIGHT_PAREN | gqllexer::LEFT_BRACE)
+                || BRACKET_CLOSERS.contains(&after.kind));
         ((path_variable || element_variable) && is_reserved_word(word)).then(|| {
+            let word = shortened(&word.text);
             format!(
-                "'{}' is a reserved word and cannot be used as a variable name: choose another name or quote it as `{}`.",
-                word.text, word.text
+                "'{word}' is a reserved word and cannot be used as a variable name: choose another name or quote it as `{word}`."
             )
         })
     })
@@ -120,10 +130,9 @@ fn single_quoted_property_name(tokens: &[LexedToken]) -> Option<String> {
             && name.kind == gqllexer::SINGLE_QUOTED_CHARACTER_SEQUENCE
             && after.kind == gqllexer::COLON)
             .then(|| {
-                let unquoted = name.text.trim_matches('\'');
+                let unquoted = shortened(name.text.trim_matches('\''));
                 format!(
-                    "property names are identifiers, not strings: write {{{unquoted}: ...}} or {{`{unquoted}`: ...}} instead of {{{}: ...}}.",
-                    name.text
+                    "property names are identifiers, not strings: write {{{unquoted}: ...}} or {{`{unquoted}`: ...}} instead of {{'{unquoted}': ...}}."
                 )
             })
     })
@@ -139,7 +148,7 @@ fn optional_block_without_match(tokens: &[LexedToken]) -> Option<String> {
         .then(|| {
             format!(
                 "an OPTIONAL {{ ... }} block may only contain MATCH statements, but this one starts with {}.",
-                first.text
+                shortened(&first.text)
             )
         })
     })
@@ -155,7 +164,7 @@ fn in_predicate(tokens: &[LexedToken]) -> Option<String> {
 }
 
 /// Constructs still open while scanning for an IN predicate.
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Open {
     Paren,
     Bracket,
@@ -167,49 +176,145 @@ enum Open {
     LetBody,
 }
 
+/// What a closing token closes.
+#[derive(Clone, Copy)]
+enum Closer {
+    Paren,
+    Bracket,
+    Brace,
+    /// END closes a CASE or a LET expression.
+    End,
+}
+
+impl Closer {
+    fn closes(self, open: Open) -> bool {
+        matches!(
+            (self, open),
+            (Closer::Paren, Open::Paren)
+                | (Closer::Bracket, Open::Bracket)
+                | (Closer::Brace, Open::Brace)
+                | (Closer::End, Open::Case | Open::LetBody)
+        )
+    }
+}
+
+/// Stack of open constructs that counts what each closer can close, so a closer without a
+/// matching opener (a broken query) is skipped without looking at the stack. Every entry is
+/// pushed and popped at most once, so a whole scan is linear.
+#[derive(Default)]
+struct OpenStack {
+    items: Vec<Open>,
+    /// Open entries per closer: parentheses, brackets, braces, CASE + LET bodies.
+    closable: [usize; 4],
+}
+
+impl OpenStack {
+    fn slot(open: Open) -> Option<usize> {
+        match open {
+            Open::Paren => Some(0),
+            Open::Bracket => Some(1),
+            Open::Brace => Some(2),
+            Open::Case | Open::LetBody => Some(3),
+            Open::LetDefinitions => None,
+        }
+    }
+
+    fn push(&mut self, open: Open) {
+        if let Some(slot) = Self::slot(open) {
+            self.closable[slot] += 1;
+        }
+        self.items.push(open);
+    }
+
+    fn pop(&mut self) -> Option<Open> {
+        let open = self.items.pop()?;
+        if let Some(slot) = Self::slot(open) {
+            self.closable[slot] -= 1;
+        }
+        Some(open)
+    }
+
+    fn top(&self) -> Option<Open> {
+        self.items.last().copied()
+    }
+
+    /// Closes the innermost construct `closer` closes, with the LET statements and unclosed
+    /// constructs above it.
+    fn close(&mut self, closer: Closer) {
+        if self.closable[closer as usize] == 0 {
+            return;
+        }
+        while let Some(open) = self.pop() {
+            if closer.closes(open) {
+                return;
+            }
+        }
+    }
+
+    /// LET definitions on top turn into the body of a LET expression.
+    fn start_let_body(&mut self) {
+        self.pop();
+        self.push(Open::LetBody);
+    }
+
+    /// LETs still waiting on top were LET statements.
+    fn end_let_statements(&mut self) {
+        while self.top() == Some(Open::LetDefinitions) {
+            self.pop();
+        }
+    }
+}
+
 /// Whether the query has an IN that is neither a FOR's nor a `LET ... IN ... END`'s, in one
 /// pass. A LET followed (outside brackets) by IN is a LET expression; followed by a statement
-/// keyword it was a LET statement.
+/// keyword it was a LET statement. `LET x = n.age IN [...]` as a statement reads like a LET
+/// expression at token level, so it gets no hint (no false hint either).
 fn first_in_predicate(tokens: &[LexedToken]) -> bool {
-    let mut open: Vec<Open> = Vec::new();
+    let mut open = OpenStack::default();
     for (index, token) in tokens.iter().enumerate() {
         match token.kind {
             gqllexer::LEFT_PAREN => open.push(Open::Paren),
-            gqllexer::LEFT_BRACKET
-            | gqllexer::MINUS_LEFT_BRACKET
-            | gqllexer::LEFT_ARROW_BRACKET
-            | gqllexer::TILDE_LEFT_BRACKET
-            | gqllexer::LEFT_ARROW_TILDE_BRACKET => open.push(Open::Bracket),
+            kind if BRACKET_OPENERS.contains(&kind) => open.push(Open::Bracket),
             gqllexer::LEFT_BRACE => open.push(Open::Brace),
             gqllexer::CASE => open.push(Open::Case),
             gqllexer::LET => open.push(Open::LetDefinitions),
-            gqllexer::RIGHT_PAREN => close(&mut open, |item| *item == Open::Paren),
-            gqllexer::RIGHT_BRACKET
-            | gqllexer::RIGHT_BRACKET_MINUS
-            | gqllexer::BRACKET_RIGHT_ARROW
-            | gqllexer::RIGHT_BRACKET_TILDE
-            | gqllexer::BRACKET_TILDE_RIGHT_ARROW => close(&mut open, |item| *item == Open::Bracket),
-            gqllexer::RIGHT_BRACE => close(&mut open, |item| *item == Open::Brace),
-            gqllexer::END => close(&mut open, |item| matches!(item, Open::Case | Open::LetBody)),
+            gqllexer::RIGHT_PAREN => open.close(Closer::Paren),
+            kind if BRACKET_CLOSERS.contains(&kind) => open.close(Closer::Bracket),
+            gqllexer::RIGHT_BRACE => open.close(Closer::Brace),
+            gqllexer::END => open.close(Closer::End),
             gqllexer::IN => {
                 if index >= 2 && tokens[index - 2].kind == gqllexer::FOR {
                     continue;
                 }
-                match open.last_mut() {
-                    Some(top @ Open::LetDefinitions) => *top = Open::LetBody,
-                    _ => return true,
+                if open.top() != Some(Open::LetDefinitions) {
+                    return true;
                 }
+                open.start_let_body();
             }
-            kind if STATEMENT_KEYWORDS.contains(&kind) => {
-                while open.last() == Some(&Open::LetDefinitions) {
-                    open.pop();
-                }
-            }
+            kind if STATEMENT_KEYWORDS.contains(&kind) => open.end_let_statements(),
             _ => {}
         }
     }
     false
 }
+
+/// Tokens that open a bracket: `[` and the edge forms `-[`, `<-[`, `~[`, `<~[`.
+const BRACKET_OPENERS: &[isize] = &[
+    gqllexer::LEFT_BRACKET,
+    gqllexer::MINUS_LEFT_BRACKET,
+    gqllexer::LEFT_ARROW_BRACKET,
+    gqllexer::TILDE_LEFT_BRACKET,
+    gqllexer::LEFT_ARROW_TILDE_BRACKET,
+];
+
+/// Tokens that close a bracket: `]` and the edge forms `]-`, `]->`, `]~`, `]~>`.
+const BRACKET_CLOSERS: &[isize] = &[
+    gqllexer::RIGHT_BRACKET,
+    gqllexer::RIGHT_BRACKET_MINUS,
+    gqllexer::BRACKET_RIGHT_ARROW,
+    gqllexer::RIGHT_BRACKET_TILDE,
+    gqllexer::BRACKET_TILDE_RIGHT_ARROW,
+];
 
 /// Keywords that start a statement or clause: after a LET they show it was a LET statement.
 const STATEMENT_KEYWORDS: &[isize] = &[
@@ -236,10 +341,37 @@ const STATEMENT_KEYWORDS: &[isize] = &[
     gqllexer::USE,
 ];
 
-/// Closes the innermost construct matching `opener`, together with the LET statements still open
-/// inside it. A closer with no matching opener (a broken query) is ignored.
-fn close(open: &mut Vec<Open>, opener: impl Fn(&Open) -> bool) {
-    if let Some(position) = open.iter().rposition(|item| opener(item)) {
-        open.truncate(position);
+#[cfg(test)]
+mod tests {
+    use super::syntax_hint;
+    use std::time::{Duration, Instant};
+
+    /// Malformed inputs that made the scan rescan its stack: closers without openers, openers
+    /// never closed, LETs never resolved. Measured on the hint alone: ANTLR error recovery on
+    /// such inputs is slow by itself.
+    #[test]
+    fn hints_are_found_in_linear_time_on_malformed_input() {
+        let n = 20_000;
+        for query in [
+            format!("MATCH (n) WHERE {} {} n.age IN [40] RETURN n", "(".repeat(n), "]".repeat(n)),
+            format!("MATCH (n) WHERE {} {} n.age IN [40] RETURN n", "[".repeat(n), ")".repeat(n)),
+            format!("RETURN {} {} 1 IN [1]", "CASE ".repeat(n), "} ".repeat(n)),
+            format!("RETURN {} {} 1 IN [1]", "(".repeat(n), "END ".repeat(n)),
+            format!("{} MATCH (n) WHERE n.age IN [40] RETURN n", "LET x = 1 ".repeat(n)),
+            format!("MATCH (n) WHERE {} RETURN LET y = 1 IN y END", vec!["n.age IN [40]"; n].join(" OR ")),
+        ] {
+            let started = Instant::now();
+            let hint = syntax_hint(&query).expect("an IN-predicate hint");
+            let elapsed = started.elapsed();
+            assert!(hint.contains("no IN predicate"), "{hint}");
+            assert!(elapsed < Duration::from_secs(5), "took {elapsed:?}");
+        }
+    }
+
+    #[test]
+    fn unresolved_let_expressions_hide_no_later_in_predicate() {
+        // A LET expression's IN is taken; a later stray IN after its END is still reported.
+        assert!(syntax_hint("RETURN LET x = 1 IN x END, 1 IN [1]").is_some());
+        assert!(syntax_hint("RETURN LET x = 1 IN x END").is_none());
     }
 }

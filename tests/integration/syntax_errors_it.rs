@@ -184,6 +184,28 @@ mod syntax_error_hint_tests {
     }
 
     #[test]
+    fn reserved_word_as_edge_variable_gets_a_hint() {
+        for query in [
+            "MATCH (a)-[from]->(b) RETURN a",
+            "MATCH (a)<-[from]-(b) RETURN a",
+            "MATCH (a)~[from]~(b) RETURN a",
+            "MATCH (a)-[from:KNOWS]->(b) RETURN a",
+        ] {
+            let message = parse_error_message(query);
+            assert!(message.contains("Hint: 'from' is a reserved word"), "{query}: {message}");
+        }
+    }
+
+    #[test]
+    fn hints_quote_at_most_a_short_piece_of_the_query() {
+        let name = "a".repeat(10_000);
+        let message = parse_error_message(&format!("INSERT (p:Person {{'{name}': 1}}) RETURN p"));
+        let hint = message.split("Hint: ").nth(1).expect("a hint");
+        assert!(hint.contains("aaa..."), "{hint}");
+        assert!(hint.len() < 400, "hint of {} bytes", hint.len());
+    }
+
+    #[test]
     fn in_predicate_gets_a_hint_even_when_the_query_has_a_let() {
         for query in [
             "LET x = 1 MATCH (n:Actor) WHERE n.age IN [40] RETURN n",
