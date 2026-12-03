@@ -35,7 +35,6 @@ inline calls.
 
 A `StatementBlock` has one initial statement and a list of explicit `NextContinuation`
 nodes. Each continuation carries its own optional `YIELD`, target statement, and span.
-Currently, `Statement::Next` remains in use for legacy DML pipeline composition (#8).
 
 ### Migrating from 0.0.x
 
@@ -50,6 +49,19 @@ Currently, `Statement::Next` remains in use for legacy DML pipeline composition 
 - Serialized programs now have `body` and `span` at the root. For persisted
   0.0.x ASTs, reparse the original GQL to produce the new representation.
   Older ASTs can lack context that cannot be recovered from JSON alone.
+
+- Match `Statement::Query(Query::Basic(clauses))` for a linear data-access statement.
+  `BasicQuery` and `QueryStep` were renamed to `QueryClauses` and `QueryClause`.
+  `Statement::Data` and the specialized `DataStatement::MatchSet`, `MatchRemove`
+  and `MatchDelete` variants were replaced by ordered clauses.
+- Serialized linear pipelines use `Query.Basic.pipeline`. For example,
+  `MATCH ... INSERT ...` places `Match` and `Insert` entries in that array.
+  The old `Data` and synthetic `Next` tags are gone. Source `NEXT` is serialized
+  in `StatementBlock.continuations`.
+- Handle `result_statement` as an option. JSON uses `null` when the result was
+  omitted and retains the `Finish` or `Return` tag when it was explicit.
+- Use `transaction_intent()` or `requires_write_tx()` when selecting a transaction
+  mode. A pipeline in `Statement::Query` can contain mutations.
 
 ## Catalog/DDL Area
 
@@ -97,14 +109,17 @@ command payload work is tracked by #17.
 Main types:
 
 - `Query`
-  - Basic(BasicQuery)
+  - Basic(QueryClauses)
+  - Nested(NestedQuery)
   - SetOperation(SetOperation)
-- `BasicQuery`
+- `QueryClauses`
   - pipeline
-  - result_statement
-- `QueryStep`
+  - result_statement (optional RETURN or FINISH)
+  - span
+- `QueryClause`
   - Match / Let / Filter / Having / For / Page
-  - Call / UseGraph / FromSubquery
+  - Call / DataModifyingCall / UseGraph / FromSubquery
+  - Insert / Set / Remove / Delete
 - `PrimitiveResultStatement`
   - Finish / Return
 
@@ -115,15 +130,7 @@ Query completion types:
 - `OrderClause`, `OrderItem`, `OrderDirection`, `NullsOrdering`
 - `LimitClause`, `PageValue`
 
-## DML Area (DataStatement)
-
-- `DataStatement` includes:
-  - Insert, Set, MatchSet
-  - Remove, MatchRemove
-  - Delete, MatchDelete
-  - Call
-
-Dedicated types:
+## Mutation clause payloads
 
 - InsertStatement, SetStatement, SetItem
 - RemoveStatement, RemoveItem

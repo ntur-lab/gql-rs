@@ -113,8 +113,7 @@ Relevant rules include:
 - `deleteStatement`
 - `callDataModifyingProcedureStatement`
 
-These are mapped into `DataStatement` variants when the current builder has a corresponding
-AST representation.
+The builder maps these productions to mutation clauses in the ordered `QueryClauses` pipeline.
 
 ### Query language core
 
@@ -126,7 +125,7 @@ Relevant rules include:
 - `returnStatement`, `selectStatement`
 - `orderByClause`, `groupByClause`, `limitClause`, `offsetClause`
 
-These produce Query, QueryStep and result-related AST nodes.
+These produce Query, QueryClause and result-related AST nodes.
 
 ### Graph pattern and path language
 

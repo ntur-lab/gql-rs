@@ -162,7 +162,7 @@
                             "span": {
                               "end_col": 10,
                               "end_line": 4,
-                              "start_col": 6,
+                              "start_col": 0,
                               "start_line": 1
                             }
                           }

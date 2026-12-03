@@ -74,7 +74,7 @@ fn wildcard_return_builds_valid_explicit_projection() {
         let Statement::Query(Query::Basic(basic)) = ast.single_statement().expect("single statement") else {
             panic!("expected basic query for {query}");
         };
-        let PrimitiveResultStatement::Return { return_clause, .. } = &basic.result_statement else {
+        let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &basic.result_statement else {
             panic!("expected RETURN for {query}");
         };
 

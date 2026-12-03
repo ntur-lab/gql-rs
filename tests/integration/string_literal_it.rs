@@ -35,7 +35,7 @@ fn returned_string(literal: &str) -> String {
     let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
         panic!("expected basic query statement");
     };
-    let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+    let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
         panic!("expected RETURN result statement");
     };
     let Expression::Literal(Literal::String(value)) = &return_clause.items().unwrap()[0].expression else {

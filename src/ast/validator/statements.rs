@@ -27,15 +27,23 @@ pub(super) fn validate_query(query: &Query, declared_variables: &mut HashSet<Str
     validate_query_output(query, declared_variables).map(|_| ())
 }
 
+pub(super) fn require_read_only_query(query: &Query, span: &Span) -> Result<(), GqlError> {
+    if query.transaction_intent().requires_write_tx() {
+        return Err(validation_err("This query context requires a read-only query", Some(span)));
+    }
+    Ok(())
+}
+
 /// Validates a query and returns only the bindings exposed by its result.
 pub(super) fn validate_query_output(
     query: &Query,
     declared_variables: &mut HashSet<String>,
 ) -> Result<HashSet<String>, GqlError> {
     match query {
-        Query::Basic(basic) => validate_basic_query(basic, declared_variables),
+        Query::Basic(basic) => validate_query_clauses(basic, declared_variables),
         Query::Nested(nested) => {
-            if !nested.body.statements.iter().all(Statement::is_query) {
+            require_read_only_query(query, &nested.span)?;
+            if !nested.body.statements.iter().all(Statement::is_read_only_query) {
                 return Err(validation_err("Nested query must contain query statements", Some(&nested.span)));
             }
             if let Some(graph) = &nested.graph_expression {
@@ -51,10 +59,8 @@ pub(super) fn validate_query_output(
 pub(super) fn validate_statement(statement: &Statement, declared_variables: &mut HashSet<String>) -> Result<(), GqlError> {
     match statement {
         Statement::Query(query) => validate_query(query, declared_variables),
-        Statement::Data(data) => validate_data_statement(data, declared_variables),
         Statement::Focused(focused) => validate_statement(&focused.statement, declared_variables),
         Statement::Nested(body) => validate_procedure_body(body, declared_variables).map(|_| ()),
-        Statement::Next(next_stmt) => validate_next_statement(next_stmt, declared_variables),
         Statement::Let(let_stmt) => validate_let_statement(let_stmt, declared_variables),
         Statement::Catalog(catalog_block) => validate_catalog_statement_block(catalog_block, declared_variables),
     }
@@ -515,39 +521,6 @@ pub(super) fn contains_structural_delimiters(text: &str) -> bool {
         || text.contains('}')
         || text.contains('[')
         || text.contains(']')
-}
-
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_next_statement(
-    next_stmt: &NextStatement,
-    declared_variables: &mut HashSet<String>,
-) -> Result<(), GqlError> {
-    validate_statement(&next_stmt.source_statement, declared_variables)?;
-
-    if let Some(yield_clause) = &next_stmt.yield_clause {
-        validate_yield_clause(yield_clause)?;
-
-        for item in &yield_clause.items {
-            let var_to_insert = if let Some(alias) = &item.alias {
-                alias.as_str()
-            } else {
-                item.column_name.as_str()
-            };
-
-            let trimmed_var = var_to_insert.trim();
-            if !trimmed_var.is_empty() {
-                declared_variables.insert(trimmed_var.to_string());
-            }
-        }
-    }
-
-    validate_statement(&next_stmt.target_statement, declared_variables)?;
-
-    if let Some(next) = &next_stmt.next {
-        validate_next_statement(next, declared_variables)?;
-    }
-
-    Ok(())
 }
 
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.

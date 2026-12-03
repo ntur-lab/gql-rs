@@ -32,19 +32,20 @@ fn span() -> Span {
 }
 
 fn read_only_query_statement() -> Statement {
-    Statement::Query(Query::Basic(BasicQuery {
-        pipeline: vec![QueryStep::Let(LetStatement {
+    Statement::Query(Query::Basic(QueryClauses {
+        pipeline: vec![QueryClause::Let(LetStatement {
             variable_definitions: vec![],
             span: span(),
         })],
-        result_statement: PrimitiveResultStatement::Finish { span: span() },
+        result_statement: Some(PrimitiveResultStatement::Finish { span: span() }),
         span: span(),
     }))
 }
 
 fn write_data_statement() -> Statement {
-    Statement::Data(DataStatement::Set(SetStatement {
-        items: vec![],
+    Statement::Query(Query::Basic(QueryClauses {
+        pipeline: vec![QueryClause::Set(SetStatement { items: vec![], span: span() })],
+        result_statement: None,
         span: span(),
     }))
 }
@@ -64,25 +65,11 @@ fn statement_transaction_intent_and_requires_write_tx_cover_all_variants() {
         statement: Box::new(write_data_statement()),
         span: span(),
     });
-    let next_statement = Statement::Next(NextStatement {
-        source_statement: Box::new(read_only_query_statement()),
-        target_statement: Box::new(write_data_statement()),
-        yield_clause: None,
-        next: None,
-        span: span(),
-    });
     let let_statement = Statement::Let(LetStatement {
         variable_definitions: vec![],
         span: span(),
     });
     let catalog_statement = Statement::Catalog(CatalogStatementBlock { statements: vec![] });
-    let mixed_next_statement = Statement::Next(NextStatement {
-        source_statement: Box::new(write_data_statement()),
-        target_statement: Box::new(Statement::Catalog(CatalogStatementBlock { statements: vec![] })),
-        yield_clause: None,
-        next: None,
-        span: span(),
-    });
 
     assert_eq!(read_only_query.transaction_intent(), TransactionIntent::ReadOnly);
     assert!(!read_only_query.requires_write_tx());
@@ -93,18 +80,9 @@ fn statement_transaction_intent_and_requires_write_tx_cover_all_variants() {
     assert_eq!(focused_statement.transaction_intent(), TransactionIntent::DataWrite);
     assert!(focused_statement.requires_write_tx());
 
-    assert_eq!(next_statement.transaction_intent(), TransactionIntent::DataWrite);
-    assert!(next_statement.requires_write_tx());
-
     assert_eq!(let_statement.transaction_intent(), TransactionIntent::ReadOnly);
     assert!(!let_statement.requires_write_tx());
 
     assert_eq!(catalog_statement.transaction_intent(), TransactionIntent::CatalogWrite);
     assert!(catalog_statement.requires_write_tx());
-
-    assert_eq!(
-        mixed_next_statement.transaction_intent(),
-        TransactionIntent::DataAndCatalogWrite
-    );
-    assert!(mixed_next_statement.requires_write_tx());
 }

@@ -82,7 +82,7 @@ fn test_string_literals_decode_doubled_delimiters_and_preserve_content() {
         let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
             panic!("expected basic query statement");
         };
-        let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+        let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
             panic!("expected RETURN result statement");
         };
         let Expression::Literal(Literal::String(value)) = &return_clause.items().unwrap()[0].expression else {
@@ -105,7 +105,7 @@ fn accepts_null_and_nested_lists_without_flattening_the_ast() {
         let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
             panic!("expected query")
         };
-        let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+        let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
             panic!("expected RETURN");
         };
         let Expression::Array(array) = &return_clause.items().unwrap()[0].expression else {
@@ -142,7 +142,7 @@ fn test_delimited_property_names_are_unquoted_in_property_access() {
             panic!("expected basic query statement");
         };
 
-        let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+        let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
             panic!("expected RETURN result statement");
         };
 
@@ -162,8 +162,11 @@ fn test_delimited_property_names_are_unquoted_in_data_modification() {
         .expect("SET query should parse");
 
     let ast = analyzer.get_ast().expect("SET AST must be available");
-    let Statement::Data(DataStatement::MatchSet(statement)) = ast.single_statement().expect("single statement") else {
-        panic!("expected MATCH SET statement");
+    let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
+        panic!("expected MATCH SET pipeline");
+    };
+    let Some(QueryClause::Set(statement)) = query.pipeline.last() else {
+        panic!("expected SET clause");
     };
     let SetItem::Property { property, .. } = &statement.items[0] else {
         panic!("expected SET property item");
@@ -175,8 +178,11 @@ fn test_delimited_property_names_are_unquoted_in_data_modification() {
         .expect("REMOVE query should parse");
 
     let ast = analyzer.get_ast().expect("REMOVE AST must be available");
-    let Statement::Data(DataStatement::MatchRemove(statement)) = ast.single_statement().expect("single statement") else {
-        panic!("expected MATCH REMOVE statement");
+    let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
+        panic!("expected MATCH REMOVE pipeline");
+    };
+    let Some(QueryClause::Remove(statement)) = query.pipeline.last() else {
+        panic!("expected REMOVE clause");
     };
     let RemoveItem::Property { property, .. } = &statement.remove_clause[0] else {
         panic!("expected REMOVE property item");
@@ -195,7 +201,7 @@ fn test_delimited_record_fields_and_return_aliases_are_unquoted() {
     let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
         panic!("expected basic query statement");
     };
-    let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+    let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
         panic!("expected RETURN result statement");
     };
     assert_eq!(return_clause.items().unwrap()[0].alias.as_deref(), Some("result"));
@@ -216,7 +222,7 @@ fn test_delimited_pattern_labels_and_property_keys_are_unquoted() {
     let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
         panic!("expected basic query statement");
     };
-    let QueryStep::Match(match_clause) = &query.pipeline[0] else {
+    let QueryClause::Match(match_clause) = &query.pipeline[0] else {
         panic!("expected MATCH query step");
     };
     let PatternElement::Node(node) = &match_clause.match_clause.patterns[0].elements[0] else {
@@ -242,13 +248,10 @@ fn test_delimited_qualified_procedure_names_are_unquoted() {
     let ast = analyzer.get_ast().expect("AST must be available");
     match ast.single_statement().expect("single statement") {
         Statement::Query(Query::Basic(query)) => {
-            let QueryStep::Call(call) = &query.pipeline[0] else {
+            let (QueryClause::Call(call) | QueryClause::DataModifyingCall(call)) = &query.pipeline[0] else {
                 panic!("expected CALL query step");
             };
             assert_eq!(call.procedure_name, "db.labels");
-        }
-        Statement::Data(DataStatement::Call(statement)) => {
-            assert_eq!(statement.call_clause.procedure_name, "db.labels");
         }
         Statement::Catalog(block) => {
             let CatalogStatement::Call(statement) = &block.statements[0] else {
@@ -272,7 +275,7 @@ fn test_return_record_literal_maps_to_expression_map() {
         panic!("expected basic query statement");
     };
 
-    let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+    let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
         panic!("expected RETURN result statement");
     };
 
@@ -303,7 +306,7 @@ fn test_cast_duration_preserves_qualifier() {
         panic!("expected basic query statement");
     };
 
-    let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+    let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
         panic!("expected RETURN result statement");
     };
 
@@ -336,7 +339,7 @@ fn test_cast_graph_reference_type_populates_nested_specification() {
         panic!("expected basic query statement");
     };
 
-    let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+    let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
         panic!("expected RETURN result statement");
     };
 
@@ -625,7 +628,7 @@ fn test_math_functions_map_to_function_call() {
     let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
         panic!("expected query");
     };
-    let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+    let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
         panic!("expected return");
     };
 
@@ -647,7 +650,7 @@ fn test_arithmetic_subtraction_builds_binary_minus() {
     let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
         panic!("expected query");
     };
-    let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+    let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
         panic!("expected return");
     };
     let Expression::Binary(binary) = &return_clause.items().unwrap()[0].expression else {
@@ -683,7 +686,7 @@ fn test_modulus_function_builds_function_call() {
     let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
         panic!("expected query");
     };
-    let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+    let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
         panic!("expected return");
     };
     let Expression::FunctionCall(call) = &return_clause.items().unwrap()[0].expression else {
@@ -704,7 +707,7 @@ fn test_trim_with_explicit_spec_builds_call() {
     let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
         panic!("expected query");
     };
-    let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+    let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
         panic!("expected return");
     };
     let Expression::FunctionCall(call) = &return_clause.items().unwrap()[0].expression else {
@@ -743,7 +746,7 @@ fn test_searched_case_expression_branches_in_ast() {
     let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
         panic!("expected query");
     };
-    let PrimitiveResultStatement::Return { return_clause, .. } = &query.result_statement else {
+    let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &query.result_statement else {
         panic!("expected return");
     };
     let Expression::Case(case_expr) = &return_clause.items().unwrap()[0].expression else {

@@ -34,7 +34,7 @@ fn test_path_quantifier_exact_maps_to_exact_quantifier() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -68,7 +68,7 @@ fn test_path_quantifier_at_least_maps_to_at_least_quantifier() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -102,7 +102,7 @@ fn test_path_quantifier_at_most_maps_to_at_most_quantifier() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -136,7 +136,7 @@ fn test_path_quantifier_plus_maps_to_at_least_one() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -170,7 +170,7 @@ fn test_path_quantifier_star_maps_to_unbounded_range() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -207,7 +207,7 @@ fn test_path_quantifier_bounded_range_maps_to_range_quantifier() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -236,7 +236,7 @@ fn match_payload(ast: &QueryAST) -> &MatchClauseItem {
     let Some(Statement::Query(Query::Basic(query))) = ast.single_statement() else {
         panic!("expected a linear query");
     };
-    let Some(QueryStep::Match(matched)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(matched)) = query.pipeline.first() else {
         panic!("expected a leading MATCH");
     };
     &matched.match_clause
@@ -518,7 +518,7 @@ fn test_exists_optional_block_preserves_all_nested_matches() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(matched)) = query.pipeline.first() else { panic!("expected MATCH") };
+    let Some(QueryClause::Match(matched)) = query.pipeline.first() else { panic!("expected MATCH") };
     let filter_clause = matched.match_clause.where_clause.as_ref().expect("expected MATCH predicate");
 
     let Expression::Subquery(subquery_expr) = &filter_clause.condition else {
@@ -534,7 +534,7 @@ fn test_exists_optional_block_preserves_all_nested_matches() {
         .pipeline
         .iter()
         .filter_map(|step| match step {
-            QueryStep::Match(m) => Some(m),
+            QueryClause::Match(m) => Some(m),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -562,7 +562,7 @@ fn test_path_pattern_union_sets_alternation_metadata() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -590,7 +590,7 @@ fn test_path_pattern_multiset_sets_alternation_metadata() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
