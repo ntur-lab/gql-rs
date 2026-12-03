@@ -161,10 +161,35 @@ mod syntax_error_hint_tests {
     }
 
     #[test]
+    fn ins_of_for_and_let_expressions_get_no_in_hint() {
+        // A broken query (unclosed parenthesis) whose INs are all legitimate.
+        for query in [
+            "FOR x IN [1, 2] RETURN LET y = x IN y END, (x",
+            "RETURN LET a = 1 IN CASE WHEN a > 0 THEN LET b = a IN b END ELSE 0 END END, (1",
+        ] {
+            let message = parse_error_message(query);
+            assert!(!message.contains("IN predicate"), "{query}: {message}");
+        }
+    }
+
+    #[test]
+    fn in_predicate_hint_is_found_in_linear_time() {
+        // Thousands of IN predicates after a LET statement, with a LET expression at the end.
+        let predicates = vec!["n.age IN [40]"; 5_000].join(" OR ");
+        let query = format!("LET x = 1 MATCH (n) WHERE {predicates} RETURN LET y = 1 IN y END");
+        let started = std::time::Instant::now();
+        let message = parse_error_message(&query);
+        assert!(message.contains("Hint: GQL has no IN predicate"), "{message}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+    }
+
+    #[test]
     fn in_predicate_gets_a_hint_even_when_the_query_has_a_let() {
         for query in [
             "LET x = 1 MATCH (n:Actor) WHERE n.age IN [40] RETURN n",
             "MATCH (n:Actor) WHERE n.age IN [40] RETURN LET x = 1 IN x END",
+            // Earlier LET statement and a later LET expression: the WHERE predicates are still IN predicates.
+            "LET x = 1 MATCH (n:Actor) WHERE n.age IN [40] OR n.age IN [41] RETURN LET y = 1 IN y END",
         ] {
             let message = parse_error_message(query);
             assert!(message.contains("Hint: GQL has no IN predicate"), "{query}: {message}");
