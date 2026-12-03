@@ -139,7 +139,7 @@ impl GQLAstBuilder {
     ) -> GqlResult<Statement> {
         let body = Self::required(nested.procedureBody(), "nested procedure body")?;
         let body = Box::new(Self::build_procedure_body(&body)?);
-        if body.statements.iter().all(Statement::is_query) {
+        if body.statements.iter().all(Statement::is_read_only_query) {
             return Ok(Statement::Query(Query::Nested(NestedQuery { body, graph_expression, span })));
         }
 

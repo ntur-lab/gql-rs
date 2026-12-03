@@ -64,7 +64,7 @@
                             "span": {
                               "end_col": 9,
                               "end_line": 1,
-                              "start_col": 6,
+                              "start_col": 0,
                               "start_line": 1
                             }
                           }

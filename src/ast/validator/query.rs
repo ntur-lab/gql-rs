@@ -23,25 +23,33 @@
 use super::*;
 
 /// Function to validate a query, ensuring that all components of the query are structurally and semantically correct according to the rules of the query language. This function recursively validates each part of the query, including MATCH clauses, LET statements, FILTER conditions, HAVING conditions, FOR clauses, pagination clauses, CALL clauses, and subqueries. It also manages the scope of declared variables to ensure that all references are valid and that there are no naming conflicts.
-pub(super) fn validate_basic_query(basic: &BasicQuery, declared_variables: &mut HashSet<String>) -> Result<HashSet<String>, GqlError> {
+pub(super) fn validate_query_clauses(basic: &QueryClauses, declared_variables: &mut HashSet<String>) -> Result<HashSet<String>, GqlError> {
     for step in &basic.pipeline {
         match step {
-            QueryStep::Match(match_clause) => {
+            QueryClause::Insert(insert) => validate_insert_statement(insert, declared_variables)?,
+            QueryClause::Set(set) => validate_set_items(&set.items, declared_variables)?,
+            QueryClause::Remove(remove) => validate_remove_items(&remove.remove_clause, declared_variables)?,
+            QueryClause::Delete(delete) => {
+                for expression in &delete.delete_clause.expressions {
+                    validate_expression(expression, declared_variables)?;
+                }
+            }
+            QueryClause::Match(match_clause) => {
                 validate_match_clause(match_clause, declared_variables)?;
             }
-            QueryStep::Let(let_stmt) => {
+            QueryClause::Let(let_stmt) => {
                 validate_let_statement(let_stmt, declared_variables)?;
             }
-            QueryStep::Filter(filter_clause) => {
+            QueryClause::Filter(filter_clause) => {
                 validate_expression(&filter_clause.condition, declared_variables)?;
                 validate_predicate_condition_type(&filter_clause.condition, declared_variables, "WHERE/FILTER")?;
                 check_no_aggregates_in_where(&filter_clause.condition)?;
             }
-            QueryStep::Having(having_clause) => {
+            QueryClause::Having(having_clause) => {
                 validate_expression(&having_clause.condition, declared_variables)?;
                 validate_predicate_condition_type(&having_clause.condition, declared_variables, "HAVING")?;
             }
-            QueryStep::For(for_clause) => {
+            QueryClause::For(for_clause) => {
                 let var_name = for_clause.variable.trim();
                 if var_name.is_empty() {
                     return Err(validation_err(
@@ -63,7 +71,7 @@ pub(super) fn validate_basic_query(basic: &BasicQuery, declared_variables: &mut 
                     declared_variables.insert(ord_var.to_string());
                 }
             }
-            QueryStep::Page(page_stmt) => {
+            QueryClause::Page(page_stmt) => {
                 if let Some(order_clause) = &page_stmt.order_clause {
                     validate_order_clause(order_clause, declared_variables, None)?;
                 }
@@ -71,13 +79,14 @@ pub(super) fn validate_basic_query(basic: &BasicQuery, declared_variables: &mut 
                     validate_limit_clause(limit_clause)?;
                 }
             }
-            QueryStep::Call(call_clause) => {
+            QueryClause::Call(call_clause) | QueryClause::DataModifyingCall(call_clause) => {
                 validate_call_clause(call_clause, declared_variables)?;
             }
-            QueryStep::UseGraph(graph_expr) => {
+            QueryClause::UseGraph(graph_expr) => {
                 validate_graph_expression_clause(graph_expr)?;
             }
-            QueryStep::FromSubquery(from_query) => {
+            QueryClause::FromSubquery(from_query) => {
+                require_read_only_query(from_query, &basic.span)?;
                 let mut nested_scope = declared_variables.clone();
                 for output_name in validate_query_output(from_query, &mut nested_scope)? {
                     declared_variables.insert(output_name);
@@ -87,13 +96,13 @@ pub(super) fn validate_basic_query(basic: &BasicQuery, declared_variables: &mut 
     }
 
     match &basic.result_statement {
-        PrimitiveResultStatement::Finish { span: _ } => {}
-        PrimitiveResultStatement::Return {
+        None | Some(PrimitiveResultStatement::Finish { .. }) => {}
+        Some(PrimitiveResultStatement::Return {
             return_clause,
             group_clause,
             page_clause,
             span: _,
-        } => {
+        }) => {
             let mut return_aliases = HashSet::new();
 
             validate_return_clause_with_aliases(return_clause, declared_variables, &mut return_aliases)?;
@@ -130,9 +139,10 @@ pub(super) fn validate_basic_query(basic: &BasicQuery, declared_variables: &mut 
     }
 
     let names = match &basic.result_statement {
-        PrimitiveResultStatement::Return { return_clause, .. }
+        Some(PrimitiveResultStatement::Return { return_clause, .. })
         if matches!(return_clause.projection, ReturnProjection::Wildcard) => declared_variables.clone(),
-        _ => collect_projected_output_names_from_result(&basic.result_statement),
+        Some(result) => collect_projected_output_names_from_result(result),
+        None => HashSet::new(),
     };
     Ok(names)
 }

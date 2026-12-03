@@ -2110,23 +2110,12 @@ impl GQLAstBuilder {
 
             let mut pipeline = Vec::new();
             for match_statement in match_statements {
-                for (graph_pattern, optional) in Self::extract_graph_patterns(&match_statement)? {
-                    let match_clause = Self::build_match_clause(&graph_pattern, optional)?;
-                    pipeline.push(QueryStep::Match(match_clause));
-
-                    if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
-                        let where_clause = Self::build_where_clause_from_context(&where_ctx)?;
-                        pipeline.push(QueryStep::Filter(FilterClause {
-                            condition: where_clause.condition,
-                            span: span.clone(),
-                        }));
-                    }
-                }
+                Self::append_match_clauses(&match_statement, &mut pipeline)?;
             }
 
-            let query = Query::Basic(BasicQuery {
+            let query = Query::Basic(QueryClauses {
                 pipeline,
-                result_statement: PrimitiveResultStatement::Finish { span: span.clone() },
+                result_statement: None,
                 span: span.clone(),
             });
 

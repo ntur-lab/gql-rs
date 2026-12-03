@@ -34,7 +34,7 @@ fn test_path_quantifier_exact_maps_to_exact_quantifier() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -68,7 +68,7 @@ fn test_path_quantifier_at_least_maps_to_at_least_quantifier() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -102,7 +102,7 @@ fn test_path_quantifier_at_most_maps_to_at_most_quantifier() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -136,7 +136,7 @@ fn test_path_quantifier_plus_maps_to_at_least_one() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -170,7 +170,7 @@ fn test_path_quantifier_star_maps_to_unbounded_range() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -207,7 +207,7 @@ fn test_path_quantifier_bounded_range_maps_to_range_quantifier() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -244,7 +244,7 @@ fn test_parenthesized_path_with_optional_quantifier_maps_to_optional_edge() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -278,7 +278,7 @@ fn test_parenthesized_path_with_plus_quantifier_maps_to_at_least_one() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -380,7 +380,7 @@ fn test_simplified_negated_label_maps_to_unary_not_expression() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -422,7 +422,7 @@ fn test_simplified_conjunction_and_negation_map_to_binary_and_expression() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -474,7 +474,7 @@ fn test_simplified_parenthesized_union_maps_to_binary_or_expression() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -521,7 +521,7 @@ fn test_simplified_multihop_union_merges_labels_per_hop() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -591,7 +591,7 @@ fn test_exists_optional_block_preserves_all_nested_matches() {
         .pipeline
         .iter()
         .find_map(|step| match step {
-            QueryStep::Filter(filter) => Some(filter),
+            QueryClause::Filter(filter) => Some(filter),
             _ => None,
         })
         .expect("expected WHERE/FILTER step");
@@ -609,7 +609,7 @@ fn test_exists_optional_block_preserves_all_nested_matches() {
         .pipeline
         .iter()
         .filter_map(|step| match step {
-            QueryStep::Match(m) => Some(m),
+            QueryClause::Match(m) => Some(m),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -637,7 +637,7 @@ fn test_path_pattern_union_sets_alternation_metadata() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
@@ -665,7 +665,7 @@ fn test_path_pattern_multiset_sets_alternation_metadata() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 

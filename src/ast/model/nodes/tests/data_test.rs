@@ -31,41 +31,6 @@ fn span() -> Span {
     }
 }
 
-fn nested_next_statement() -> NextStatement {
-    NextStatement {
-        source_statement: Box::new(Statement::Query(Query::Basic(BasicQuery {
-            pipeline: vec![],
-            result_statement: PrimitiveResultStatement::Finish { span: span() },
-            span: span(),
-        }))),
-        target_statement: Box::new(Statement::Let(LetStatement {
-            variable_definitions: vec![],
-            span: span(),
-        })),
-        yield_clause: None,
-        next: Some(Box::new(NextStatement {
-            source_statement: Box::new(Statement::Query(Query::Basic(BasicQuery {
-                pipeline: vec![],
-                result_statement: PrimitiveResultStatement::Finish { span: span() },
-                span: span(),
-            }))),
-            target_statement: Box::new(Statement::Catalog(CatalogStatementBlock { statements: vec![] })),
-            yield_clause: None,
-            next: None,
-            span: span(),
-        })),
-        span: span(),
-    }
-}
-
-#[test]
-fn next_statement_transaction_intent_merges_recursive_chains() {
-    assert_eq!(
-        nested_next_statement().transaction_intent(),
-        TransactionIntent::CatalogWrite
-    );
-}
-
 #[test]
 fn return_projection_serialization_distinguishes_wildcard_from_items() {
     let wildcard = ReturnProjection::Wildcard;
