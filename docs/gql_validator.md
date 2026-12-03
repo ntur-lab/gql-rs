@@ -70,7 +70,7 @@ are compared in either order. The declared edge kind must agree with the connect
 Key functions:
 
 - validate_query
-- validate_basic_query
+- validate_query_clauses
 - validate_set_operation_query
 - validate_match_clause
 - validate_return_clause_with_aliases
@@ -110,10 +110,13 @@ Main rules:
 
 Key functions:
 
-- validate_data_statement
 - validate_insert_statement / validate_insert_pattern
 - validate_set_items / validate_set_item
 - validate_remove_items / validate_remove_item
+
+The validator visits mutation clauses in pipeline order using the same scope as
+read clauses. It validates an explicit result against the final scope. Set
+operands and nested query contexts enforce their read-only rules.
 
 Typical checks:
 

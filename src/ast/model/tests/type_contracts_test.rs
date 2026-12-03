@@ -96,19 +96,14 @@ fn catalog_and_session_types_implement_the_model_contract() {
 #[test]
 fn data_statement_types_implement_the_model_contract() {
     assert_contracts!(
-        DataStatement,
         InsertStatement,
-        MatchSetStatement,
         SetStatement,
         SetItem,
-        MatchRemoveStatement,
         RemoveStatement,
         RemoveItem,
-        MatchDeleteStatement,
         DeleteClause,
         DeleteMode,
         DeleteStatement,
-        NextStatement,
         YieldClause,
         YieldItem,
         MatchClause,
@@ -195,8 +190,8 @@ fn pattern_types_implement_the_model_contract() {
 fn query_types_implement_the_model_contract() {
     assert_contracts!(
         Query,
-        BasicQuery,
-        QueryStep,
+        QueryClauses,
+        QueryClause,
         PrimitiveResultStatement,
         OrderByAndPageStatement,
         CallStatement,

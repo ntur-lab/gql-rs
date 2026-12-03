@@ -26,13 +26,13 @@ impl GQLAstBuilder {
     /// Extracts all graph patterns represented by a MATCH statement, preserving optionality.
     pub(super) fn extract_graph_patterns<'input>(
         match_statement: &MatchStatementContextAll<'input>,
-    ) -> GqlResult<Vec<(Rc<GraphPatternBindingTableContextAll<'input>>, bool)>> {
+    ) -> GqlResult<Vec<(Rc<GraphPatternBindingTableContextAll<'input>>, bool, Span)>> {
         if let Some(simple_match) = match_statement.simpleMatchStatement() {
             let binding_table = simple_match
                 .graphPatternBindingTable()
                 .ok_or_else(|| Self::parse_err("CST not valid: graphPatternBindingTable missing in MATCH".into()))?;
 
-            return Ok(vec![(binding_table, false)]);
+            return Ok(vec![(binding_table, false, Self::extract_span(match_statement))]);
         }
 
         let operand = match_statement
@@ -45,7 +45,7 @@ impl GQLAstBuilder {
                 .graphPatternBindingTable()
                 .ok_or_else(|| Self::parse_err("CST not valid: graphPatternBindingTable missing in OPTIONAL MATCH".into()))?;
 
-            return Ok(vec![(binding_table, true)]);
+            return Ok(vec![(binding_table, true, Self::extract_span(match_statement))]);
         }
 
         if let Some(match_block) = operand.matchStatementBlock() {
@@ -57,8 +57,8 @@ impl GQLAstBuilder {
             let mut flattened = Vec::new();
             for nested_match in nested_matches {
                 let nested_patterns = Self::extract_graph_patterns(&nested_match)?;
-                for (graph_pattern, _nested_optional) in nested_patterns {
-                    flattened.push((graph_pattern, true));
+                for (graph_pattern, _nested_optional, span) in nested_patterns {
+                    flattened.push((graph_pattern, true, span));
                 }
             }
 
@@ -68,19 +68,7 @@ impl GQLAstBuilder {
         Self::parse_error("CST not valid: unsupported OPTIONAL operand")
     }
 
-    /// Function to build a PropertyAccess from a PropertyAccessContext, extracting the object and property expressions from the context, building the corresponding Expressions for each, and returning the resulting PropertyAccess. If the CST structure does not match the expected format for a property access, it returns a parse error indicating that the CST is not valid.
-    pub(super) fn extract_graph_pattern<'input>(
-        match_statement: &MatchStatementContextAll<'input>,
-    ) -> GqlResult<(Rc<GraphPatternBindingTableContextAll<'input>>, bool)> {
-        let mut patterns = Self::extract_graph_patterns(match_statement)?;
-        if patterns.len() != 1 {
-            return Self::parse_error("CST not valid: expected a single graph pattern but got multiple");
-        }
-
-        Ok(patterns.remove(0))
-    }
-
-    /// Function to build a PropertyAccess from a PropertyAccessContext, extracting the object and property expressions from the context, building the corresponding Expressions for each, and returning the resulting PropertyAccess. If the CST structure does not match the expected format for a property access, it returns a parse error indicating that the CST is not valid.
+    /// Builds a MATCH clause with its graph pattern and optional YIELD list.
     pub(super) fn build_match_clause(
         table: &GraphPatternBindingTableContextAll,
         optional: bool,

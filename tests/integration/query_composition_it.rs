@@ -20,7 +20,7 @@
 //   Nicola Miotto <nicola.miotto@ntur-lab.com>,
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
-use gql_rs::ast::{DataStatement, Statement};
+use gql_rs::ast::{PrimitiveResultStatement, Query, QueryClause, Statement};
 use gql_rs::{DefaultGQLQueryAnalyzer, GQLQueryAnalyzer, GqlError};
 
 #[test]
@@ -39,14 +39,12 @@ fn focused_nested_data_modifying_procedure_preserves_graph_scope() {
     let Statement::Nested(body) = focused.statement.as_ref() else {
         panic!("expected nested procedure body");
     };
-    let Statement::Next(next) = &body.statements.first else {
-        panic!("expected data statement followed by FINISH");
+    let Statement::Query(Query::Basic(query)) = &body.statements.first else {
+        panic!("expected a data-access pipeline");
     };
-    assert!(matches!(
-        next.source_statement.as_ref(),
-        Statement::Data(DataStatement::MatchSet(_))
-    ));
-    assert!(matches!(next.target_statement.as_ref(), Statement::Query(_)));
+    assert!(matches!(query.pipeline.as_slice(), [QueryClause::Match(_), QueryClause::Set(_)]));
+    assert!(matches!(query.result_statement, Some(PrimitiveResultStatement::Finish { .. })));
+    assert!(body.statements.continuations.is_empty());
 }
 
 #[test]

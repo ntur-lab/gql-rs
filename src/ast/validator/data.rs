@@ -22,55 +22,6 @@
 
 use super::*;
 
-/// Function to validate data modification statements, ensuring that they adhere to the semantic rules of the language, such as correct variable usage, valid patterns, and proper use of expressions. It dispatches to specific validation functions based on the type of data statement being validated.
-pub(super) fn validate_data_statement(
-    data: &DataStatement,
-    declared_variables: &mut HashSet<String>,
-) -> Result<(), GqlError> {
-    match data {
-        DataStatement::Insert(insert) => validate_insert_statement(insert, declared_variables),
-        DataStatement::Set(set) => validate_set_items(&set.items, declared_variables),
-        DataStatement::MatchSet(match_set) => {
-            for clause in &match_set.match_clauses {
-                validate_match_clause(clause, declared_variables)?;
-            }
-
-            if let Some(where_clause) = &match_set.where_clause {
-                validate_expression(&where_clause.condition, declared_variables)?;
-            }
-            validate_set_items(&match_set.items, declared_variables)
-        }
-        DataStatement::Remove(remove) => validate_remove_items(&remove.remove_clause, declared_variables),
-        DataStatement::MatchRemove(match_remove) => {
-            validate_match_clause(&match_remove.match_clause, declared_variables)?;
-            if let Some(where_clause) = &match_remove.where_clause {
-                validate_expression(&where_clause.condition, declared_variables)?;
-            }
-            validate_remove_items(&match_remove.remove_clause, declared_variables)
-        }
-        DataStatement::Delete(delete) => {
-            for expr in &delete.delete_clause.expressions {
-                validate_expression(expr, declared_variables)?;
-            }
-            Ok(())
-        }
-        DataStatement::MatchDelete(match_delete) => {
-            validate_match_clause(&match_delete.match_clause, declared_variables)?;
-            if let Some(where_clause) = &match_delete.where_clause {
-                validate_expression(&where_clause.condition, declared_variables)?;
-            }
-            for expr in &match_delete.delete_clause.expressions {
-                validate_expression(expr, declared_variables)?;
-            }
-            Ok(())
-        }
-        DataStatement::Call(call) => {
-            validate_call_clause(&call.call_clause, declared_variables)?;
-            Ok(())
-        }
-    }
-}
-
 /// Function to validate an INSERT statement, ensuring that it contains valid path patterns and that the patterns adhere to the semantic rules of the language, such as starting and ending with a node and containing valid elements.
 pub(super) fn validate_insert_statement(
     insert: &InsertStatement,
@@ -160,6 +111,9 @@ pub(super) fn validate_set_operation_query(
     set_op: &SetOperation,
     declared_variables: &mut HashSet<String>,
 ) -> Result<HashSet<String>, GqlError> {
+    require_read_only_query(&set_op.left, &set_op.span)?;
+    require_read_only_query(&set_op.right, &set_op.span)?;
+
     let mut left_scope = declared_variables.clone();
     let output_names = validate_query_output(&set_op.left, &mut left_scope)?;
 
@@ -242,7 +196,7 @@ pub(super) fn validate_set_operation_query(
 pub(super) fn query_produces_return_rows(query: &Query) -> bool {
     match query {
         Query::Basic(basic) => {
-            matches!(basic.result_statement, PrimitiveResultStatement::Return { .. })
+            matches!(basic.result_statement, Some(PrimitiveResultStatement::Return { .. }))
         }
         Query::Nested(nested) => match nested.body.statements.last() {
             Statement::Query(query) => query_produces_return_rows(query),
@@ -257,7 +211,7 @@ pub(super) fn query_produces_return_rows(query: &Query) -> bool {
 /// Helper functions to infer the arity, projected aliases, and column types of a query's result set, which are used for validating set operations and procedure call projections. These functions analyze the structure of the query and its result statements to determine the characteristics of the projected output.
 pub(super) fn infer_query_projection_arity(query: &Query) -> Option<usize> {
     match query {
-        Query::Basic(basic) => infer_result_projection_arity(&basic.result_statement),
+        Query::Basic(basic) => basic.result_statement.as_ref().and_then(infer_result_projection_arity),
         Query::Nested(nested) => match nested.body.statements.last() {
             Statement::Query(query) => infer_query_projection_arity(query),
             _ => None,
@@ -288,7 +242,7 @@ pub(super) fn infer_result_projection_arity(result: &PrimitiveResultStatement) -
 /// Helper functions to infer the arity, projected aliases, and column types of a query's result set, which are used for validating set operations and procedure call projections. These functions analyze the structure of the query and its result statements to determine the characteristics of the projected output.
 pub(super) fn infer_query_projection_signature(query: &Query) -> Option<Vec<String>> {
     match query {
-        Query::Basic(basic) => infer_result_projection_signature(&basic.result_statement),
+        Query::Basic(basic) => basic.result_statement.as_ref().and_then(infer_result_projection_signature),
         Query::Nested(nested) => match nested.body.statements.last() {
             Statement::Query(query) => infer_query_projection_signature(query),
             _ => None,
@@ -336,7 +290,7 @@ pub(super) fn infer_result_projection_signature(result: &PrimitiveResultStatemen
 /// Helper functions to infer the arity, projected aliases, and column types of a query's result set, which are used for validating set operations and procedure call projections. These functions analyze the structure of the query and its result statements to determine the characteristics of the projected output.
 pub(super) fn infer_query_projection_types(query: &Query) -> Option<Vec<Option<TypeSpec>>> {
     match query {
-        Query::Basic(basic) => infer_result_projection_types(&basic.result_statement),
+        Query::Basic(basic) => basic.result_statement.as_ref().and_then(infer_result_projection_types),
         Query::Nested(nested) => match nested.body.statements.last() {
             Statement::Query(query) => infer_query_projection_types(query),
             _ => None,
@@ -421,7 +375,6 @@ pub(super) fn validate_remove_item(item: &RemoveItem, declared_variables: &mut H
         RemoveItem::Property { property, span } => {
             if !declared_variables.contains(&property.object)
                 && !property.object.starts_with('$')
-                && !declared_variables.is_empty()
             {
                 return Err(validation_err(
                     format!("Variable {} not declared in REMOVE property", property.object),
@@ -431,7 +384,7 @@ pub(super) fn validate_remove_item(item: &RemoveItem, declared_variables: &mut H
             Ok(())
         }
         RemoveItem::Label { variable, labels, span } => {
-            if !declared_variables.contains(variable) && !variable.starts_with('$') && !declared_variables.is_empty() {
+            if !declared_variables.contains(variable) && !variable.starts_with('$') {
                 return Err(validation_err(
                     format!("Variable {} not declared in REMOVE label", variable),
                     Some(&span.clone()),
@@ -440,7 +393,7 @@ pub(super) fn validate_remove_item(item: &RemoveItem, declared_variables: &mut H
             validate_expression(labels, declared_variables)
         }
         RemoveItem::Variable { name: variable, span } => {
-            if !declared_variables.contains(variable) && !variable.starts_with('$') && !declared_variables.is_empty() {
+            if !declared_variables.contains(variable) && !variable.starts_with('$') {
                 return Err(validation_err(
                     format!("Variable {} not declared in REMOVE variable", variable),
                     Some(&span.clone()),

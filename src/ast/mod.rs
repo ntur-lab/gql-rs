@@ -25,8 +25,7 @@
 //! The root type is [`QueryAST`]. Its [`Statement`] value identifies the
 //! top-level statement category:
 //!
-//! - [`Statement::Query`] for query pipelines and set operations;
-//! - [`Statement::Data`] for data-modifying statements;
+//! - [`Statement::Query`] for data-access pipelines and set operations;
 //! - [`Statement::Focused`] for statements scoped by a leading `USE` clause;
 //! - [`Statement::Catalog`] for catalog and DDL statements;
 //! - session and transaction variants for administrative commands.

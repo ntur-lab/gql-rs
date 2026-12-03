@@ -134,8 +134,8 @@ pub(super) fn validate_procedure_body(
 fn has_known_output_columns(statement: &Statement) -> bool {
     match statement {
         Statement::Query(Query::Basic(query)) => match &query.result_statement {
-            PrimitiveResultStatement::Finish { .. } => true,
-            PrimitiveResultStatement::Return { return_clause, .. } => {
+            None | Some(PrimitiveResultStatement::Finish { .. }) => true,
+            Some(PrimitiveResultStatement::Return { return_clause, .. }) => {
                 match &return_clause.projection {
                     ReturnProjection::Items(items) => items.iter().all(|item| {
                         item.alias.as_ref().is_some_and(|alias| !alias.trim().is_empty())
@@ -158,7 +158,10 @@ fn validate_statement_output(statement: &Statement, scope: &mut HashSet<String>)
     match statement {
         Statement::Query(query) => validate_query_output(query, scope),
         Statement::Nested(body) => validate_procedure_body(body, scope),
-        Statement::Focused(focused) => validate_statement_output(&focused.statement, scope),
+        Statement::Focused(focused) => {
+            validate_graph_expression_clause(&focused.graph_expression)?;
+            validate_statement_output(&focused.statement, scope)
+        }
         _ => {
             validate_statement(statement, scope)?;
             Ok(HashSet::new())
@@ -176,7 +179,10 @@ fn validate_graph_initializer(expression: &GraphExpression, scope: &HashSet<Stri
 fn validate_table_initializer(expression: &BindingTableExpression, scope: &HashSet<String>) -> Result<(), GqlError> {
     match &expression.value {
         BindingTableExpressionValue::Object(object) => validate_expression(object.expression(), scope),
-        BindingTableExpressionValue::Query(query) => validate_query(query, &mut scope.clone()),
+        BindingTableExpressionValue::Query(query) => {
+            require_read_only_query(query, &expression.span)?;
+            validate_query(query, &mut scope.clone())
+        }
         _ => Ok(()),
     }
 }

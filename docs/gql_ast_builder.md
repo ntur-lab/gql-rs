@@ -53,7 +53,7 @@ Central function:
 It routes to:
 
 - composite query -> Statement::Query
-- linear data modifying -> `Statement::Data` (or query-like statement in compatibility cases)
+- linear data access -> `Statement::Query` (wrapped in `Statement::Focused` with a leading graph selection)
 - linear catalog modifying:
   - catalog CALL -> `CatalogStatement::Call`
   - mappable primitive catalog DDL -> `Statement::Catalog`
@@ -75,8 +75,8 @@ Relevant blocks:
 In practice:
 
 1. Composes `MATCH`/`LET`/`FILTER`/`HAVING`/`FOR`/`PAGE`/`CALL`/`USE GRAPH`/subquery branches into
-   `QueryStep` nodes.
-2. Closes with PrimitiveResultStatement (`RETURN`/`FINISH`).
+   `QueryClause` nodes.
+2. Requires a terminal `PrimitiveResultStatement` wherever the query production requires one. The data-access production also permits omission.
 3. Handles set operations (`UNION`/`INTERSECT`/`EXCEPT`).
 
 ## DDL/Catalog Construction
@@ -97,14 +97,14 @@ Maps the catalog subtree into typed `CatalogStatement` variants. The graph-type 
 
 Main blocks:
 
-- `build_data_statement_from_context`
+- `build_data_access_pipeline`
 - `build_insert_statement_from_context`
 - `build_set_items_from_context` / `build_set_item_from_context`
 - `build_remove_items_from_context` / `build_remove_item_from_context`
 - `build_expressions_from_delete_item_list`
 - `build_call_clause_from_context`
 
-Builds `DataStatement` variants while preserving a uniform AST shape.
+The builder walks each data-access clause in source order. It reuses the query-clause builder for read operations and stores mutation payloads directly in the same pipeline. Unknown alternatives return a builder error.
 
 ## Graph Pattern Construction
 

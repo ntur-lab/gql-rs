@@ -21,12 +21,12 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use crate::{
-    BasicQuery, BinaryExpression, CaseExpression, CaseType, CatalogObjectName, CatalogSchemaName, DistinctQualifier, Edge,
+    QueryClauses, BinaryExpression, CaseExpression, CaseType, CatalogObjectName, CatalogSchemaName, DistinctQualifier, Edge,
     EdgeDirection, Expression, FunctionCall, GraphExpressionClause, GraphExpressionKind, GroupClause, GroupKey, Literal,
     Node, Operator, PathPattern, PatternElement, PrimitiveResultStatement, PropertyAccess, Query, ReturnClause, ReturnItem,
     ReturnProjection,
     SearchedCaseExpression, SearchedWhenBranch, SessionResetClause, SessionResetTarget, SetOperation, SetOperationType,
-    SimpleCaseExpression, SimpleWhenBranch, Span, Statement, SubqueryExpression, TypeSpec, UnaryExpression, YieldItem,
+    SimpleCaseExpression, SimpleWhenBranch, Span, SubqueryExpression, TypeSpec, UnaryExpression, YieldItem,
 };
 
 pub(crate) fn span() -> Span {
@@ -111,9 +111,9 @@ pub(crate) fn return_result(items: Vec<(Expression, Option<&str>)>) -> Primitive
 }
 
 pub(crate) fn basic_query(result_statement: PrimitiveResultStatement) -> Query {
-    Query::Basic(BasicQuery {
+    Query::Basic(QueryClauses {
         pipeline: vec![],
-        result_statement,
+        result_statement: Some(result_statement),
         span: span(),
     })
 }
@@ -180,9 +180,9 @@ pub(crate) fn list_type(element_type: TypeSpec) -> TypeSpec {
 }
 
 pub(crate) fn return_query(expressions: Vec<Expression>) -> Query {
-    Query::Basic(BasicQuery {
+    Query::Basic(QueryClauses {
         pipeline: vec![],
-        result_statement: PrimitiveResultStatement::Return {
+        result_statement: Some(PrimitiveResultStatement::Return {
             return_clause: ReturnClause {
                 distinct: DistinctQualifier::None,
                 projection: ReturnProjection::Items(expressions
@@ -198,15 +198,15 @@ pub(crate) fn return_query(expressions: Vec<Expression>) -> Query {
             group_clause: None,
             page_clause: None,
             span: span(),
-        },
+        }),
         span: span(),
     })
 }
 
 pub(crate) fn finish_query() -> Query {
-    Query::Basic(BasicQuery {
+    Query::Basic(QueryClauses {
         pipeline: vec![],
-        result_statement: PrimitiveResultStatement::Finish { span: span() },
+        result_statement: Some(PrimitiveResultStatement::Finish { span: span() }),
         span: span(),
     })
 }
@@ -326,12 +326,4 @@ pub(crate) fn yield_item(column_name: &str, alias: Option<&str>) -> YieldItem {
         alias: alias.map(str::to_string),
         span: span(),
     }
-}
-
-pub(crate) fn finish_statement() -> Statement {
-    Statement::Query(Query::Basic(BasicQuery {
-        pipeline: vec![],
-        result_statement: PrimitiveResultStatement::Finish { span: span() },
-        span: span(),
-    }))
 }

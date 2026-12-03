@@ -35,8 +35,8 @@ fn boolean_literal(value: bool) -> Expression {
     Expression::Literal(Literal::Boolean(value))
 }
 
-fn match_step() -> QueryStep {
-    QueryStep::Match(MatchClause {
+fn match_step() -> QueryClause {
+    QueryClause::Match(MatchClause {
         optional: false,
         match_clause: MatchClauseItem {
             match_mode: None,
@@ -50,29 +50,29 @@ fn match_step() -> QueryStep {
     })
 }
 
-fn let_step() -> QueryStep {
-    QueryStep::Let(LetStatement {
+fn let_step() -> QueryClause {
+    QueryClause::Let(LetStatement {
         variable_definitions: vec![],
         span: span(),
     })
 }
 
-fn filter_step() -> QueryStep {
-    QueryStep::Filter(FilterClause {
+fn filter_step() -> QueryClause {
+    QueryClause::Filter(FilterClause {
         condition: boolean_literal(true),
         span: span(),
     })
 }
 
-fn having_step() -> QueryStep {
-    QueryStep::Having(FilterClause {
+fn having_step() -> QueryClause {
+    QueryClause::Having(FilterClause {
         condition: boolean_literal(false),
         span: span(),
     })
 }
 
-fn for_step() -> QueryStep {
-    QueryStep::For(ForClause {
+fn for_step() -> QueryClause {
+    QueryClause::For(ForClause {
         variable: "item".to_string(),
         expression: boolean_literal(true),
         ordinality_or_offset_variable: None,
@@ -80,16 +80,16 @@ fn for_step() -> QueryStep {
     })
 }
 
-fn page_step() -> QueryStep {
-    QueryStep::Page(OrderByAndPageStatement {
+fn page_step() -> QueryClause {
+    QueryClause::Page(OrderByAndPageStatement {
         order_clause: None,
         limit_clause: None,
         span: span(),
     })
 }
 
-fn use_graph_step() -> QueryStep {
-    QueryStep::UseGraph(GraphExpressionClause {
+fn use_graph_step() -> QueryClause {
+    QueryClause::UseGraph(GraphExpressionClause {
         kind: GraphExpressionKind::CurrentGraph,
         text: "CURRENT GRAPH".to_string(),
         graph_reference: None,
@@ -129,18 +129,18 @@ fn catalog_write_call_clause() -> CallClause {
     }
 }
 
-fn read_only_call_step() -> QueryStep {
-    QueryStep::Call(read_only_call_clause())
+fn read_only_call_step() -> QueryClause {
+    QueryClause::Call(read_only_call_clause())
 }
 
-fn catalog_write_call_step() -> QueryStep {
-    QueryStep::Call(catalog_write_call_clause())
+fn catalog_write_call_step() -> QueryClause {
+    QueryClause::Call(catalog_write_call_clause())
 }
 
-fn from_subquery_step() -> QueryStep {
-    QueryStep::FromSubquery(Box::new(Query::Basic(BasicQuery {
+fn from_subquery_step() -> QueryClause {
+    QueryClause::FromSubquery(Box::new(Query::Basic(QueryClauses {
         pipeline: vec![],
-        result_statement: PrimitiveResultStatement::Finish { span: span() },
+        result_statement: Some(PrimitiveResultStatement::Finish { span: span() }),
         span: span(),
     })))
 }
@@ -157,36 +157,36 @@ fn return_clause() -> ReturnClause {
     }
 }
 
-fn read_only_finish_basic_query() -> BasicQuery {
-    BasicQuery {
+fn read_only_finish_basic_query() -> QueryClauses {
+    QueryClauses {
         pipeline: vec![],
-        result_statement: PrimitiveResultStatement::Finish { span: span() },
+        result_statement: Some(PrimitiveResultStatement::Finish { span: span() }),
         span: span(),
     }
 }
 
-fn read_only_return_basic_query() -> BasicQuery {
-    BasicQuery {
+fn read_only_return_basic_query() -> QueryClauses {
+    QueryClauses {
         pipeline: vec![match_step(), let_step()],
-        result_statement: PrimitiveResultStatement::Return {
+        result_statement: Some(PrimitiveResultStatement::Return {
             return_clause: return_clause(),
             group_clause: None,
             page_clause: None,
             span: span(),
-        },
+        }),
         span: span(),
     }
 }
 
-fn catalog_write_return_basic_query() -> BasicQuery {
-    BasicQuery {
+fn catalog_write_return_basic_query() -> QueryClauses {
+    QueryClauses {
         pipeline: vec![catalog_write_call_step()],
-        result_statement: PrimitiveResultStatement::Return {
+        result_statement: Some(PrimitiveResultStatement::Return {
             return_clause: return_clause(),
             group_clause: None,
             page_clause: None,
             span: span(),
-        },
+        }),
         span: span(),
     }
 }

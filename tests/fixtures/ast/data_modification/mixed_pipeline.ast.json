@@ -1,0 +1,215 @@
+{
+  "body": {
+    "Activity": {
+      "activity": {
+        "Transaction": {
+          "WithBody": {
+            "body": {
+              "at_schema": null,
+              "definitions": [],
+              "span": {
+                "end_col": 8,
+                "end_line": 4,
+                "start_col": 0,
+                "start_line": 1
+              },
+              "statements": {
+                "continuations": [],
+                "first": {
+                  "Query": {
+                    "Basic": {
+                      "pipeline": [
+                        {
+                          "Match": {
+                            "match_clause": {
+                              "patterns": [
+                                {
+                                  "alternation": null,
+                                  "elements": [
+                                    {
+                                      "Node": {
+                                        "id": "n",
+                                        "labels": {
+                                          "Literal": {
+                                            "String": "Person"
+                                          }
+                                        },
+                                        "properties": null,
+                                        "span": {
+                                          "end_col": 16,
+                                          "end_line": 1,
+                                          "start_col": 6,
+                                          "start_line": 1
+                                        },
+                                        "where_clause": null
+                                      }
+                                    }
+                                  ],
+                                  "path_mode": null,
+                                  "path_search": null,
+                                  "span": {
+                                    "end_col": 16,
+                                    "end_line": 1,
+                                    "start_col": 6,
+                                    "start_line": 1
+                                  },
+                                  "variable": null
+                                }
+                              ],
+                              "span": {
+                                "end_col": 16,
+                                "end_line": 1,
+                                "start_col": 6,
+                                "start_line": 1
+                              }
+                            },
+                            "optional": false,
+                            "span": {
+                              "end_col": 16,
+                              "end_line": 1,
+                              "start_col": 0,
+                              "start_line": 1
+                            }
+                          }
+                        },
+                        {
+                          "Set": {
+                            "items": [
+                              {
+                                "Property": {
+                                  "property": {
+                                    "object": "n",
+                                    "property": "active",
+                                    "span": {
+                                      "end_col": 19,
+                                      "end_line": 2,
+                                      "start_col": 4,
+                                      "start_line": 2
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 19,
+                                    "end_line": 2,
+                                    "start_col": 4,
+                                    "start_line": 2
+                                  },
+                                  "value": {
+                                    "Literal": {
+                                      "Boolean": true
+                                    }
+                                  }
+                                }
+                              }
+                            ],
+                            "span": {
+                              "end_col": 19,
+                              "end_line": 2,
+                              "start_col": 0,
+                              "start_line": 2
+                            }
+                          }
+                        },
+                        {
+                          "Remove": {
+                            "remove_clause": [
+                              {
+                                "Property": {
+                                  "property": {
+                                    "object": "n",
+                                    "property": "oldProperty",
+                                    "span": {
+                                      "end_col": 20,
+                                      "end_line": 3,
+                                      "start_col": 7,
+                                      "start_line": 3
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 20,
+                                    "end_line": 3,
+                                    "start_col": 7,
+                                    "start_line": 3
+                                  }
+                                }
+                              }
+                            ],
+                            "span": {
+                              "end_col": 20,
+                              "end_line": 3,
+                              "start_col": 0,
+                              "start_line": 3
+                            }
+                          }
+                        },
+                        {
+                          "Delete": {
+                            "delete_clause": {
+                              "expressions": [
+                                {
+                                  "Variable": {
+                                    "name": "n",
+                                    "span": {
+                                      "end_col": 8,
+                                      "end_line": 4,
+                                      "start_col": 7,
+                                      "start_line": 4
+                                    }
+                                  }
+                                }
+                              ],
+                              "mode": "Unspecified",
+                              "span": {
+                                "end_col": 8,
+                                "end_line": 4,
+                                "start_col": 0,
+                                "start_line": 4
+                              }
+                            },
+                            "span": {
+                              "end_col": 8,
+                              "end_line": 4,
+                              "start_col": 0,
+                              "start_line": 4
+                            }
+                          }
+                        }
+                      ],
+                      "result_statement": null,
+                      "span": {
+                        "end_col": 8,
+                        "end_line": 4,
+                        "start_col": 0,
+                        "start_line": 1
+                      }
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 8,
+                  "end_line": 4,
+                  "start_col": 0,
+                  "start_line": 1
+                }
+              }
+            },
+            "end": null,
+            "span": {
+              "end_col": 8,
+              "end_line": 4,
+              "start_col": 0,
+              "start_line": 1
+            },
+            "start": null
+          }
+        }
+      },
+      "session_close": null
+    }
+  },
+  "span": {
+    "end_col": 8,
+    "end_line": 4,
+    "start_col": 0,
+    "start_line": 1
+  }
+}

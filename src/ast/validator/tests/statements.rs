@@ -290,18 +290,6 @@ fn yield_clause_validates_names_aliases_and_duplicates() {
 }
 
 #[test]
-fn next_statement_propagates_yield_names() {
-    let next = NextStatement {
-        source_statement: Box::new(finish_statement()),
-        target_statement: Box::new(finish_statement()),
-        yield_clause: Some(YieldClause {
-            items: vec![yield_item("source", Some("projected"))],
-            span: span(),
-        }),
-        next: None,
-        span: span(),
-    };
-    let mut declared = std::collections::HashSet::new();
-    assert!(validate_next_statement(&next, &mut declared).is_ok());
-    assert!(declared.contains("projected"));
+fn explicit_next_propagates_yield_aliases() {
+    assert!(crate::analyze("RETURN 1 AS source NEXT YIELD source AS projected RETURN projected").is_ok());
 }

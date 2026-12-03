@@ -29,14 +29,10 @@ use serde::{Deserialize, Serialize};
 pub enum Statement {
     /// Query statement tree.
     Query(Query),
-    /// Data manipulation statement tree.
-    Data(DataStatement),
     /// Statement evaluated against an explicitly selected graph.
     Focused(FocusedStatement),
     /// A nested procedure block, including its local definitions.
     Nested(Box<ProcedureBody>),
-    /// Legacy pipeline composition, pending the ordered pipeline redesign.
-    Next(NextStatement),
     /// LET variable-definition statement.
     Let(LetStatement),
     /// Catalog DDL statement block.
@@ -44,11 +40,11 @@ pub enum Statement {
 }
 
 impl Statement {
-    pub(crate) fn is_query(&self) -> bool {
+    pub(crate) fn is_read_only_query(&self) -> bool {
         match self {
-            Self::Query(_) => true,
-            Self::Focused(focused) => focused.statement.is_query(),
-            Self::Nested(body) => body.statements.iter().all(Self::is_query),
+            Self::Query(query) => !query.transaction_intent().requires_write_tx(),
+            Self::Focused(focused) => focused.statement.is_read_only_query(),
+            Self::Nested(body) => body.statements.iter().all(Self::is_read_only_query),
             _ => false,
         }
     }
@@ -57,10 +53,8 @@ impl Statement {
     pub fn transaction_intent(&self) -> TransactionIntent {
         match self {
             Statement::Query(query) => query.transaction_intent(),
-            Statement::Data(data) => data.transaction_intent(),
             Statement::Focused(focused) => focused.statement.transaction_intent(),
             Statement::Nested(body) => body.transaction_intent(),
-            Statement::Next(next) => next.transaction_intent(),
             Statement::Let(let_stmt) => let_stmt.transaction_intent(),
             Statement::Catalog(block) => block.statements.iter().fold(TransactionIntent::CatalogWrite, |intent, statement| {
                 match statement {
