@@ -111,3 +111,17 @@ fn preserves_catalog_and_delimited_initializer_references() {
     assert!(matches!(&table.initializer.value, BindingTableExpressionValue::DelimitedName(name) if name == "my table"));
     assert!(analyze("GRAPH g = VARIABLE missing RETURN 1").is_err());
 }
+
+#[test]
+fn rejects_next_yield_of_unprojected_column() {
+    analyze("RETURN 1 AS a NEXT YIELD a AS x RETURN x")
+        .expect("NEXT YIELD should accept a projected column");
+
+    let source = "RETURN 1 AS a NEXT YIELD missing AS x RETURN x";
+    gql_rs::parse(source).expect("the query should be syntactically valid");
+
+    assert!(
+        analyze(source).is_err(),
+        "NEXT YIELD should reject a column absent from the previous result"
+    );
+}
