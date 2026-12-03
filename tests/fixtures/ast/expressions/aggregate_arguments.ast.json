@@ -47,7 +47,6 @@
                                   ],
                                   "path_mode": null,
                                   "path_search": null,
-                                  "simplified_pattern": null,
                                   "span": {
                                     "end_col": 14,
                                     "end_line": 1,

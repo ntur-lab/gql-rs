@@ -121,10 +121,6 @@ impl GQLAstBuilder {
                 .ok_or_else(|| Self::parse_err("Expected matchStatement".to_string()))?;
             let (graph_pattern, optional) = Self::extract_graph_pattern(&match_stmt)?;
             let match_clause = Self::build_match_clause(&graph_pattern, optional)?;
-            let mut where_clause: Option<WhereClause> = None;
-            if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
-                where_clause = Some(Self::build_where_clause_from_context(&where_ctx)?);
-            }
             let match_clauses = vec![match_clause];
 
             let data_stmt = stmts[1]
@@ -138,7 +134,7 @@ impl GQLAstBuilder {
                 let items = Self::build_set_items_from_context(&set_stmt)?;
                 Ok(DataStatement::MatchSet(MatchSetStatement {
                     match_clauses,
-                    where_clause,
+                    where_clause: None,
                     items,
                     span: span.clone(),
                 }))
@@ -146,7 +142,7 @@ impl GQLAstBuilder {
                 let items = Self::build_remove_items_from_context(&remove_stmt)?;
                 Ok(DataStatement::MatchRemove(MatchRemoveStatement {
                     match_clause: match_clauses[0].clone(),
-                    where_clause,
+                    where_clause: None,
                     remove_clause: items,
                     span: span.clone(),
                 }))
@@ -158,7 +154,7 @@ impl GQLAstBuilder {
                 let expressions = Self::build_expressions_from_delete_item_list(&delete_item_list)?;
                 Ok(DataStatement::MatchDelete(MatchDeleteStatement {
                     match_clause: match_clauses[0].clone(),
-                    where_clause,
+                    where_clause: None,
                     delete_clause: DeleteClause {
                         expressions,
                         mode,
@@ -217,14 +213,6 @@ impl GQLAstBuilder {
                                 let (graph_pattern, optional) = Self::extract_graph_pattern(&m)?;
                                 let match_clause = Self::build_match_clause(&graph_pattern, optional)?;
                                 pipeline.push(QueryStep::Match(match_clause));
-
-                                if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
-                                    let where_clause = Self::build_where_clause_from_context(&where_ctx)?;
-                                    pipeline.push(QueryStep::Filter(FilterClause {
-                                        condition: where_clause.condition,
-                                        span: span.clone(),
-                                    }));
-                                }
                             } else if let Some(l) = primitive.letStatement() {
                                 let let_clause = Self::build_let_statement_from_context(&l)?;
                                 pipeline.push(QueryStep::Let(let_clause));
@@ -293,14 +281,6 @@ impl GQLAstBuilder {
                             let (graph_pattern, optional) = Self::extract_graph_pattern(&m)?;
                             let match_clause = Self::build_match_clause(&graph_pattern, optional)?;
                             pipeline.push(QueryStep::Match(match_clause));
-
-                            if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
-                                let where_clause = Self::build_where_clause_from_context(&where_ctx)?;
-                                pipeline.push(QueryStep::Filter(FilterClause {
-                                    condition: where_clause.condition,
-                                    span: span.clone(),
-                                }));
-                            }
                         } else if let Some(l) = primitive.letStatement() {
                             let let_clause = Self::build_let_statement_from_context(&l)?;
                             pipeline.push(QueryStep::Let(let_clause));
@@ -457,7 +437,6 @@ impl GQLAstBuilder {
             variable: None,
             path_mode: None,
             path_search: None,
-            simplified_pattern: None,
             alternation: None,
             elements,
             span: span.clone(),

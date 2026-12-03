@@ -142,62 +142,198 @@ pub(super) fn validate_match_clause(
     clause: &MatchClause,
     declared_variables: &mut HashSet<String>,
 ) -> Result<(), GqlError> {
-    for pattern in &clause.match_clause.patterns {
-        let term_slices = path_pattern_term_slices(pattern);
-        if term_slices.is_empty() {
-            return Err(validation_err(
-                "Path pattern cannot be empty".to_string(),
-                Some(&pattern.span.clone()),
-            ));
+    let graph = &clause.match_clause;
+    if graph.patterns.is_empty() {
+        return Err(validation_err("Graph pattern cannot be empty", Some(&graph.span)));
+    }
+
+    let mut bindings = HashMap::new();
+    for path in &graph.patterns {
+        collect_path_bindings(path, &mut bindings)?;
+    }
+
+    let mut pattern_scope = declared_variables.clone();
+    pattern_scope.extend(bindings.keys().map(|name| (*name).to_owned()));
+    let mut subpath_predicate_scope = pattern_scope.clone();
+    for path in &graph.patterns {
+        if let Some(name) = &path.variable {
+            subpath_predicate_scope.remove(name.trim());
         }
+    }
+    for path in &graph.patterns {
+        validate_match_path(path, &mut pattern_scope, &subpath_predicate_scope, None, false)?;
+    }
 
-        if let Some(path_variable) = &pattern.variable {
-            let trimmed = path_variable.trim();
-            if trimmed.is_empty() {
-                return Err(validation_err(
-                    "Path variable cannot be empty".to_string(),
-                    Some(&pattern.span.clone()),
-                ));
-            } else {
-                declared_variables.insert(trimmed.to_string());
+    if let Some(predicate) = &graph.where_clause {
+        validate_pattern_predicate(predicate, &pattern_scope, "WHERE/FILTER")?;
+    }
+
+    if let Some(items) = &graph.yield_items {
+        if items.is_empty() {
+            return Err(validation_err("Graph pattern YIELD cannot be empty", Some(&graph.span)));
+        }
+        let mut yielded = HashSet::new();
+        for item in items {
+            let name = item.variable.trim();
+            if !bindings.contains_key(name) {
+                return Err(validation_err(format!("Unknown graph pattern YIELD variable '{name}'"), Some(&item.span)));
+            }
+            if !yielded.insert(name.to_owned()) {
+                return Err(validation_err(format!("Duplicate graph pattern YIELD variable '{name}'"), Some(&item.span)));
             }
         }
+        declared_variables.extend(yielded);
+    } else {
+        declared_variables.extend(bindings.keys().map(|name| (*name).to_owned()));
+    }
+    Ok(())
+}
 
-        validate_path_mode_search_compatibility(pattern)?;
-        validate_path_mode_cycle_constraints(pattern)?;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PatternBinding {
+    Node,
+    Edge,
+    Path,
+}
 
-        for term_elements in term_slices {
-            if term_elements.is_empty() {
-                return Err(validation_err(
-                    "Path pattern cannot be empty".to_string(),
-                    Some(&pattern.span.clone()),
-                ));
+fn register_pattern_binding<'a>(
+    bindings: &mut HashMap<&'a str, PatternBinding>,
+    name: &'a str,
+    kind: PatternBinding,
+    span: &Span,
+) -> Result<(), GqlError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(validation_err("Pattern variable cannot be empty", Some(span)));
+    }
+    if let Some(existing) = bindings.insert(name, kind)
+        && (existing != kind || kind == PatternBinding::Path)
+    {
+        return Err(validation_err(format!("Conflicting declaration of pattern variable '{name}'"), Some(span)));
+    }
+    Ok(())
+}
+
+fn collect_path_bindings<'a>(
+    path: &'a PathPattern,
+    bindings: &mut HashMap<&'a str, PatternBinding>,
+) -> Result<(), GqlError> {
+    if let Some(name) = &path.variable {
+        register_pattern_binding(bindings, name, PatternBinding::Path, &path.span)?;
+    }
+    for element in path_pattern_term_slices(path).into_iter().flatten() {
+        collect_element_bindings(element, bindings)?;
+    }
+    Ok(())
+}
+
+fn collect_element_bindings<'a>(
+    element: &'a PatternElement,
+    bindings: &mut HashMap<&'a str, PatternBinding>,
+) -> Result<(), GqlError> {
+    match element {
+        PatternElement::Node(node) => {
+            if let Some(name) = &node.id {
+                register_pattern_binding(bindings, name, PatternBinding::Node, &node.span)?;
             }
-
-            for (idx, element) in term_elements.iter().enumerate() {
-                match element {
-                    PatternElement::Node(node) => validate_node(node, declared_variables)?,
-                    PatternElement::Edge(edge) => {
-                        if idx == 0 && term_elements.len() > 1 {
-                            return Err(validation_err(
-                                "Path pattern cannot start with an edge".to_string(),
-                                Some(&pattern.span.clone()),
-                            ));
-                        }
-                        validate_edge(edge, declared_variables, pattern.path_mode.as_ref())?;
-                    }
-                }
+        }
+        PatternElement::Edge(edge) => {
+            if let Some(name) = &edge.id {
+                register_pattern_binding(bindings, name, PatternBinding::Edge, &edge.span)?;
             }
+        }
+        PatternElement::Group(group) => collect_path_bindings(&group.pattern, bindings)?,
+        PatternElement::Quantified(path) => collect_element_bindings(&path.operand, bindings)?,
+        PatternElement::Simplified(_) => {}
+    }
+    Ok(())
+}
 
-            if term_elements.len() > 1 && !matches!(term_elements.last(), Some(PatternElement::Node(_))) {
-                return Err(validation_err(
-                    "Path pattern must end with a node".to_string(),
-                    Some(&pattern.span.clone()),
-                ));
+fn validate_match_path(
+    path: &PathPattern,
+    scope: &mut HashSet<String>,
+    subpath_predicate_scope: &HashSet<String>,
+    inherited_mode: Option<&PathMode>,
+    is_group: bool,
+) -> Result<(), GqlError> {
+    validate_path_mode_search_compatibility(path)?;
+    let mode = path.path_mode.as_ref().or(inherited_mode);
+    validate_path_cycles(path, mode)?;
+
+    let terms = path_pattern_term_slices(path);
+    if terms.is_empty() || terms.iter().any(|term| term.is_empty()) {
+        return Err(validation_err("Path pattern cannot be empty", Some(&path.span)));
+    }
+    for term in terms {
+        if !is_group && term.len() > 1 {
+            if matches!(term.first(), Some(PatternElement::Edge(_))) {
+                return Err(validation_err("Path pattern cannot start with an edge", Some(&path.span)));
             }
+            if matches!(term.last(), Some(PatternElement::Edge(_))) {
+                return Err(validation_err("Path pattern must end with a node", Some(&path.span)));
+            }
+        }
+        for element in term {
+            validate_match_element(element, scope, subpath_predicate_scope, mode)?;
         }
     }
     Ok(())
+}
+
+fn validate_match_element(
+    element: &PatternElement,
+    scope: &mut HashSet<String>,
+    subpath_predicate_scope: &HashSet<String>,
+    mode: Option<&PathMode>,
+) -> Result<(), GqlError> {
+    match element {
+        PatternElement::Node(node) => validate_node(node, scope),
+        PatternElement::Edge(edge) => validate_edge(edge, scope, mode),
+        PatternElement::Group(group) => {
+            validate_match_path(&group.pattern, scope, subpath_predicate_scope, mode, true)?;
+            if let Some(predicate) = &group.where_clause {
+                validate_pattern_predicate(predicate, subpath_predicate_scope, "Subpath WHERE clause")?;
+            }
+            Ok(())
+        }
+        PatternElement::Quantified(path) => {
+            validate_path_quantifier(&path.quantifier, &path.span, mode)?;
+            validate_match_element(&path.operand, scope, subpath_predicate_scope, mode)
+        }
+        PatternElement::Simplified(path) => validate_simplified_path(&path.expression, mode),
+    }
+}
+
+fn validate_simplified_path(expression: &SimplifiedPathExpression, mode: Option<&PathMode>) -> Result<(), GqlError> {
+    use SimplifiedPathExpression::*;
+    match expression {
+        Edge { .. } => {}
+        Group { expression, .. } | Negated { operand: expression, .. } | DirectionOverride { operand: expression, .. } => validate_simplified_path(expression, mode)?,
+        Quantified { operand, quantifier, span } => {
+            validate_path_quantifier(quantifier, span, mode)?;
+            validate_simplified_path(operand, mode)?;
+        }
+        Concatenation { operands, .. } | Alternation { operands, .. } => {
+            for operand in operands {
+                validate_simplified_path(operand, mode)?;
+            }
+        }
+        Conjunction { left, right, .. } => {
+            validate_simplified_path(left, mode)?;
+            validate_simplified_path(right, mode)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_pattern_predicate(
+    predicate: &WhereClause,
+    scope: &HashSet<String>,
+    name: &str,
+) -> Result<(), GqlError> {
+    validate_expression(&predicate.condition, scope)?;
+    validate_predicate_condition_type(&predicate.condition, scope, name)?;
+    check_no_aggregates_in_where(&predicate.condition)
 }
 
 /// Helper function to extract slices of pattern elements for each alternative in a path pattern, or a single slice if there is no alternation. This allows validation logic to uniformly process each linear sequence of pattern elements regardless of whether the original pattern was defined with alternatives or not.
@@ -243,7 +379,11 @@ pub(super) fn validate_path_mode_search_compatibility(pattern: &PathPattern) -> 
 
 /// Function to validate that path patterns with SIMPLE or ACYCLIC modes do not contain immediate self-loops, which would violate the constraints of those modes. This function iterates through the pattern elements and checks for any occurrences of a node being connected to itself via an edge, and returns a validation error if such a case is found.
 pub(super) fn validate_path_mode_cycle_constraints(pattern: &PathPattern) -> Result<(), GqlError> {
-    let Some(path_mode) = &pattern.path_mode else {
+    validate_path_cycles(pattern, pattern.path_mode.as_ref())
+}
+
+fn validate_path_cycles(pattern: &PathPattern, mode: Option<&PathMode>) -> Result<(), GqlError> {
+    let Some(path_mode) = mode else {
         return Ok(());
     };
 
@@ -449,6 +589,10 @@ pub(super) fn validate_edge_quantifier(edge: &Edge, path_mode: Option<&PathMode>
         return Ok(());
     };
 
+    validate_path_quantifier(quantifier, &edge.span, path_mode)
+}
+
+fn validate_path_quantifier(quantifier: &PathQuantifier, span: &Span, path_mode: Option<&PathMode>) -> Result<(), GqlError> {
     if let PathQuantifier::Range { min, max } = quantifier
         && min > max
     {
@@ -457,7 +601,7 @@ pub(super) fn validate_edge_quantifier(edge: &Edge, path_mode: Option<&PathMode>
                 "Invalid path quantifier range: lower bound {} is greater than upper bound {}",
                 min, max
             ),
-            Some(&edge.span.clone()),
+            Some(span),
         ));
     }
 
@@ -471,7 +615,7 @@ pub(super) fn validate_edge_quantifier(edge: &Edge, path_mode: Option<&PathMode>
         if is_open {
             return Err(validation_err(
                 "SIMPLE/ACYCLIC path modes do not allow open quantifiers (*, +, or unbounded ranges)".to_string(),
-                Some(&edge.span.clone()),
+                Some(span),
             ));
         }
     }

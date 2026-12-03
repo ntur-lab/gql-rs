@@ -39,10 +39,10 @@ fn match_insert_reuses_matched_node_bindings() {
     let Statement::Query(gql_rs::ast::Query::Basic(input)) = sequence.source_statement.as_ref() else {
         panic!("expected MATCH query as INSERT input");
     };
-    assert!(matches!(
-        input.pipeline.as_slice(),
-        [gql_rs::ast::QueryStep::Match(_), gql_rs::ast::QueryStep::Filter(_)]
-    ));
+    let [gql_rs::ast::QueryStep::Match(matched)] = input.pipeline.as_slice() else {
+        panic!("expected MATCH input");
+    };
+    assert!(matched.match_clause.where_clause.is_some());
 
     let Statement::Data(DataStatement::Insert(insert)) = sequence.target_statement.as_ref() else {
         panic!("expected INSERT after MATCH input");

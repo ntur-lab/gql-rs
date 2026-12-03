@@ -84,7 +84,6 @@ pub(crate) fn path(elements: Vec<PatternElement>) -> PathPattern {
         variable: None,
         path_mode: None,
         path_search: None,
-        simplified_pattern: None,
         alternation: None,
         elements,
         span: span(),

@@ -2095,51 +2095,43 @@ impl GQLAstBuilder {
         Self::parse_error("CST not valid: unsupported CASE specification")
     }
 
-    /// Function to build an EXISTS subquery expression from an ExistsPredicateContext, extracting the MATCH statement block and any associated WHERE clauses, building the corresponding query pipeline, and returning the resulting SubqueryExpression wrapped in an Expression::Subquery variant with is_exists set to true.
+    /// Builds an EXISTS expression from a graph pattern, MATCH block or nested query.
     pub(super) fn build_exists_subquery_expression_from_context(
         exists_predicate: &ExistsPredicateContextAll,
     ) -> GqlResult<Expression> {
         let span = Self::extract_span(exists_predicate);
 
-        if let Some(match_block) = exists_predicate.matchStatementBlock() {
-            let match_statements = match_block.matchStatement_all();
-
-            if match_statements.is_empty() {
-                return Self::parse_error("CST not valid: matchStatementBlock is empty");
-            }
-
-            let mut pipeline = Vec::new();
-            for match_statement in match_statements {
-                for (graph_pattern, optional) in Self::extract_graph_patterns(&match_statement)? {
-                    let match_clause = Self::build_match_clause(&graph_pattern, optional)?;
-                    pipeline.push(QueryStep::Match(match_clause));
-
-                    if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
-                        let where_clause = Self::build_where_clause_from_context(&where_ctx)?;
-                        pipeline.push(QueryStep::Filter(FilterClause {
-                            condition: where_clause.condition,
-                            span: span.clone(),
-                        }));
+        let query = if let Some(nested) = exists_predicate.nestedQuerySpecification() {
+            Self::build_query_from_nested_query_spec(&nested)?
+        } else {
+            let pipeline = if let Some(block) = exists_predicate.matchStatementBlock() {
+                let mut pipeline = Vec::new();
+                for statement in block.matchStatement_all() {
+                    for (binding_table, optional) in Self::extract_graph_patterns(&statement)? {
+                        pipeline.push(QueryStep::Match(Self::build_match_clause(&binding_table, optional)?));
                     }
                 }
-            }
+                pipeline
+            } else if let Some(pattern) = exists_predicate.graphPattern() {
+                vec![QueryStep::Match(Self::build_graph_match(&pattern, None, false, Self::extract_span(&*pattern))?)]
+            } else {
+                return Self::parse_error("CST not valid: missing graph pattern or query in EXISTS");
+            };
 
-            let query = Query::Basic(BasicQuery {
+            Query::Basic(BasicQuery {
                 pipeline,
                 result_statement: PrimitiveResultStatement::Finish { span: span.clone() },
                 span: span.clone(),
-            });
+            })
+        };
 
-            return Ok(Expression::Subquery(SubqueryExpression {
-                query: Box::new(query),
-                expression: None,
-                is_exists: true,
-                negated: false,
-                span: span.clone(),
-            }));
-        }
-
-        Self::parse_error("CST not valid: matchStatementBlock missing in EXISTS predicate")
+        Ok(Expression::Subquery(SubqueryExpression {
+            query: Box::new(query),
+            expression: None,
+            is_exists: true,
+            negated: false,
+            span,
+        }))
     }
 
     /// Function to build a binding table expression from a BindingTableExpressionContext, handling both the case where it contains a nested query specification and the case where it is a simple leaf expression, and returning the corresponding Expression.
