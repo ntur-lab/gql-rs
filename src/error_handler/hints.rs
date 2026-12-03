@@ -147,10 +147,18 @@ fn optional_block_without_match(tokens: &[LexedToken]) -> Option<String> {
 
 /// `WHERE n.age IN [40]`: GQL has no IN predicate (IN only appears in FOR and LET ... IN).
 fn in_predicate(tokens: &[LexedToken]) -> Option<String> {
+    let mut seen_let = false;
     tokens.iter().enumerate().find_map(|(index, token)| {
-        let after_for_variable = index >= 2 && tokens[index - 2].kind == gqllexer::FOR;
-        let in_let_expression = closes_let_expression(tokens, index);
-        (token.kind == gqllexer::IN && !after_for_variable && !in_let_expression).then(|| {
+        seen_let |= token.kind == gqllexer::LET;
+        if token.kind != gqllexer::IN {
+            return None;
+        }
+        if index >= 2 && tokens[index - 2].kind == gqllexer::FOR {
+            return None;
+        }
+        // Only an IN that is not a FOR's looks ahead, and only when a LET came before it.
+        let in_let_expression = seen_let && closes_let_expression(&tokens[index + 1..]);
+        (!in_let_expression).then(|| {
             "GQL has no IN predicate: iterate the list with FOR (FOR x IN [...] MATCH ... WHERE n.prop = x) \
              or compare the values one by one."
                 .to_string()
@@ -158,14 +166,11 @@ fn in_predicate(tokens: &[LexedToken]) -> Option<String> {
     })
 }
 
-/// Whether the IN at `index` belongs to a `LET ... IN ... END` expression: a LET comes before it
-/// and an END not taken by a CASE comes after it.
-fn closes_let_expression(tokens: &[LexedToken], index: usize) -> bool {
-    if !tokens[..index].iter().any(|token| token.kind == gqllexer::LET) {
-        return false;
-    }
+/// Whether an IN that follows a LET belongs to a `LET ... IN ... END` expression: `rest`, the
+/// tokens after the IN, contain an END not taken by a CASE.
+fn closes_let_expression(rest: &[LexedToken]) -> bool {
     let mut open_cases = 0usize;
-    for token in &tokens[index + 1..] {
+    for token in rest {
         match token.kind {
             gqllexer::CASE => open_cases += 1,
             gqllexer::END if open_cases == 0 => return true,
