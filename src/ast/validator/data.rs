@@ -140,6 +140,7 @@ pub(super) fn validate_insert_pattern(
                     }
                     validate_edge(edge, declared_variables, pattern.path_mode.as_ref())?;
                 }
+                _ => return Err(validation_err("INSERT requires a linear node and edge pattern", Some(&pattern.span))),
             }
         }
 

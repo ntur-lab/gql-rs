@@ -1141,16 +1141,7 @@ impl GQLAstBuilder {
             if let Some(primitive) = simple_query_statement.primitiveQueryStatement() {
                 if let Some(m) = primitive.matchStatement() {
                     for (graph_pattern, optional) in Self::extract_graph_patterns(&m)? {
-                        let match_clause = Self::build_match_clause(&graph_pattern, optional)?;
-                        pipeline.push(QueryStep::Match(match_clause));
-
-                        if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
-                            let where_clause = Self::build_where_clause_from_context(&where_ctx)?;
-                            pipeline.push(QueryStep::Filter(FilterClause {
-                                condition: where_clause.condition,
-                                span: span.clone(),
-                            }));
-                        }
+                        pipeline.push(QueryStep::Match(Self::build_match_clause(&graph_pattern, optional)?));
                     }
                 } else if let Some(l) = primitive.letStatement() {
                     let let_clause = Self::build_let_statement_from_context(&l)?;
@@ -1266,16 +1257,7 @@ impl GQLAstBuilder {
                         .ok_or_else(|| Self::parse_err("CST not valid: missing matchStatement in SELECT FROM".into()))?;
 
                     for (graph_pattern, optional) in Self::extract_graph_patterns(&match_statement)? {
-                        let match_clause = Self::build_match_clause(&graph_pattern, optional)?;
-                        pipeline.push(QueryStep::Match(match_clause));
-
-                        if let Some(where_ctx) = graph_pattern.graphPatternWhereClause() {
-                            let where_clause = Self::build_where_clause_from_context(&where_ctx)?;
-                            pipeline.push(QueryStep::Filter(FilterClause {
-                                condition: where_clause.condition,
-                                span: span.clone(),
-                            }));
-                        }
+                        pipeline.push(QueryStep::Match(Self::build_match_clause(&graph_pattern, optional)?));
                     }
                 }
             } else if let Some(query_spec) = body.selectQuerySpecification() {

@@ -85,7 +85,6 @@
                                   ],
                                   "path_mode": null,
                                   "path_search": null,
-                                  "simplified_pattern": null,
                                   "span": {
                                     "end_col": 52,
                                     "end_line": 1,
@@ -100,6 +99,42 @@
                                 "end_line": 2,
                                 "start_col": 6,
                                 "start_line": 1
+                              },
+                              "where_clause": {
+                                "condition": {
+                                  "Binary": {
+                                    "left": {
+                                      "PropertyAccess": {
+                                        "object": "person",
+                                        "property": "age",
+                                        "span": {
+                                          "end_col": 16,
+                                          "end_line": 2,
+                                          "start_col": 6,
+                                          "start_line": 2
+                                        }
+                                      }
+                                    },
+                                    "operator": "GreaterEqual",
+                                    "right": {
+                                      "Literal": {
+                                        "Integer": 18
+                                      }
+                                    },
+                                    "span": {
+                                      "end_col": 22,
+                                      "end_line": 2,
+                                      "start_col": 6,
+                                      "start_line": 2
+                                    }
+                                  }
+                                },
+                                "span": {
+                                  "end_col": 22,
+                                  "end_line": 2,
+                                  "start_col": 0,
+                                  "start_line": 2
+                                }
                               }
                             },
                             "optional": false,
@@ -107,44 +142,6 @@
                               "end_col": 22,
                               "end_line": 2,
                               "start_col": 6,
-                              "start_line": 1
-                            }
-                          }
-                        },
-                        {
-                          "Filter": {
-                            "condition": {
-                              "Binary": {
-                                "left": {
-                                  "PropertyAccess": {
-                                    "object": "person",
-                                    "property": "age",
-                                    "span": {
-                                      "end_col": 16,
-                                      "end_line": 2,
-                                      "start_col": 6,
-                                      "start_line": 2
-                                    }
-                                  }
-                                },
-                                "operator": "GreaterEqual",
-                                "right": {
-                                  "Literal": {
-                                    "Integer": 18
-                                  }
-                                },
-                                "span": {
-                                  "end_col": 22,
-                                  "end_line": 2,
-                                  "start_col": 6,
-                                  "start_line": 2
-                                }
-                              }
-                            },
-                            "span": {
-                              "end_col": 22,
-                              "end_line": 2,
-                              "start_col": 0,
                               "start_line": 1
                             }
                           }
