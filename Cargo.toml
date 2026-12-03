@@ -31,6 +31,7 @@ authors = [
     "Matteo Boscolo <matteo.boscolo@ntur-lab.com>"
 ]
 description = "GQL parser, typed AST builder, and semantic validator"
+homepage = "https://ntur-lab.com/gql-rs"
 repository = "https://github.com/ntur-lab/gql-rs"
 documentation = "https://docs.rs/gql-rs"
 readme = "README.md"
