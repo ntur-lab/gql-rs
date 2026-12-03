@@ -39,6 +39,10 @@ fn match_step() -> QueryStep {
     QueryStep::Match(MatchClause {
         optional: false,
         match_clause: MatchClauseItem {
+            match_mode: None,
+            keep: None,
+            where_clause: None,
+            yield_items: None,
             patterns: vec![],
             span: span(),
         },

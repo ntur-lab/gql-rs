@@ -232,72 +232,97 @@ fn test_path_quantifier_bounded_range_maps_to_range_quantifier() {
     ));
 }
 
-#[test]
-fn test_parenthesized_path_with_optional_quantifier_maps_to_optional_edge() {
-    let mut analyzer = DefaultGQLQueryAnalyzer::new();
-    analyzer
-        .exec("MATCH ((a)-[e]->(b))? RETURN a")
-        .expect("query should parse");
-
-    let ast = analyzer.get_ast().expect("ast must be available");
-    let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
-        panic!("expected basic query statement");
+fn match_payload(ast: &QueryAST) -> &MatchClauseItem {
+    let Some(Statement::Query(Query::Basic(query))) = ast.single_statement() else {
+        panic!("expected a linear query");
     };
-
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
-        panic!("expected MATCH as first pipeline step");
+    let Some(QueryStep::Match(matched)) = query.pipeline.first() else {
+        panic!("expected a leading MATCH");
     };
-
-    let pattern = match_clause
-        .match_clause
-        .patterns
-        .first()
-        .expect("pattern should exist");
-
-    let edge = pattern
-        .elements
-        .iter()
-        .find_map(|element| match element {
-            PatternElement::Edge(edge) => Some(edge),
-            _ => None,
-        })
-        .expect("edge should exist");
-
-    assert!(matches!(edge.quantifier, Some(PathQuantifier::Optional)));
+    &matched.match_clause
 }
 
 #[test]
-fn test_parenthesized_path_with_plus_quantifier_maps_to_at_least_one() {
-    let mut analyzer = DefaultGQLQueryAnalyzer::new();
-    analyzer
-        .exec("MATCH ((a)-[e]->(b))+ RETURN a")
-        .expect("query should parse");
+fn parenthesized_quantifiers_apply_to_the_complete_operand() {
+    for (suffix, expected) in [("?", PathQuantifier::Optional), ("+", PathQuantifier::AtLeast(1))] {
+        let source = format!("MATCH ((a)-[e]->(b)-[f]->(c)){suffix} RETURN a");
+        let ast = gql_rs::analyze(&source).unwrap();
+        let [PatternElement::Quantified(path)] = match_payload(&ast).patterns[0].elements.as_slice() else {
+            panic!("expected one quantified operand");
+        };
+        assert_eq!(path.quantifier, expected);
+        let PatternElement::Group(group) = path.operand.as_ref() else { panic!("expected a group") };
+        let [_, PatternElement::Edge(first), _, PatternElement::Edge(last), _] = group.pattern.elements.as_slice() else {
+            panic!("expected two edges inside the group");
+        };
+        assert!(first.quantifier.is_none() && last.quantifier.is_none());
+        assert_eq!(path.span.end_col, group.span.end_col + 1);
+    }
+}
 
-    let ast = analyzer.get_ast().expect("ast must be available");
-    let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
-        panic!("expected basic query statement");
+#[test]
+fn node_primary_quantifier_is_preserved() {
+    let ast = gql_rs::analyze("MATCH (n)? RETURN n").unwrap();
+    let [PatternElement::Quantified(path)] = match_payload(&ast).patterns[0].elements.as_slice() else {
+        panic!("expected quantified node");
     };
+    assert_eq!(path.quantifier, PathQuantifier::Optional);
+    assert!(matches!(path.operand.as_ref(), PatternElement::Node(_)));
+}
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
-        panic!("expected MATCH as first pipeline step");
+#[test]
+fn group_preserves_local_mode_predicate_and_nested_alternation() {
+    let ast = gql_rs::analyze(
+        "MATCH ((s = TRAIL (a)-[e]->(b) WHERE a.active) |+| ((c)-[f]->(d) | (x)-[g]->(y))){2} RETURN s",
+    ).unwrap();
+    let [PatternElement::Quantified(path)] = match_payload(&ast).patterns[0].elements.as_slice() else {
+        panic!("expected a quantified group");
     };
+    let PatternElement::Group(group) = path.operand.as_ref() else { panic!("expected a group") };
+    let alternatives = group.pattern.alternation.as_ref().unwrap();
+    assert_eq!(alternatives.operator, PathAlternationOperator::MultisetAlternation);
+    let [PatternElement::Group(first)] = alternatives.alternatives[0].as_slice() else { panic!("expected named subpath") };
+    assert_eq!(first.pattern.variable.as_deref(), Some("s"));
+    assert_eq!(first.pattern.path_mode, Some(PathMode::Trail));
+    assert!(first.where_clause.is_some());
+    let [PatternElement::Group(second)] = alternatives.alternatives[1].as_slice() else { panic!("expected nested union") };
+    assert_eq!(second.pattern.alternation.as_ref().unwrap().operator, PathAlternationOperator::Union);
+}
 
-    let pattern = match_clause
-        .match_clause
-        .patterns
-        .first()
-        .expect("pattern should exist");
+#[test]
+fn graph_match_mode_keep_and_yield_have_separate_roles() {
+    for (source, mode) in [
+        ("REPEATABLE ELEMENTS", GraphMatchMode::RepeatableElements),
+        ("DIFFERENT EDGES", GraphMatchMode::DifferentEdges),
+    ] {
+        let ast = gql_rs::analyze(&format!(
+            "MATCH {source} p = TRAIL (a)-[e]->(b) KEEP ANY 2 WHERE b.active YIELD p RETURN p",
+        )).unwrap();
+        let payload = match_payload(&ast);
+        assert_eq!(payload.match_mode, Some(mode));
+        assert_eq!(payload.patterns[0].path_mode, Some(PathMode::Trail));
+        assert_eq!(payload.keep.as_ref().unwrap().path_search, Some(PathSearch::CountedAnyPaths {
+            count: PathCount::Literal(2),
+        }));
+        assert_eq!(payload.yield_items.as_ref().unwrap()[0].variable, "p");
+    }
+}
 
-    let edge = pattern
-        .elements
-        .iter()
-        .find_map(|element| match element {
-            PatternElement::Edge(edge) => Some(edge),
-            _ => None,
-        })
-        .expect("edge should exist");
-
-    assert!(matches!(edge.quantifier, Some(PathQuantifier::AtLeast(1))));
+#[test]
+fn graph_pattern_yield_limits_exports_after_predicates() {
+    assert!(gql_rs::analyze("LET prior = 1 MATCH (a)-[e]->(b) WHERE b.active YIELD a RETURN a, prior").is_ok());
+    for (source, expected) in [
+        ("MATCH (a)-[e]->(b) YIELD a RETURN b", "Unknown variable"),
+        ("MATCH (a)-[e]->(b) YIELD missing RETURN a", "Unknown graph pattern YIELD variable"),
+        ("MATCH (a)-[e]->(b) YIELD a, a RETURN a", "Duplicate graph pattern YIELD variable"),
+        ("MATCH ((a)-[e]->(b) WHERE missing.active) RETURN a", "Unknown variable"),
+        ("MATCH p = ((a)-[e]->(b) WHERE p IS NOT NULL) RETURN a", "Unknown variable"),
+        ("LET prior = 1 MATCH (a) YIELD prior RETURN a", "Unknown graph pattern YIELD variable"),
+        ("MATCH ACYCLIC ((a)-[e]->(b))+ RETURN a", "SIMPLE/ACYCLIC"),
+    ] {
+        let error = gql_rs::analyze(source).expect_err(source);
+        assert!(error.to_string().contains(expected), "{source}: {error}");
+    }
 }
 
 #[test]
@@ -368,211 +393,117 @@ fn test_path_quantifier_rejects_open_range_in_simple_mode() {
     }
 }
 
-#[test]
-fn test_simplified_negated_label_maps_to_unary_not_expression() {
-    let mut analyzer = DefaultGQLQueryAnalyzer::new();
-    analyzer
-        .exec("MATCH -/ !Person /-> RETURN 1")
-        .expect("query should parse");
-
-    let ast = analyzer.get_ast().expect("ast must be available");
-    let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
-        panic!("expected basic query statement");
+fn simplified_expression(ast: &QueryAST) -> &SimplifiedPathExpression {
+    let [PatternElement::Simplified(path)] = match_payload(ast).patterns[0].elements.as_slice() else {
+        panic!("expected a simplified path");
     };
-
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
-        panic!("expected MATCH as first pipeline step");
-    };
-
-    let pattern = match_clause
-        .match_clause
-        .patterns
-        .first()
-        .expect("pattern should exist");
-
-    let edge_labels = pattern
-        .elements
-        .iter()
-        .find_map(|element| match element {
-            PatternElement::Edge(edge) => edge.labels.as_ref(),
-            _ => None,
-        })
-        .expect("edge labels should exist");
-
-    let Expression::Unary(unary) = edge_labels else {
-        panic!("expected unary expression for negated label");
-    };
-    assert_eq!(unary.operator, Operator::Not);
-
-    let Expression::Literal(Literal::String(label)) = unary.expression.as_ref() else {
-        panic!("expected string literal inside negated label expression");
-    };
-    assert_eq!(label, "Person");
+    &path.expression
 }
 
 #[test]
-fn test_simplified_conjunction_and_negation_map_to_binary_and_expression() {
-    let mut analyzer = DefaultGQLQueryAnalyzer::new();
-    analyzer
-        .exec("MATCH -/ Person & !Employee /-> RETURN 1")
-        .expect("query should parse");
-
-    let ast = analyzer.get_ast().expect("ast must be available");
-    let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
-        panic!("expected basic query statement");
-    };
-
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
-        panic!("expected MATCH as first pipeline step");
-    };
-
-    let pattern = match_clause
-        .match_clause
-        .patterns
-        .first()
-        .expect("pattern should exist");
-
-    let edge_labels = pattern
-        .elements
-        .iter()
-        .find_map(|element| match element {
-            PatternElement::Edge(edge) => edge.labels.as_ref(),
-            _ => None,
-        })
-        .expect("edge labels should exist");
-
-    let Expression::Binary(binary) = edge_labels else {
-        panic!("expected binary expression for conjunction");
-    };
-    assert_eq!(binary.operator, Operator::And);
-
-    let Expression::Literal(Literal::String(left_label)) = binary.left.as_ref() else {
-        panic!("expected string literal on left side");
-    };
-    assert_eq!(left_label, "Person");
-
-    let Expression::Unary(unary_right) = binary.right.as_ref() else {
-        panic!("expected unary NOT on right side");
-    };
-    assert_eq!(unary_right.operator, Operator::Not);
-
-    let Expression::Literal(Literal::String(right_label)) = unary_right.expression.as_ref() else {
-        panic!("expected string literal inside right-side negation");
-    };
-    assert_eq!(right_label, "Employee");
+fn simplified_conjunction_preserves_negation_and_direction() {
+    use SimplifiedPathExpression::*;
+    let ast = gql_rs::analyze("MATCH -/ Person & !Employee /-> RETURN 1").unwrap();
+    let Conjunction { left, right, .. } = simplified_expression(&ast) else { panic!("expected conjunction") };
+    assert!(matches!(left.as_ref(), Edge { label, .. } if label == "Person"));
+    let Negated { operand, .. } = right.as_ref() else { panic!("expected negation") };
+    assert!(matches!(operand.as_ref(), Edge { label, .. } if label == "Employee"));
 }
 
 #[test]
-fn test_simplified_parenthesized_union_maps_to_binary_or_expression() {
-    let mut analyzer = DefaultGQLQueryAnalyzer::new();
-    analyzer
-        .exec("MATCH -/ (Person|Employee) /-> RETURN 1")
-        .expect("query should parse");
-
-    let ast = analyzer.get_ast().expect("ast must be available");
-    let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
-        panic!("expected basic query statement");
+fn simplified_group_retains_union_under_its_quantifier() {
+    use SimplifiedPathExpression::*;
+    let ast = gql_rs::analyze("MATCH -/ (Person|Employee)+ /-> RETURN 1").unwrap();
+    let Quantified { operand, quantifier: PathQuantifier::AtLeast(1), .. } = simplified_expression(&ast) else {
+        panic!("expected quantified simplified operand");
     };
-
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
-        panic!("expected MATCH as first pipeline step");
-    };
-
-    let pattern = match_clause
-        .match_clause
-        .patterns
-        .first()
-        .expect("pattern should exist");
-
-    let edge_labels = pattern
-        .elements
-        .iter()
-        .find_map(|element| match element {
-            PatternElement::Edge(edge) => edge.labels.as_ref(),
-            _ => None,
-        })
-        .expect("edge labels should exist");
-
-    let Expression::Binary(binary) = edge_labels else {
-        panic!("expected binary OR expression for parenthesized union");
-    };
-    assert_eq!(binary.operator, Operator::Or);
-
-    let Expression::Literal(Literal::String(left_label)) = binary.left.as_ref() else {
-        panic!("expected literal on OR left side");
-    };
-    assert_eq!(left_label, "Person");
-
-    let Expression::Literal(Literal::String(right_label)) = binary.right.as_ref() else {
-        panic!("expected literal on OR right side");
-    };
-    assert_eq!(right_label, "Employee");
+    let Group { expression, .. } = operand.as_ref() else { panic!("expected simplified group") };
+    assert!(matches!(expression.as_ref(), Alternation { operator: PathAlternationOperator::Union, operands, .. }
+        if operands.len() == 2));
 }
 
 #[test]
-fn test_simplified_multihop_union_merges_labels_per_hop() {
-    let mut analyzer = DefaultGQLQueryAnalyzer::new();
-    analyzer
-        .exec("MATCH -/ Person Employee|Customer Supplier /-> RETURN 1")
-        .expect("query should parse");
+fn simplified_multihop_alternation_retains_branch_pairs() {
+    use SimplifiedPathExpression::*;
+    for (operator, expected) in [("|", PathAlternationOperator::Union), ("|+|", PathAlternationOperator::MultisetAlternation)] {
+        let ast = gql_rs::analyze(&format!("MATCH -/ Person Employee {operator} Customer Supplier /-> RETURN 1")).unwrap();
+        let Alternation { operator, operands, .. } = simplified_expression(&ast) else { panic!("expected alternation") };
+        assert_eq!(*operator, expected);
+        for (operand, labels) in operands.iter().zip([["Person", "Employee"], ["Customer", "Supplier"]]) {
+            let Concatenation { operands: edges, .. } = operand else { panic!("expected a two-hop operand") };
+            assert!(matches!(&edges[..], [Edge { label: first, .. }, Edge { label: last, .. }]
+                if first == labels[0] && last == labels[1]));
+        }
+    }
+}
 
-    let ast = analyzer.get_ast().expect("ast must be available");
-    let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
-        panic!("expected basic query statement");
+#[test]
+fn simplified_directions_preserve_defaults_and_overrides() {
+    use EdgeDirection::*;
+    for (open, close, expected) in [
+        ("<-/ ", " /-", Incoming),
+        ("~/ ", " /~", Undirected),
+        ("-/ ", " /->", Outgoing),
+        ("<~/ ", " /~", IncomingOrUndirected),
+        ("~/ ", " /~>", UndirectedOrOutgoing),
+        ("<-/ ", " /->", Both),
+        ("-/ ", " /-", Any),
+    ] {
+        let ast = gql_rs::analyze(&format!("MATCH {open}Knows{close} RETURN 1")).unwrap();
+        let [PatternElement::Simplified(path)] = match_payload(&ast).patterns[0].elements.as_slice() else {
+            panic!("expected simplified path");
+        };
+        assert_eq!(path.default_direction, expected);
+    }
+    for (source, expected) in [
+        ("<Knows", Incoming),
+        ("~Knows", Undirected),
+        ("Knows>", Outgoing),
+        ("<~Knows", IncomingOrUndirected),
+        ("~Knows>", UndirectedOrOutgoing),
+        ("<Knows>", Both),
+        ("-Knows", Any),
+    ] {
+        let ast = gql_rs::analyze(&format!("MATCH -/ {source} /-> RETURN 1")).unwrap();
+        let SimplifiedPathExpression::DirectionOverride { direction, operand, .. } = simplified_expression(&ast) else {
+            panic!("expected direction override for {source}");
+        };
+        assert_eq!(*direction, expected);
+        assert!(matches!(operand.as_ref(), SimplifiedPathExpression::Edge { label, .. } if label == "Knows"));
+    }
+}
+
+#[test]
+fn ordinary_edges_preserve_full_and_abbreviated_directions() {
+    use EdgeDirection::*;
+    for (full, abbreviated, expected) in [
+        ("<-[e]-", "<-", Incoming),
+        ("~[e]~", "~", Undirected),
+        ("-[e]->", "->", Outgoing),
+        ("<~[e]~", "<~", IncomingOrUndirected),
+        ("~[e]~>", "~>", UndirectedOrOutgoing),
+        ("<-[e]->", "<->", Both),
+        ("-[e]-", "-", Any),
+    ] {
+        for edge_source in [full, abbreviated] {
+            let ast = gql_rs::analyze(&format!("MATCH (a){edge_source}(b) RETURN a")).unwrap();
+            let [_, PatternElement::Edge(edge), _] = match_payload(&ast).patterns[0].elements.as_slice() else {
+                panic!("expected edge for {edge_source}");
+            };
+            assert_eq!(edge.direction, expected);
+        }
+    }
+
+    let ast = gql_rs::analyze("MATCH (a)-[e {text: '->'}]-(b) RETURN a").unwrap();
+    let [_, PatternElement::Edge(edge), _] = match_payload(&ast).patterns[0].elements.as_slice() else {
+        panic!("expected an edge");
     };
+    assert_eq!(edge.direction, Any);
+}
 
-    let Some(QueryStep::Match(match_clause)) = query.pipeline.first() else {
-        panic!("expected MATCH as first pipeline step");
-    };
-
-    let pattern = match_clause
-        .match_clause
-        .patterns
-        .first()
-        .expect("pattern should exist");
-
-    let edges = pattern
-        .elements
-        .iter()
-        .filter_map(|element| match element {
-            PatternElement::Edge(edge) => Some(edge),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-
-    assert_eq!(edges.len(), 2, "expected two edges for a two-hop simplified pattern");
-
-    let first_labels = edges[0].labels.as_ref().expect("first edge labels should exist");
-    let Expression::Binary(first_or) = first_labels else {
-        panic!("expected OR labels on first edge");
-    };
-    assert_eq!(first_or.operator, Operator::Or);
-
-    let Expression::Literal(Literal::String(first_left)) = first_or.left.as_ref() else {
-        panic!("expected literal on first OR left");
-    };
-    assert_eq!(first_left, "Person");
-
-    let Expression::Literal(Literal::String(first_right)) = first_or.right.as_ref() else {
-        panic!("expected literal on first OR right");
-    };
-    assert_eq!(first_right, "Customer");
-
-    let second_labels = edges[1].labels.as_ref().expect("second edge labels should exist");
-    let Expression::Binary(second_or) = second_labels else {
-        panic!("expected OR labels on second edge");
-    };
-    assert_eq!(second_or.operator, Operator::Or);
-
-    let Expression::Literal(Literal::String(second_left)) = second_or.left.as_ref() else {
-        panic!("expected literal on second OR left");
-    };
-    assert_eq!(second_left, "Employee");
-
-    let Expression::Literal(Literal::String(second_right)) = second_or.right.as_ref() else {
-        panic!("expected literal on second OR right");
-    };
-    assert_eq!(second_right, "Supplier");
+#[test]
+fn exists_accepts_a_bare_graph_pattern() {
+    assert!(gql_rs::analyze("MATCH (n) WHERE EXISTS { (n)-[:KNOWS]->() } RETURN n").is_ok());
 }
 
 #[test]
@@ -587,14 +518,8 @@ fn test_exists_optional_block_preserves_all_nested_matches() {
         panic!("expected basic query statement");
     };
 
-    let filter_clause = query
-        .pipeline
-        .iter()
-        .find_map(|step| match step {
-            QueryStep::Filter(filter) => Some(filter),
-            _ => None,
-        })
-        .expect("expected WHERE/FILTER step");
+    let Some(QueryStep::Match(matched)) = query.pipeline.first() else { panic!("expected MATCH") };
+    let filter_clause = matched.match_clause.where_clause.as_ref().expect("expected MATCH predicate");
 
     let Expression::Subquery(subquery_expr) = &filter_clause.condition else {
         panic!("expected EXISTS to map to subquery expression");
