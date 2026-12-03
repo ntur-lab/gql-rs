@@ -17,8 +17,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 - **Simple `CASE` with partial operands:** `CASE x WHEN < 5 THEN ...` (comparison and other partial `WHEN` operands) no longer fails type validation by typing the operand as `BOOLEAN` (#43).
-- **Accent-quoted binding variables:** Element and path variables may be delimited with backticks (`` MATCH `path` = (a)-[r]->(b) RETURN `path` ``), as ISO GQL allows; reserved words stay reserved when unquoted (#45).
-- **`NEXT` scope:** Columns returned before `NEXT` (including aliases) are the variables visible after it, so `RETURN n.name AS name NEXT RETURN name` validates (#46).
+- **Accent-quoted binding variables:** Element and path variables may be delimited with backticks (`` MATCH `path` = (a)-[r]->(b) RETURN `path` ``), as ISO GQL allows, including inside `ELEMENT_ID`; reserved words stay reserved when unquoted (#45).
+- **`NEXT` scope:** After a `RETURN`, the named columns (including aliases) are the only variables visible after `NEXT`, so `RETURN n.name AS name NEXT RETURN name` validates and `RETURN count(n) NEXT RETURN n` is rejected (#46).
 
 ### Changed
 - **Breaking (AST):** `MatchClause` has a new `where_clause: Option<WhereClause>` field holding the `WHERE` of an `OPTIONAL MATCH`, which is now validated and kept inside the optional block instead of being lifted into the enclosing query; downstream code constructing `MatchClause` must set it (it is omitted from JSON when `None`) (#44).

@@ -538,6 +538,20 @@ mod structural_expression_tests {
     }
 
     #[test]
+    fn accent_quoted_variables_work_in_element_id() {
+        for query in ["MATCH (`x`) RETURN ELEMENT_ID(`x`)", "MATCH (`x`) RETURN ELEMENT_ID(`x`) AS id"] {
+            let expression = single_return_expression(query);
+            let call = function_call(&expression);
+            assert!(
+                matches!(call.arguments.as_slice(), [Expression::Variable { name, .. }] if name == "x"),
+                "{query}: {:?}",
+                call.arguments
+            );
+        }
+        analyze("MATCH (n) WHERE ELEMENT_ID(`n`) = '1' RETURN n").expect("ELEMENT_ID in WHERE");
+    }
+
+    #[test]
     fn double_quoted_sequences_in_expressions_stay_string_literals() {
         assert!(matches!(
             single_return_expression("RETURN \"LARUS\""),
@@ -558,5 +572,19 @@ mod structural_expression_tests {
 
         let error = analyze("MATCH (n) RETURN n AS x NEXT RETURN n").expect_err("a variable not returned before NEXT is not visible");
         assert!(matches!(error, GqlError::Validation { .. }), "got {error:?}");
+    }
+
+    #[test]
+    fn next_hides_variables_after_a_return_without_named_columns() {
+        for query in [
+            "MATCH (n) RETURN count(n) NEXT RETURN n",
+            "MATCH (n) RETURN 1 NEXT RETURN n",
+            "MATCH (n) RETURN n.name NEXT RETURN n",
+        ] {
+            let error = analyze(query).expect_err(query);
+            assert!(matches!(error, GqlError::Validation { .. }), "{query}: got {error:?}");
+        }
+        analyze("MATCH (n) RETURN count(n) AS total NEXT RETURN total").expect("a named aggregate is visible after NEXT");
+        analyze("MATCH (n) RETURN count(n) NEXT RETURN 1").expect("an unnamed column does not block a query that needs no variable");
     }
 }

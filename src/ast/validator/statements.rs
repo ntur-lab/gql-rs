@@ -469,19 +469,29 @@ pub(super) fn contains_structural_delimiters(text: &str) -> bool {
         || text.contains(']')
 }
 
+/// Whether a query projects its result with RETURN, as opposed to FINISH or an implicit end
+/// (`MATCH (n) NEXT ...`). A set operation projects when its operands do.
+fn ends_with_return(query: &Query) -> bool {
+    match query {
+        Query::Basic(basic) => matches!(basic.result_statement, PrimitiveResultStatement::Return { .. }),
+        Query::SetOperation(set_op) => ends_with_return(&set_op.left) || ends_with_return(&set_op.right),
+    }
+}
+
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
 pub(super) fn validate_next_statement(
     next_stmt: &NextStatement,
     declared_variables: &mut HashSet<String>,
 ) -> Result<(), GqlError> {
-    // NEXT passes on the result of its source statement. When the source query returns
-    // named columns, the statement after NEXT sees exactly those columns, aliases included
-    // (`RETURN n AS x NEXT RETURN count(x)`), and no longer the variables it did not return.
+    // NEXT passes on the result of its source statement. When the source query ends with
+    // RETURN, the statement after NEXT sees exactly the named columns it returned, aliases
+    // included (`RETURN n AS x NEXT RETURN count(x)`), and no longer the variables it did not
+    // return, even when no column has a name (`RETURN count(n) NEXT RETURN n` is rejected).
     // A source without a projection (`MATCH (n) NEXT RETURN n`) passes on its bindings.
     match next_stmt.source_statement.as_ref() {
         Statement::Query(query) => {
             let outputs = validate_query_output(query, declared_variables)?;
-            if !outputs.is_empty() {
+            if ends_with_return(query) {
                 *declared_variables = outputs;
             }
         }
