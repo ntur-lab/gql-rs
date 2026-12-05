@@ -33,6 +33,7 @@ use std::rc::Rc;
 
 // Statement-level CST -> AST mapping helpers.
 mod statement;
+mod catalog_types;
 // Data statement CST -> AST mapping helpers.
 mod data;
 // Pattern/path CST -> AST mapping helpers.

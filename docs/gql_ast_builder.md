@@ -57,9 +57,9 @@ It routes to:
 - linear catalog modifying:
   - catalog CALL -> `CatalogStatement::Call`
   - mappable primitive catalog DDL -> `Statement::Catalog`
-  - non-mappable form -> fallback `CatalogStatement::Raw` (inside `Statement::Catalog`)
+  - unsupported or invalid mapping -> builder error
 
-This logic balances strong typing with tolerance for grammar constructs that are not yet fully supported.
+A catalog build error stops construction of the whole statement block.
 
 ## Query Pipeline
 
@@ -91,7 +91,7 @@ Main blocks:
 - `build_graph_type_source_clause`
 - `build_graph_expression_clause`
 
-Maps the catalog subtree into typed `CatalogStatement` variants.
+Maps the catalog subtree into typed `CatalogStatement` variants. The graph-type builder reads the same CST productions for pattern and phrase declarations. Edge endpoints can reference a local alias or carry an inline node type. Property declarations use the shared value-type builder, including nullability and nested types.
 
 ## DML Construction
 

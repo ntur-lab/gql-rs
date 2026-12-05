@@ -29,36 +29,80 @@
                                 "element_type_specifications": [
                                   {
                                     "Node": {
-                                      "local_alias": "p",
-                                      "property_types": {
-                                        "properties": [
-                                          {
-                                            "name": "name",
-                                            "parsed_value_type": {
-                                              "base": {
-                                                "String": {
-                                                  "max_length": null,
-                                                  "min_length": null
-                                                }
-                                              },
-                                              "not_null": false
-                                            },
-                                            "span": {
-                                              "end_col": 73,
-                                              "end_line": 1,
-                                              "start_col": 60,
-                                              "start_line": 1
-                                            },
-                                            "typed": false,
-                                            "value_type": "STRING"
+                                      "filler": {
+                                        "key_labels": null,
+                                        "labels": {
+                                          "items": [
+                                            {
+                                              "name": "Person",
+                                              "span": {
+                                                "end_col": 59,
+                                                "end_line": 1,
+                                                "start_col": 53,
+                                                "start_line": 1
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 59,
+                                            "end_line": 1,
+                                            "start_col": 47,
+                                            "start_line": 1
                                           }
-                                        ]
+                                        },
+                                        "property_types": {
+                                          "properties": [
+                                            {
+                                              "marker": null,
+                                              "name": "name",
+                                              "span": {
+                                                "end_col": 72,
+                                                "end_line": 1,
+                                                "start_col": 61,
+                                                "start_line": 1
+                                              },
+                                              "value_type": {
+                                                "base": {
+                                                  "String": {
+                                                    "max_length": null,
+                                                    "min_length": null
+                                                  }
+                                                },
+                                                "not_null": false
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 73,
+                                            "end_line": 1,
+                                            "start_col": 60,
+                                            "start_line": 1
+                                          }
+                                        },
+                                        "span": {
+                                          "end_col": 73,
+                                          "end_line": 1,
+                                          "start_col": 47,
+                                          "start_line": 1
+                                        }
                                       },
-                                      "text": "NODETYPEPerson(pLABELPerson{nameSTRING})",
+                                      "local_alias": "p",
+                                      "span": {
+                                        "end_col": 74,
+                                        "end_line": 1,
+                                        "start_col": 27,
+                                        "start_line": 1
+                                      },
                                       "type_name": "Person"
                                     }
                                   }
-                                ]
+                                ],
+                                "span": {
+                                  "end_col": 76,
+                                  "end_line": 1,
+                                  "start_col": 25,
+                                  "start_line": 1
+                                }
                               },
                               "with_as_keyword": false
                             }

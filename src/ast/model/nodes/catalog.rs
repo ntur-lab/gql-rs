@@ -112,21 +112,6 @@ pub enum CatalogStatement {
     DropGraphType(DropGraphType),
     /// Catalog CALL statement preserved in catalog block order.
     Call(CallStatement),
-    /// Raw/untyped catalog statement fallback.
-    Raw(RawCatalogStatement),
-}
-
-/// Represents a raw catalog statement,
-/// used as a fallback for statements that are parsed
-/// but not fully modeled yet in dedicated typed AST variants.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RawCatalogStatement {
-    /// Original statement text.
-    pub text: String,
-    /// Optional parsing/build detail when the statement falls back to raw text.
-    pub parse_error: Option<String>,
-    /// Source span for the fallback location.
-    pub span: Span,
 }
 
 /// Represents a CREATE SCHEMA DDL statement.
@@ -302,72 +287,108 @@ pub enum GraphTypeSourceClause {
     },
 }
 
-/// Represents a nested graph type specification.
+/// A graph type's ordered node and edge declarations.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NestedGraphTypeSpecification {
-    /// Typed list of node and edge type specifications.
     pub element_type_specifications: Vec<ElementTypeSpecification>,
+    pub span: Span,
 }
 
-/// Represents an element type specification in a nested graph type.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ElementTypeSpecification {
-    /// Node type specification element.
     Node(NodeTypeSpecification),
-    /// Edge type specification element.
     Edge(EdgeTypeSpecification),
 }
 
-/// Represents a node type specification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NodeTypeSpecification {
-    /// Original node type specification text.
-    pub text: String,
-    /// Optional local alias inferred from specification.
-    pub local_alias: Option<String>,
-    /// Optional declared node type name.
     pub type_name: Option<String>,
-    /// Optional typed property specification payload.
-    pub property_types: Option<PropertyTypesSpecification>,
+    pub local_alias: Option<String>,
+    pub filler: Option<ElementTypeFiller>,
+    pub span: Span,
 }
 
-/// Represents an edge type specification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EdgeTypeSpecification {
-    /// Original edge type specification text.
-    pub text: String,
-    /// Optional declared edge type name.
     pub type_name: Option<String>,
-    /// Optional source endpoint alias when inferable.
-    pub source_alias: Option<String>,
-    /// Optional destination endpoint alias when inferable.
-    pub destination_alias: Option<String>,
-    /// True for directed edge specification when inferable.
-    pub directed: Option<bool>,
-    /// Optional typed property specification payload.
-    pub property_types: Option<PropertyTypesSpecification>,
+    /// The DIRECTED or UNDIRECTED keyword, if written.
+    pub declared_kind: Option<EdgeTypeKind>,
+    pub direction: EdgeTypeDirection,
+    /// In a left-pointing declaration, the source is written on the right.
+    pub source: EdgeTypeEndpoint,
+    pub destination: EdgeTypeEndpoint,
+    pub filler: Option<ElementTypeFiller>,
+    pub span: Span,
 }
 
-/// Represents a property types specification block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EdgeTypeKind {
+    Directed,
+    Undirected,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EdgeTypeDirection {
+    PointingRight,
+    PointingLeft,
+    Undirected,
+}
+
+impl EdgeTypeDirection {
+    pub fn kind(self) -> EdgeTypeKind {
+        match self {
+            Self::PointingLeft | Self::PointingRight => EdgeTypeKind::Directed,
+            Self::Undirected => EdgeTypeKind::Undirected,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum EdgeTypeEndpoint {
+    Alias { name: String, span: Span },
+    Inline { filler: Option<ElementTypeFiller>, span: Span },
+}
+
+/// Labels and property declarations shared by nodes, edges and inline endpoints.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ElementTypeFiller {
+    /// None when IMPLIES is omitted. An explicit bare IMPLIES has an empty set.
+    pub key_labels: Option<CatalogLabelSet>,
+    pub labels: Option<CatalogLabelSet>,
+    pub property_types: Option<PropertyTypesSpecification>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogLabelSet {
+    pub items: Vec<CatalogLabel>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogLabel {
+    pub name: String,
+    pub span: Span,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PropertyTypesSpecification {
-    /// Parsed property type entries.
     pub properties: Vec<PropertyTypeSpecification>,
+    pub span: Span,
 }
 
-/// Represents a single property type entry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PropertyTypeSpecification {
-    /// Property name.
     pub name: String,
-    /// True when the TYPED marker is present.
-    pub typed: bool,
-    /// Property value type text.
-    pub value_type: String,
-    /// Parsed typed representation when build-time mapping succeeds.
-    pub parsed_value_type: Option<ValueType>,
-    /// Source span for the property declaration.
+    pub marker: Option<PropertyTypeMarker>,
+    pub value_type: ValueType,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PropertyTypeMarker {
+    Typed,
+    DoubleColon,
 }
 
 /// Represents a graph expression clause.

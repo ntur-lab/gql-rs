@@ -31,7 +31,7 @@ semantic checks implemented by the validator.
 | Value types            | Covered      | Every `valueType` alternative of the grammar is built structurally into `ValueType` / `TypeSpec`: nullability, signed and unsigned integer sizes, precision and scale, string lengths, record and binding-table fields, open and closed node/edge/graph references, `NULL`/`NOTHING`, unions and lists. Invalid type parameters fail with `INVALID_TYPE_PARAMETER`. |
 | Type validation        | Partial      | Deterministic incompatibilities are rejected when types can be inferred. Ambiguous values fall back to the conservative `Any` behavior.                                                               |
 | Data modification      | Covered      | Tested `INSERT`, `SET`, `REMOVE`, and `DELETE` forms, including match-qualified variants.                                                                                                             |
-| Catalog and DDL        | Partial      | Common schema, graph, and graph-type statements have typed nodes. Other accepted catalog constructs may use `CatalogStatement::Raw`.                                                                  |
+| Catalog and DDL        | Partial      | Schema, graph and graph-type statements have typed nodes, including inline node and edge declarations. |
 | Session commands       | Covered      | Tested `SET`, `RESET`, `CLOSE`, and binding-related forms.                                                                                                                                            |
 | Transactions           | Covered      | Tested start, commit, rollback, and transaction access modes.                                                                                                                                         |
 | Procedure calls        | Partial      | Named calls, arguments, `YIELD`, inline calls, and tested query-pipeline forms are supported; not every grammar alternative is mapped.                                                                |
@@ -56,9 +56,8 @@ See the [query analyzer guide](query_analyzer.md) for usage and limitations.
 ### Grammar acceptance and typed AST coverage differ
 
 The grammar can recognize syntax for which the builder does not yet provide a
-dedicated typed representation. Depending on the construct, analysis either
-returns a structured error or preserves an accepted catalog statement as
-`CatalogStatement::Raw`.
+dedicated typed representation. The builder returns a structured error when
+it cannot produce a complete AST.
 
 ### Semantic validation is intentionally conservative
 
