@@ -119,14 +119,6 @@ pub(super) fn validate_catalog_statement(
         CatalogStatement::DropGraphType(stmt) => {
             validate_catalog_object_name(&stmt.target)?;
         }
-        CatalogStatement::Raw(stmt) => {
-            if stmt.text.trim().is_empty() {
-                return Err(validation_err(
-                    "Raw Catalog statement cannot be empty".to_string(),
-                    Some(&stmt.span.clone()),
-                ));
-            }
-        }
         CatalogStatement::Call(stmt) => {
             validate_call_clause(&stmt.call_clause, declared_variables)?;
         }
@@ -290,65 +282,169 @@ pub(super) fn validate_session_reset_clause(clause: &SessionResetClause) -> Resu
     Ok(())
 }
 
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
+/// Checks declarations before resolving edge endpoints against local node aliases.
 pub(super) fn validate_nested_graph_type_specification(
     specification: &NestedGraphTypeSpecification,
 ) -> Result<(), GqlError> {
     if specification.element_type_specifications.is_empty() {
-        return Err(validation_err(
-            "Nested graph type specification cannot be empty".to_string(),
-            None,
-        ));
+        return Err(validation_err("Nested graph type specification cannot be empty", Some(&specification.span)));
     }
 
+    let mut node_names = HashSet::new();
+    let mut node_keys = HashSet::new();
+    let mut anonymous_nodes = Vec::new();
+    let mut aliases = HashMap::new();
     for element in &specification.element_type_specifications {
-        match element {
-            ElementTypeSpecification::Node(node) => {
-                if node.text.trim().is_empty() {
-                    return Err(validation_err(
-                        "Node type specification cannot be empty".to_string(),
-                        None,
-                    ));
-                }
-                if let Some(property_types) = &node.property_types {
-                    validate_property_types_specification(property_types)?;
-                }
+        if let ElementTypeSpecification::Node(node) = element {
+            if let Some(name) = node.type_name.as_deref() {
+                register_catalog_name(&mut node_names, name, "node type", &node.span)?;
             }
-            ElementTypeSpecification::Edge(edge) => {
-                if edge.text.trim().is_empty() {
-                    return Err(validation_err(
-                        "Edge type specification cannot be empty".to_string(),
-                        None,
-                    ));
+            validate_element_filler(node.filler.as_ref())?;
+            let key = catalog_key_labels(node.filler.as_ref(), node.type_name.as_deref());
+            if !key.is_empty() && !node_keys.insert(key.clone()) {
+                return Err(validation_err("Duplicate node type key label set", Some(&node.span)));
+            }
+            if key.is_empty() && node.local_alias.is_none() && node.type_name.is_none() {
+                let properties = endpoint_properties(node.filler.as_ref());
+                if anonymous_nodes.contains(&properties) {
+                    return Err(validation_err("Duplicate anonymous node type", Some(&node.span)));
                 }
-                if let Some(property_types) = &edge.property_types {
-                    validate_property_types_specification(property_types)?;
+                anonymous_nodes.push(properties);
+            }
+            if let Some(alias) = node.local_alias.as_deref() {
+                if alias.trim().is_empty() {
+                    return Err(validation_err("Local node type alias cannot be empty", Some(&node.span)));
+                }
+                let identity = if key.is_empty() { EndpointIdentity::Alias(alias) } else { EndpointIdentity::Labels(key) };
+                if aliases.insert(alias, identity).is_some() {
+                    return Err(validation_err(format!("Duplicate local node type alias '{alias}'"), Some(&node.span)));
                 }
             }
         }
     }
 
+    let mut edge_names = HashSet::new();
+    let mut edge_families: HashMap<_, Vec<EdgeEndpoints<'_>>> = HashMap::new();
+    for element in &specification.element_type_specifications {
+        let ElementTypeSpecification::Edge(edge) = element else { continue };
+        if let Some(name) = edge.type_name.as_deref() {
+            register_catalog_name(&mut edge_names, name, "edge type", &edge.span)?;
+        }
+        let kind = edge.direction.kind();
+        if edge.declared_kind.is_some_and(|declared| declared != kind) {
+            return Err(validation_err("Declared edge kind conflicts with endpoint direction", Some(&edge.span)));
+        }
+        validate_element_filler(edge.filler.as_ref())?;
+        let source = resolve_catalog_endpoint(&edge.source, &aliases)?;
+        let destination = resolve_catalog_endpoint(&edge.destination, &aliases)?;
+        let key = catalog_key_labels(edge.filler.as_ref(), edge.type_name.as_deref());
+        let endpoints = edge_families.entry(key).or_default();
+        let duplicate = endpoints.iter().any(|existing| {
+            existing.kind == kind && (
+                (existing.source == source && existing.destination == destination)
+                    || (kind == EdgeTypeKind::Undirected
+                        && existing.source == destination && existing.destination == source)
+            )
+        });
+        if duplicate {
+            return Err(validation_err("Duplicate endpoints for an edge type key label set", Some(&edge.span)));
+        }
+        endpoints.push(EdgeEndpoints { kind, source, destination });
+    }
     Ok(())
 }
 
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_property_types_specification(specification: &PropertyTypesSpecification) -> Result<(), GqlError> {
-    for property in &specification.properties {
-        if property.name.trim().is_empty() {
-            return Err(validation_err(
-                "Property type name cannot be empty".to_string(),
-                Some(&property.span.clone()),
-            ));
-        }
+#[derive(Clone, PartialEq)]
+enum EndpointIdentity<'a> {
+    Alias(&'a str),
+    Labels(Vec<&'a str>),
+    Inline(Vec<(&'a str, &'a ValueType)>),
+}
 
-        if property.value_type.trim().is_empty() {
-            return Err(validation_err(
-                "Property value type cannot be empty".to_string(),
-                Some(&property.span.clone()),
-            ));
+struct EdgeEndpoints<'a> {
+    kind: EdgeTypeKind,
+    source: EndpointIdentity<'a>,
+    destination: EndpointIdentity<'a>,
+}
+
+fn resolve_catalog_endpoint<'a>(
+    endpoint: &'a EdgeTypeEndpoint,
+    aliases: &HashMap<&str, EndpointIdentity<'a>>,
+) -> Result<EndpointIdentity<'a>, GqlError> {
+    match endpoint {
+        EdgeTypeEndpoint::Alias { name, span } => aliases.get(name.as_str()).cloned().ok_or_else(|| {
+            validation_err(format!("Unknown endpoint node type alias '{name}'"), Some(span))
+        }),
+        EdgeTypeEndpoint::Inline { filler, .. } => {
+            validate_element_filler(filler.as_ref())?;
+            let labels = catalog_key_labels(filler.as_ref(), None);
+            Ok(if labels.is_empty() {
+                EndpointIdentity::Inline(endpoint_properties(filler.as_ref()))
+            } else {
+                EndpointIdentity::Labels(labels)
+            })
         }
     }
+}
 
+fn catalog_key_labels<'a>(filler: Option<&'a ElementTypeFiller>, name: Option<&'a str>) -> Vec<&'a str> {
+    let explicit_keys = filler.and_then(|filler| filler.key_labels.as_ref());
+    let mut keys = if let Some(keys) = explicit_keys {
+        keys.items.iter().map(|label| label.name.as_str()).collect::<Vec<_>>()
+    } else if let Some(name) = name {
+        vec![name]
+    } else {
+        filler.and_then(|filler| filler.labels.as_ref()).into_iter()
+            .flat_map(|labels| &labels.items).map(|label| label.name.as_str()).collect()
+    };
+    keys.sort_unstable();
+    keys
+}
+
+fn endpoint_properties(filler: Option<&ElementTypeFiller>) -> Vec<(&str, &ValueType)> {
+    let mut properties: Vec<_> = filler.and_then(|filler| filler.property_types.as_ref())
+        .into_iter().flat_map(|spec| &spec.properties)
+        .map(|property| (property.name.as_str(), &property.value_type)).collect();
+    properties.sort_unstable_by_key(|(name, _)| *name);
+    properties
+}
+
+fn validate_element_filler(filler: Option<&ElementTypeFiller>) -> Result<(), GqlError> {
+    let Some(filler) = filler else { return Ok(()) };
+    for (set, kind) in [(&filler.key_labels, "key label"), (&filler.labels, "label")] {
+        if let Some(set) = set {
+            let mut labels = HashSet::new();
+            for label in &set.items {
+                register_catalog_name(&mut labels, &label.name, kind, &label.span)?;
+            }
+        }
+    }
+    if let Some(properties) = &filler.property_types {
+        validate_property_types_specification(properties)?;
+    }
+    Ok(())
+}
+
+pub(super) fn validate_property_types_specification(specification: &PropertyTypesSpecification) -> Result<(), GqlError> {
+    let mut names = HashSet::new();
+    for property in &specification.properties {
+        register_catalog_name(&mut names, &property.name, "property type", &property.span)?;
+    }
+    Ok(())
+}
+
+fn register_catalog_name<'a>(
+    names: &mut HashSet<&'a str>,
+    name: &'a str,
+    kind: &str,
+    span: &Span,
+) -> Result<(), GqlError> {
+    if name.trim().is_empty() {
+        return Err(validation_err(format!("Catalog {kind} name cannot be empty"), Some(span)));
+    }
+    if !names.insert(name) {
+        return Err(validation_err(format!("Duplicate {kind} '{name}'"), Some(span)));
+    }
     Ok(())
 }
 

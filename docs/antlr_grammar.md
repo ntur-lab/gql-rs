@@ -100,7 +100,7 @@ Relevant rules include:
 - `callCatalogModifyingProcedureStatement`
 
 These feed typed catalog AST nodes. Catalog forms without a dedicated typed representation
-are preserved as `CatalogStatement::Raw`; catalog procedure calls use
+produce a builder error. Catalog procedure calls use
 `CatalogStatement::Call`.
 
 ### Data-modifying statements
