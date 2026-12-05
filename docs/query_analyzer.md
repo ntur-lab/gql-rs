@@ -46,7 +46,7 @@ ANTLR may recover from an error and return a CST. Collected diagnostics are chec
 
 The returned error is the first collected diagnostic; the API does not return a list of all diagnostics.
 
-`parse()` does not call the semantic validator. Grammar acceptance alone also does not guarantee successful AST construction: unsupported mappings may fail, while some catalog constructs may be preserved as `CatalogStatement::Raw`.
+`parse()` does not call the semantic validator. Grammar acceptance alone also does not guarantee successful AST construction: unsupported mappings and invalid catalog type parameters return a build error.
 
 ## Stateless analysis
 

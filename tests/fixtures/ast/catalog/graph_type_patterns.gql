@@ -1,0 +1,9 @@
+CREATE GRAPH TYPE pattern_types AS {
+    NODE TYPE Person (p LABEL Person IMPLIES LABELS Employee & Member {id :: INT NOT NULL, name TYPED STRING}),
+    NODE TYPE Company (c LABEL Company),
+    (IMPLIES {}),
+    DIRECTED EDGE TYPE WorksAt (p)-[LABEL WorksAt IMPLIES LABEL Employment {since DATE NOT NULL}]->(c),
+    EDGE TYPE Employs (c)<-[:Employs {cost DECIMAL(8, 2)}]-(p),
+    UNDIRECTED EDGE TYPE Knows (p)~[:Knows]~(p),
+    (:Profile {tags LIST<STRING NOT NULL>[8] NOT NULL})-[:Links]->()
+}

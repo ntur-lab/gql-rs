@@ -61,7 +61,6 @@ Main blocks:
   - `CreateGraph` / `DropGraph`
   - `CreateGraphType` / `DropGraphType`
   - `Call`
-  - `Raw` (text fallback)
 
 Supporting types:
 
@@ -70,7 +69,22 @@ Supporting types:
 - `GraphSourceClause`, `GraphTypeSourceClause`
 - `GraphExpressionClause` + `GraphExpressionKind`
 
-This area models the schema/catalog sub-language.
+### Graph type AST migration
+
+Inline graph types contain ordered `ElementTypeSpecification` entries with
+typed node and edge declarations. Their shared `ElementTypeFiller` carries
+separate label and key-label sets and optional property declarations. An
+explicit bare `IMPLIES` has an empty key-label set.
+
+Edge declarations expose the declared kind, direction and semantic source and
+destination. For a left-pointing connector, the source is written on the right.
+An endpoint is a local alias or an inline node type.
+
+The former `text`, `source_alias`, `destination_alias` and `directed` fields
+were replaced by these structures. Property declarations expose a required
+`ValueType` under `value_type`, with nullability and any nested type metadata.
+The optional `marker` distinguishes `TYPED` from `::`. Reparse stored GQL to
+migrate previous serialized ASTs. Catalog build failures return an error.
 
 ## Session and transaction commands
 
@@ -173,8 +187,7 @@ This section enables advanced parsing and semantic validation (aggregations, cas
 
 - Every AST node is serializable/deserializable through `serde`.
 - Enum variants are used to keep the model extensible.
-- Catalog syntax without a dedicated typed node can be preserved as
-  `CatalogStatement::Raw`, including the original text and an optional builder detail.
+- Unsupported or invalid catalog mappings return an AST construction error.
 
 AST source ranges and listener diagnostic points serve different purposes.
 Lexer/parser diagnostics use a zero-width `Span` to identify the error position, including EOF. Error contexts use `None` when no position is known; this does not change the representation of spans stored directly in AST nodes.

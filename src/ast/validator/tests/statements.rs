@@ -123,24 +123,8 @@ fn session_reset_parameter_requires_a_name() {
 }
 
 #[test]
-fn catalog_block_and_raw_statement_cannot_be_empty() {
+fn catalog_block_cannot_be_empty() {
     assert!(validate_catalog_statement_block(&CatalogStatementBlock { statements: vec![] }, &mut std::collections::HashSet::new()).is_err());
-
-    let raw = CatalogStatement::Raw(RawCatalogStatement {
-        text: " ".to_string(),
-        parse_error: None,
-        span: span(),
-    });
-    assert!(validate_catalog_test_statement(&raw).is_err());
-
-    let valid = CatalogStatementBlock {
-        statements: vec![CatalogStatement::Raw(RawCatalogStatement {
-            text: "CUSTOM CATALOG STATEMENT".to_string(),
-            parse_error: None,
-            span: span(),
-        })],
-    };
-    assert!(validate_catalog_statement_block(&valid, &mut std::collections::HashSet::new()).is_ok());
 }
 
 #[test]
@@ -184,67 +168,22 @@ fn graph_type_clauses_validate_references_and_nested_specs() {
             .is_ok()
     );
 
-    let empty_nested = NestedGraphTypeSpecification {
-        element_type_specifications: vec![],
-    };
+    let empty_nested = NestedGraphTypeSpecification { element_type_specifications: vec![], span: span() };
     assert!(validate_nested_graph_type_specification(&empty_nested).is_err());
-
-    let valid_nested = NestedGraphTypeSpecification {
-        element_type_specifications: vec![ElementTypeSpecification::Node(NodeTypeSpecification {
-            text: "NODE TYPE Person".to_string(),
-            local_alias: Some("p".to_string()),
-            type_name: Some("Person".to_string()),
-            property_types: None,
-        })],
-    };
-    assert!(validate_nested_graph_type_specification(&valid_nested).is_ok());
 }
 
 #[test]
-fn nested_graph_type_validates_node_edge_and_property_payloads() {
-    let empty_node = NestedGraphTypeSpecification {
-        element_type_specifications: vec![ElementTypeSpecification::Node(NodeTypeSpecification {
-            text: " ".to_string(),
-            local_alias: None,
-            type_name: None,
-            property_types: None,
-        })],
-    };
-    assert!(validate_nested_graph_type_specification(&empty_node).is_err());
-
-    let empty_edge = NestedGraphTypeSpecification {
-        element_type_specifications: vec![ElementTypeSpecification::Edge(EdgeTypeSpecification {
-            text: " ".to_string(),
-            type_name: None,
-            source_alias: None,
-            destination_alias: None,
-            directed: None,
-            property_types: None,
-        })],
-    };
-    assert!(validate_nested_graph_type_specification(&empty_edge).is_err());
-
-    let empty_property_name = PropertyTypesSpecification {
+fn catalog_property_requires_a_nonempty_name() {
+    let properties = PropertyTypesSpecification {
         properties: vec![PropertyTypeSpecification {
-            name: " ".to_string(),
-            typed: false,
-            value_type: "STRING".to_string(),
-            parsed_value_type: Some(ValueType::nullable(TypeSpec::string())),
+            name: " ".to_owned(),
+            marker: None,
+            value_type: ValueType::nullable(TypeSpec::string()),
             span: span(),
         }],
+        span: span(),
     };
-    assert!(validate_property_types_specification(&empty_property_name).is_err());
-
-    let empty_property_type = PropertyTypesSpecification {
-        properties: vec![PropertyTypeSpecification {
-            name: "name".to_string(),
-            typed: false,
-            value_type: " ".to_string(),
-            parsed_value_type: None,
-            span: span(),
-        }],
-    };
-    assert!(validate_property_types_specification(&empty_property_type).is_err());
+    assert!(validate_property_types_specification(&properties).is_err());
 }
 
 #[test]
