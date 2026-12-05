@@ -59,6 +59,12 @@ Typical checks:
 - illegal combinations (for example, OR REPLACE + IF NOT EXISTS in the same statement);
 - consistency of graph type/source clauses.
 
+Nested graph-type validation collects local node aliases before resolving edge
+endpoints, so an edge can reference a node type declared later in the same graph
+type. It checks duplicate type names, aliases, label and property declarations,
+and repeated endpoint pairs within an edge type family. Undirected endpoint pairs
+are compared in either order. The declared edge kind must agree with the connector.
+
 ## Query Validation
 
 Key functions:

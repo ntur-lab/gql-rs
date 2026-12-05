@@ -1,0 +1,672 @@
+{
+  "body": {
+    "Activity": {
+      "activity": {
+        "Transaction": {
+          "WithBody": {
+            "body": {
+              "at_schema": null,
+              "definitions": [],
+              "span": {
+                "end_col": 1,
+                "end_line": 9,
+                "start_col": 0,
+                "start_line": 1
+              },
+              "statements": {
+                "continuations": [],
+                "first": {
+                  "Catalog": {
+                    "statements": [
+                      {
+                        "CreateGraphType": {
+                          "if_not_exists": false,
+                          "or_replace": false,
+                          "property_graph_keyword": false,
+                          "source": {
+                            "NestedSpecification": {
+                              "nested_graph_type_specification": {
+                                "element_type_specifications": [
+                                  {
+                                    "Node": {
+                                      "filler": {
+                                        "key_labels": {
+                                          "items": [
+                                            {
+                                              "name": "Person",
+                                              "span": {
+                                                "end_col": 36,
+                                                "end_line": 2,
+                                                "start_col": 30,
+                                                "start_line": 2
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 44,
+                                            "end_line": 2,
+                                            "start_col": 24,
+                                            "start_line": 2
+                                          }
+                                        },
+                                        "labels": {
+                                          "items": [
+                                            {
+                                              "name": "Employee",
+                                              "span": {
+                                                "end_col": 60,
+                                                "end_line": 2,
+                                                "start_col": 52,
+                                                "start_line": 2
+                                              }
+                                            },
+                                            {
+                                              "name": "Member",
+                                              "span": {
+                                                "end_col": 69,
+                                                "end_line": 2,
+                                                "start_col": 63,
+                                                "start_line": 2
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 69,
+                                            "end_line": 2,
+                                            "start_col": 45,
+                                            "start_line": 2
+                                          }
+                                        },
+                                        "property_types": {
+                                          "properties": [
+                                            {
+                                              "marker": "DoubleColon",
+                                              "name": "id",
+                                              "span": {
+                                                "end_col": 89,
+                                                "end_line": 2,
+                                                "start_col": 71,
+                                                "start_line": 2
+                                              },
+                                              "value_type": {
+                                                "base": {
+                                                  "Integer": {
+                                                    "signed": true,
+                                                    "size": {
+                                                      "Regular": {
+                                                        "precision": null
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                "not_null": true
+                                              }
+                                            },
+                                            {
+                                              "marker": "Typed",
+                                              "name": "name",
+                                              "span": {
+                                                "end_col": 108,
+                                                "end_line": 2,
+                                                "start_col": 91,
+                                                "start_line": 2
+                                              },
+                                              "value_type": {
+                                                "base": {
+                                                  "String": {
+                                                    "max_length": null,
+                                                    "min_length": null
+                                                  }
+                                                },
+                                                "not_null": false
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 109,
+                                            "end_line": 2,
+                                            "start_col": 70,
+                                            "start_line": 2
+                                          }
+                                        },
+                                        "span": {
+                                          "end_col": 109,
+                                          "end_line": 2,
+                                          "start_col": 24,
+                                          "start_line": 2
+                                        }
+                                      },
+                                      "local_alias": "p",
+                                      "span": {
+                                        "end_col": 110,
+                                        "end_line": 2,
+                                        "start_col": 4,
+                                        "start_line": 2
+                                      },
+                                      "type_name": "Person"
+                                    }
+                                  },
+                                  {
+                                    "Node": {
+                                      "filler": {
+                                        "key_labels": null,
+                                        "labels": {
+                                          "items": [
+                                            {
+                                              "name": "Company",
+                                              "span": {
+                                                "end_col": 38,
+                                                "end_line": 3,
+                                                "start_col": 31,
+                                                "start_line": 3
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 38,
+                                            "end_line": 3,
+                                            "start_col": 25,
+                                            "start_line": 3
+                                          }
+                                        },
+                                        "property_types": null,
+                                        "span": {
+                                          "end_col": 38,
+                                          "end_line": 3,
+                                          "start_col": 25,
+                                          "start_line": 3
+                                        }
+                                      },
+                                      "local_alias": "c",
+                                      "span": {
+                                        "end_col": 39,
+                                        "end_line": 3,
+                                        "start_col": 4,
+                                        "start_line": 3
+                                      },
+                                      "type_name": "Company"
+                                    }
+                                  },
+                                  {
+                                    "Node": {
+                                      "filler": {
+                                        "key_labels": {
+                                          "items": [],
+                                          "span": {
+                                            "end_col": 12,
+                                            "end_line": 4,
+                                            "start_col": 5,
+                                            "start_line": 4
+                                          }
+                                        },
+                                        "labels": null,
+                                        "property_types": {
+                                          "properties": [],
+                                          "span": {
+                                            "end_col": 15,
+                                            "end_line": 4,
+                                            "start_col": 13,
+                                            "start_line": 4
+                                          }
+                                        },
+                                        "span": {
+                                          "end_col": 15,
+                                          "end_line": 4,
+                                          "start_col": 5,
+                                          "start_line": 4
+                                        }
+                                      },
+                                      "local_alias": null,
+                                      "span": {
+                                        "end_col": 16,
+                                        "end_line": 4,
+                                        "start_col": 4,
+                                        "start_line": 4
+                                      },
+                                      "type_name": null
+                                    }
+                                  },
+                                  {
+                                    "Edge": {
+                                      "declared_kind": "Directed",
+                                      "destination": {
+                                        "Alias": {
+                                          "name": "c",
+                                          "span": {
+                                            "end_col": 102,
+                                            "end_line": 5,
+                                            "start_col": 99,
+                                            "start_line": 5
+                                          }
+                                        }
+                                      },
+                                      "direction": "PointingRight",
+                                      "filler": {
+                                        "key_labels": {
+                                          "items": [
+                                            {
+                                              "name": "WorksAt",
+                                              "span": {
+                                                "end_col": 49,
+                                                "end_line": 5,
+                                                "start_col": 42,
+                                                "start_line": 5
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 57,
+                                            "end_line": 5,
+                                            "start_col": 36,
+                                            "start_line": 5
+                                          }
+                                        },
+                                        "labels": {
+                                          "items": [
+                                            {
+                                              "name": "Employment",
+                                              "span": {
+                                                "end_col": 74,
+                                                "end_line": 5,
+                                                "start_col": 64,
+                                                "start_line": 5
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 74,
+                                            "end_line": 5,
+                                            "start_col": 58,
+                                            "start_line": 5
+                                          }
+                                        },
+                                        "property_types": {
+                                          "properties": [
+                                            {
+                                              "marker": null,
+                                              "name": "since",
+                                              "span": {
+                                                "end_col": 95,
+                                                "end_line": 5,
+                                                "start_col": 76,
+                                                "start_line": 5
+                                              },
+                                              "value_type": {
+                                                "base": "Date",
+                                                "not_null": true
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 96,
+                                            "end_line": 5,
+                                            "start_col": 75,
+                                            "start_line": 5
+                                          }
+                                        },
+                                        "span": {
+                                          "end_col": 96,
+                                          "end_line": 5,
+                                          "start_col": 36,
+                                          "start_line": 5
+                                        }
+                                      },
+                                      "source": {
+                                        "Alias": {
+                                          "name": "p",
+                                          "span": {
+                                            "end_col": 34,
+                                            "end_line": 5,
+                                            "start_col": 31,
+                                            "start_line": 5
+                                          }
+                                        }
+                                      },
+                                      "span": {
+                                        "end_col": 102,
+                                        "end_line": 5,
+                                        "start_col": 4,
+                                        "start_line": 5
+                                      },
+                                      "type_name": "WorksAt"
+                                    }
+                                  },
+                                  {
+                                    "Edge": {
+                                      "declared_kind": null,
+                                      "destination": {
+                                        "Alias": {
+                                          "name": "c",
+                                          "span": {
+                                            "end_col": 25,
+                                            "end_line": 6,
+                                            "start_col": 22,
+                                            "start_line": 6
+                                          }
+                                        }
+                                      },
+                                      "direction": "PointingLeft",
+                                      "filler": {
+                                        "key_labels": null,
+                                        "labels": {
+                                          "items": [
+                                            {
+                                              "name": "Employs",
+                                              "span": {
+                                                "end_col": 36,
+                                                "end_line": 6,
+                                                "start_col": 29,
+                                                "start_line": 6
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 36,
+                                            "end_line": 6,
+                                            "start_col": 28,
+                                            "start_line": 6
+                                          }
+                                        },
+                                        "property_types": {
+                                          "properties": [
+                                            {
+                                              "marker": null,
+                                              "name": "cost",
+                                              "span": {
+                                                "end_col": 56,
+                                                "end_line": 6,
+                                                "start_col": 38,
+                                                "start_line": 6
+                                              },
+                                              "value_type": {
+                                                "base": {
+                                                  "Decimal": {
+                                                    "precision": 8,
+                                                    "scale": 2
+                                                  }
+                                                },
+                                                "not_null": false
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 57,
+                                            "end_line": 6,
+                                            "start_col": 37,
+                                            "start_line": 6
+                                          }
+                                        },
+                                        "span": {
+                                          "end_col": 57,
+                                          "end_line": 6,
+                                          "start_col": 28,
+                                          "start_line": 6
+                                        }
+                                      },
+                                      "source": {
+                                        "Alias": {
+                                          "name": "p",
+                                          "span": {
+                                            "end_col": 62,
+                                            "end_line": 6,
+                                            "start_col": 59,
+                                            "start_line": 6
+                                          }
+                                        }
+                                      },
+                                      "span": {
+                                        "end_col": 62,
+                                        "end_line": 6,
+                                        "start_col": 4,
+                                        "start_line": 6
+                                      },
+                                      "type_name": "Employs"
+                                    }
+                                  },
+                                  {
+                                    "Edge": {
+                                      "declared_kind": "Undirected",
+                                      "destination": {
+                                        "Alias": {
+                                          "name": "p",
+                                          "span": {
+                                            "end_col": 47,
+                                            "end_line": 7,
+                                            "start_col": 44,
+                                            "start_line": 7
+                                          }
+                                        }
+                                      },
+                                      "direction": "Undirected",
+                                      "filler": {
+                                        "key_labels": null,
+                                        "labels": {
+                                          "items": [
+                                            {
+                                              "name": "Knows",
+                                              "span": {
+                                                "end_col": 42,
+                                                "end_line": 7,
+                                                "start_col": 37,
+                                                "start_line": 7
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 42,
+                                            "end_line": 7,
+                                            "start_col": 36,
+                                            "start_line": 7
+                                          }
+                                        },
+                                        "property_types": null,
+                                        "span": {
+                                          "end_col": 42,
+                                          "end_line": 7,
+                                          "start_col": 36,
+                                          "start_line": 7
+                                        }
+                                      },
+                                      "source": {
+                                        "Alias": {
+                                          "name": "p",
+                                          "span": {
+                                            "end_col": 34,
+                                            "end_line": 7,
+                                            "start_col": 31,
+                                            "start_line": 7
+                                          }
+                                        }
+                                      },
+                                      "span": {
+                                        "end_col": 47,
+                                        "end_line": 7,
+                                        "start_col": 4,
+                                        "start_line": 7
+                                      },
+                                      "type_name": "Knows"
+                                    }
+                                  },
+                                  {
+                                    "Edge": {
+                                      "declared_kind": null,
+                                      "destination": {
+                                        "Inline": {
+                                          "filler": null,
+                                          "span": {
+                                            "end_col": 68,
+                                            "end_line": 8,
+                                            "start_col": 66,
+                                            "start_line": 8
+                                          }
+                                        }
+                                      },
+                                      "direction": "PointingRight",
+                                      "filler": {
+                                        "key_labels": null,
+                                        "labels": {
+                                          "items": [
+                                            {
+                                              "name": "Links",
+                                              "span": {
+                                                "end_col": 63,
+                                                "end_line": 8,
+                                                "start_col": 58,
+                                                "start_line": 8
+                                              }
+                                            }
+                                          ],
+                                          "span": {
+                                            "end_col": 63,
+                                            "end_line": 8,
+                                            "start_col": 57,
+                                            "start_line": 8
+                                          }
+                                        },
+                                        "property_types": null,
+                                        "span": {
+                                          "end_col": 63,
+                                          "end_line": 8,
+                                          "start_col": 57,
+                                          "start_line": 8
+                                        }
+                                      },
+                                      "source": {
+                                        "Inline": {
+                                          "filler": {
+                                            "key_labels": null,
+                                            "labels": {
+                                              "items": [
+                                                {
+                                                  "name": "Profile",
+                                                  "span": {
+                                                    "end_col": 13,
+                                                    "end_line": 8,
+                                                    "start_col": 6,
+                                                    "start_line": 8
+                                                  }
+                                                }
+                                              ],
+                                              "span": {
+                                                "end_col": 13,
+                                                "end_line": 8,
+                                                "start_col": 5,
+                                                "start_line": 8
+                                              }
+                                            },
+                                            "property_types": {
+                                              "properties": [
+                                                {
+                                                  "marker": null,
+                                                  "name": "tags",
+                                                  "span": {
+                                                    "end_col": 53,
+                                                    "end_line": 8,
+                                                    "start_col": 15,
+                                                    "start_line": 8
+                                                  },
+                                                  "value_type": {
+                                                    "base": {
+                                                      "List": {
+                                                        "element_type": {
+                                                          "base": {
+                                                            "String": {
+                                                              "max_length": null,
+                                                              "min_length": null
+                                                            }
+                                                          },
+                                                          "not_null": true
+                                                        },
+                                                        "max_length": 8
+                                                      }
+                                                    },
+                                                    "not_null": true
+                                                  }
+                                                }
+                                              ],
+                                              "span": {
+                                                "end_col": 54,
+                                                "end_line": 8,
+                                                "start_col": 14,
+                                                "start_line": 8
+                                              }
+                                            },
+                                            "span": {
+                                              "end_col": 54,
+                                              "end_line": 8,
+                                              "start_col": 5,
+                                              "start_line": 8
+                                            }
+                                          },
+                                          "span": {
+                                            "end_col": 55,
+                                            "end_line": 8,
+                                            "start_col": 4,
+                                            "start_line": 8
+                                          }
+                                        }
+                                      },
+                                      "span": {
+                                        "end_col": 68,
+                                        "end_line": 8,
+                                        "start_col": 4,
+                                        "start_line": 8
+                                      },
+                                      "type_name": null
+                                    }
+                                  }
+                                ],
+                                "span": {
+                                  "end_col": 1,
+                                  "end_line": 9,
+                                  "start_col": 35,
+                                  "start_line": 1
+                                }
+                              },
+                              "with_as_keyword": true
+                            }
+                          },
+                          "target": {
+                            "name": "pattern_types",
+                            "parent": null,
+                            "span": {
+                              "end_col": 31,
+                              "end_line": 1,
+                              "start_col": 18,
+                              "start_line": 1
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "span": {
+                  "end_col": 1,
+                  "end_line": 9,
+                  "start_col": 0,
+                  "start_line": 1
+                }
+              }
+            },
+            "end": null,
+            "span": {
+              "end_col": 1,
+              "end_line": 9,
+              "start_col": 0,
+              "start_line": 1
+            },
+            "start": null
+          }
+        }
+      },
+      "session_close": null
+    }
+  },
+  "span": {
+    "end_col": 1,
+    "end_line": 9,
+    "start_col": 0,
+    "start_line": 1
+  }
+}
