@@ -117,6 +117,10 @@ pub(super) fn validate_expression_with_types(
             validate_expression_with_types(&cast_expression.expression, declared_variables, inferred_types)?;
             validate_cast_target(cast_expression, declared_variables, inferred_types)?;
         }
+        Expression::Graph(graph) => validate_graph_value(graph, declared_variables, inferred_types, true)?,
+        Expression::BindingTable(table) => {
+            validate_binding_table_expression(table, declared_variables, inferred_types, true)?;
+        }
         Expression::Subquery(subquery) => {
             require_read_only_query(&subquery.query, &subquery.span)?;
             let mut subquery_variables = declared_variables.clone();
@@ -419,6 +423,9 @@ pub(super) fn contains_aggregate_function(expression: &Expression) -> bool {
             }
         }
         Expression::Cast(cast_expr) => contains_aggregate_function(&cast_expr.expression),
+        Expression::Graph(_) | Expression::BindingTable(_) => {
+            expression.object_operand().is_some_and(contains_aggregate_function)
+        }
         Expression::InlineLet(expr) => {
             expr.variable_definitions
                 .iter()
@@ -798,6 +805,8 @@ pub(super) fn infer_expression_type(
         }
         Expression::Map(_) => Some(TypeSpec::record()),
         Expression::Case(case_expression) => infer_case_type(case_expression, inferred_types, declared_variables),
+        Expression::Graph(_) => Some(TypeSpec::Graph { graph_type_spec: None }),
+        Expression::BindingTable(_) => Some(TypeSpec::binding_table()),
         Expression::Subquery(subquery) => {
             if subquery.is_exists {
                 return Some(TypeSpec::Boolean);
@@ -1192,6 +1201,10 @@ pub(super) fn contains_dynamic_parameter_reference(expression: &Expression) -> b
         },
         Expression::Subquery(_) => false,
         Expression::Cast(cast_expression) => contains_dynamic_parameter_reference(&cast_expression.expression),
+        Expression::Graph(graph) => matches!(&graph.value, GraphExpressionValue::Parameter(_))
+            || expression.object_operand().is_some_and(contains_dynamic_parameter_reference),
+        Expression::BindingTable(table) => matches!(&table.value, BindingTableExpressionValue::Parameter(_))
+            || expression.object_operand().is_some_and(contains_dynamic_parameter_reference),
         Expression::InlineLet(expr) => {
             expr.variable_definitions
                 .iter()

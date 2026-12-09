@@ -57,11 +57,11 @@ pub(super) fn validate_procedure_body(
     for definition in &body.definitions {
         let (name, span) = match definition {
             BindingVariableDefinition::Graph(definition) => {
-                validate_graph_initializer(&definition.initializer, &scope)?;
+                validate_graph_value(&definition.initializer, &scope, &local_types, false)?;
                 (&definition.name, &definition.span)
             }
             BindingVariableDefinition::BindingTable(definition) => {
-                validate_table_initializer(&definition.initializer, &scope)?;
+                validate_binding_table_expression(&definition.initializer, &scope, &local_types, false)?;
                 (&definition.name, &definition.span)
             }
             BindingVariableDefinition::Value(definition) => {
@@ -75,8 +75,8 @@ pub(super) fn validate_procedure_body(
                             )?;
                         }
                     }
-                    ValueInitializer::Graph(expression) => validate_graph_initializer(expression, &scope)?,
-                    ValueInitializer::BindingTable(expression) => validate_table_initializer(expression, &scope)?,
+                    ValueInitializer::Graph(expression) => validate_graph_value(expression, &scope, &local_types, false)?,
+                    ValueInitializer::BindingTable(expression) => validate_binding_table_expression(expression, &scope, &local_types, false)?,
                 }
                 (&definition.name, &definition.span)
             }
@@ -143,6 +143,8 @@ fn has_known_output_columns(statement: &Statement) -> bool {
                     ReturnProjection::Items(items) => items.iter().all(|item| {
                         item.alias.as_ref().is_some_and(|alias| !alias.trim().is_empty())
                             || matches!(&item.expression, Expression::Variable { .. })
+                            || item.expression.object_name_or_variable().is_some()
+                            || matches!(item.expression.object_operand(), Some(Expression::Variable { .. }))
                     }),
                     ReturnProjection::Wildcard => false,
                 }
@@ -162,7 +164,7 @@ fn validate_statement_output(statement: &Statement, scope: &mut HashSet<String>)
         Statement::Query(query) => validate_query_output(query, scope),
         Statement::Nested(body) => validate_procedure_body(body, scope),
         Statement::Focused(focused) => {
-            validate_graph_expression_clause(&focused.graph_expression)?;
+            validate_graph_expression(&focused.graph_expression, scope)?;
             validate_statement_output(&focused.statement, scope)
         }
         _ => {
@@ -172,20 +174,76 @@ fn validate_statement_output(statement: &Statement, scope: &mut HashSet<String>)
     }
 }
 
-fn validate_graph_initializer(expression: &GraphExpression, scope: &HashSet<String>) -> Result<(), GqlError> {
-    match &expression.value {
-        GraphExpressionValue::Object(object) => validate_expression(object.expression(), scope),
-        _ => Ok(()),
+pub(super) fn validate_graph_expression(expression: &GraphExpression, scope: &HashSet<String>) -> Result<(), GqlError> {
+    validate_graph_value(expression, scope, &HashMap::new(), false)
+}
+
+pub(super) fn validate_graph_value(
+    graph: &GraphExpression,
+    scope: &HashSet<String>,
+    types: &HashMap<String, TypeSpec>,
+    require_binding: bool,
+) -> Result<(), GqlError> {
+    match &graph.value {
+        GraphExpressionValue::Object(object) => validate_expression_with_types(object.expression(), scope, types),
+        GraphExpressionValue::Catalog(reference) => validate_object_reference(reference),
+        GraphExpressionValue::DelimitedName(name) | GraphExpressionValue::Parameter(name) => {
+            validate_object_name(name, &graph.span)
+        }
+        GraphExpressionValue::NameOrVariable(name) => {
+            validate_object_name_or_binding(name, &graph.span, scope, types, require_binding)
+        }
+        GraphExpressionValue::Home { .. } | GraphExpressionValue::Current { .. } => Ok(()),
     }
 }
 
-fn validate_table_initializer(expression: &BindingTableExpression, scope: &HashSet<String>) -> Result<(), GqlError> {
-    match &expression.value {
-        BindingTableExpressionValue::Object(object) => validate_expression(object.expression(), scope),
+pub(super) fn validate_binding_table_expression(
+    table: &BindingTableExpression,
+    scope: &HashSet<String>,
+    types: &HashMap<String, TypeSpec>,
+    require_binding: bool,
+) -> Result<(), GqlError> {
+    match &table.value {
+        BindingTableExpressionValue::Object(object) => validate_expression_with_types(object.expression(), scope, types),
         BindingTableExpressionValue::Query(query) => {
-            require_read_only_query(query, &expression.span)?;
+            require_read_only_query(query, &table.span)?;
             validate_query(query, &mut scope.clone())
         }
-        _ => Ok(()),
+        BindingTableExpressionValue::Catalog(reference) => validate_object_reference(reference),
+        BindingTableExpressionValue::DelimitedName(name) | BindingTableExpressionValue::Parameter(name) => {
+            validate_object_name(name, &table.span)
+        }
+        BindingTableExpressionValue::NameOrVariable(name) => {
+            validate_object_name_or_binding(name, &table.span, scope, types, require_binding)
+        }
     }
+}
+
+fn validate_object_reference(reference: &CatalogObjectReference) -> Result<(), GqlError> {
+    validate_object_name(&reference.name, &reference.span)?;
+    for segment in &reference.parent {
+        validate_object_name(segment, &reference.span)?;
+    }
+    Ok(())
+}
+
+fn validate_object_name(name: &str, span: &Span) -> Result<(), GqlError> {
+    if name.trim().is_empty() {
+        return Err(validation_err("Object name cannot be empty", Some(span)));
+    }
+    Ok(())
+}
+
+fn validate_object_name_or_binding(
+    name: &str,
+    span: &Span,
+    scope: &HashSet<String>,
+    types: &HashMap<String, TypeSpec>,
+    require_binding: bool,
+) -> Result<(), GqlError> {
+    validate_object_name(name, span)?;
+    if require_binding && !scope.contains(name) && !types.contains_key(name) {
+        return Err(validation_err(format!("Unknown variable '{name}'"), Some(span)));
+    }
+    Ok(())
 }

@@ -260,7 +260,7 @@ pub struct GraphExpression {
 }
 
 impl GraphExpression {
-    fn transaction_intent(&self) -> TransactionIntent {
+    pub(crate) fn transaction_intent(&self) -> TransactionIntent {
         match &self.value {
             GraphExpressionValue::Object(expression) => expression.expression().transaction_intent(),
             _ => TransactionIntent::ReadOnly,
@@ -286,7 +286,7 @@ pub struct BindingTableExpression {
 }
 
 impl BindingTableExpression {
-    fn transaction_intent(&self) -> TransactionIntent {
+    pub(crate) fn transaction_intent(&self) -> TransactionIntent {
         match &self.value {
             BindingTableExpressionValue::Object(expression) => expression.expression().transaction_intent(),
             BindingTableExpressionValue::Query(query) => query.transaction_intent(),

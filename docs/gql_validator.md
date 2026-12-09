@@ -50,7 +50,8 @@ Key functions:
 - validate_catalog_object_name
 - validate_create_graph_type_clause
 - validate_graph_type_source_clause
-- validate_graph_expression_clause
+- validate_graph_expression (typed graph references and embedded operands)
+- validate_binding_table_expression (typed table references and nested query scope)
 
 Typical checks:
 

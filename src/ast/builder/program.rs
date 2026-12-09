@@ -40,7 +40,7 @@ impl GQLAstBuilder {
         }
 
         let activity = if let Some(session) = activity.sessionActivity() {
-            ProgramActivity::Session(Self::build_session_activity(&session))
+            ProgramActivity::Session(Self::build_session_activity(&session)?)
         } else {
             let transaction = Self::required(activity.transactionActivity(), "transaction activity")?;
             ProgramActivity::Transaction(Self::build_transaction_activity(&transaction)?)
@@ -49,17 +49,19 @@ impl GQLAstBuilder {
         Ok(QueryAST { body: ProgramBody::Activity { activity, session_close }, span })
     }
 
-    fn build_session_activity(cst: &SessionActivityContextAll) -> SessionActivity {
+    fn build_session_activity(cst: &SessionActivityContextAll) -> GqlResult<SessionActivity> {
         // The grammar places all SET commands before any RESET commands.
-        let sets = cst.sessionSetCommand_all().into_iter().map(|command| SessionCommand::Set {
-            clause: Self::build_session_set_clause(&command),
-            span: Self::extract_span(&*command),
-        });
-        let resets = cst.sessionResetCommand_all().into_iter().map(|command| SessionCommand::Reset {
+        let mut commands = cst.sessionSetCommand_all().into_iter().map(|command| {
+            Ok(SessionCommand::Set {
+                clause: Self::build_session_set_clause(&command)?,
+                span: Self::extract_span(&*command),
+            })
+        }).collect::<GqlResult<Vec<_>>>()?;
+        commands.extend(cst.sessionResetCommand_all().into_iter().map(|command| SessionCommand::Reset {
             clause: Self::build_session_reset_clause(&command),
             span: Self::extract_span(&*command),
-        });
-        SessionActivity { commands: sets.chain(resets).collect(), span: Self::extract_span(cst) }
+        }));
+        Ok(SessionActivity { commands, span: Self::extract_span(cst) })
     }
 
     fn build_transaction_activity(cst: &TransactionActivityContextAll) -> GqlResult<TransactionActivity> {
@@ -134,7 +136,7 @@ impl GQLAstBuilder {
 
     pub(super) fn build_nested_statement(
         nested: &NestedQuerySpecificationContextAll,
-        graph_expression: Option<GraphExpressionClause>,
+        graph_expression: Option<GraphExpression>,
         span: Span,
     ) -> GqlResult<Statement> {
         let body = Self::required(nested.procedureBody(), "nested procedure body")?;
@@ -169,7 +171,7 @@ impl GQLAstBuilder {
             )?;
             let graph = Self::required(focused.useGraphClause().and_then(|clause| clause.graphExpression()), "focused data graph")?;
             return Ok(Some(Statement::Focused(FocusedStatement {
-                graph_expression: Self::build_graph_expression_clause(&graph),
+                graph_expression: Self::build_graph_expression(&graph)?,
                 statement: Box::new(Statement::Nested(Box::new(Self::build_procedure_body(&body)?))),
                 span: Self::extract_span(&*focused),
             })));
@@ -201,7 +203,7 @@ impl GQLAstBuilder {
             return Ok(BindingVariableDefinition::Graph(GraphVariableDefinition {
                 name: Self::identifier_text(&name.get_text()),
                 declared_type,
-                initializer: Self::build_local_graph_expression(&initializer)?,
+                initializer: Self::build_graph_expression(&initializer)?,
                 property_keyword: graph.PROPERTY().is_some(),
                 span,
             }));
@@ -223,7 +225,7 @@ impl GQLAstBuilder {
             return Ok(BindingVariableDefinition::BindingTable(BindingTableVariableDefinition {
                 name: Self::identifier_text(&name.get_text()),
                 declared_type,
-                initializer: Self::build_local_binding_table_expression(&initializer)?,
+                initializer: Self::build_binding_table_expression(&initializer)?,
                 binding_keyword: table.BINDING().is_some(),
                 span,
             }));
@@ -253,17 +255,17 @@ impl GQLAstBuilder {
         match cst {
             ValueExpressionContextAll::PropertyGraphExprAltContext(value) => {
                 let graph = Self::required(value.graphExpression(), "graph-valued initializer")?;
-                Ok(ValueInitializer::Graph(Self::build_local_graph_expression(&graph)?))
+                Ok(ValueInitializer::Graph(Self::build_graph_expression(&graph)?))
             }
             ValueExpressionContextAll::BindingTableExprAltContext(value) => {
                 let table = Self::required(value.bindingTableExpression(), "table-valued initializer")?;
-                Ok(ValueInitializer::BindingTable(Self::build_local_binding_table_expression(&table)?))
+                Ok(ValueInitializer::BindingTable(Self::build_binding_table_expression(&table)?))
             }
             _ => Ok(ValueInitializer::Expression(Self::build_expression_from_context(cst)?)),
         }
     }
 
-    fn build_local_graph_expression(cst: &GraphExpressionContextAll) -> GqlResult<GraphExpression> {
+    pub(super) fn build_graph_expression(cst: &GraphExpressionContextAll) -> GqlResult<GraphExpression> {
         let value = if let Some(reference) = cst.graphReference() {
             if let Some(home) = reference.homeGraph() {
                 GraphExpressionValue::Home { property: home.HOME_PROPERTY_GRAPH().is_some() }
@@ -279,7 +281,7 @@ impl GQLAstBuilder {
         } else if let Some(current) = cst.currentGraph() {
             GraphExpressionValue::Current { property: current.CURRENT_PROPERTY_GRAPH().is_some() }
         } else if let Some(object) = cst.objectExpressionPrimary() {
-            GraphExpressionValue::Object(Self::build_local_object_expression(&object)?)
+            GraphExpressionValue::Object(Self::build_object_expression(&object)?)
         } else {
             let name = Self::required(cst.objectNameOrBindingVariable(), "graph name or binding variable")?;
             GraphExpressionValue::NameOrVariable(Self::identifier_text(&name.get_text()))
@@ -288,7 +290,7 @@ impl GQLAstBuilder {
         Ok(GraphExpression { value, span: Self::extract_span(cst) })
     }
 
-    fn build_local_binding_table_expression(cst: &BindingTableExpressionContextAll) -> GqlResult<BindingTableExpression> {
+    pub(super) fn build_binding_table_expression(cst: &BindingTableExpressionContextAll) -> GqlResult<BindingTableExpression> {
         let value = if let Some(reference) = cst.bindingTableReference() {
             if let Some(parameter) = reference.referenceParameterSpecification() {
                 BindingTableExpressionValue::Parameter(parameter.get_text())
@@ -303,7 +305,7 @@ impl GQLAstBuilder {
             let nested = Self::required(nested.nestedQuerySpecification(), "nested table query")?;
             BindingTableExpressionValue::Query(Box::new(Self::build_query_from_nested_query_spec(&nested)?))
         } else if let Some(object) = cst.objectExpressionPrimary() {
-            BindingTableExpressionValue::Object(Self::build_local_object_expression(&object)?)
+            BindingTableExpressionValue::Object(Self::build_object_expression(&object)?)
         } else {
             let name = Self::required(cst.objectNameOrBindingVariable(), "table name or binding variable")?;
             BindingTableExpressionValue::NameOrVariable(Self::identifier_text(&name.get_text()))
@@ -312,7 +314,7 @@ impl GQLAstBuilder {
         Ok(BindingTableExpression { value, span: Self::extract_span(cst) })
     }
 
-    fn build_local_object_expression(cst: &ObjectExpressionPrimaryContextAll) -> GqlResult<ObjectExpression> {
+    fn build_object_expression(cst: &ObjectExpressionPrimaryContextAll) -> GqlResult<ObjectExpression> {
         let expression = Self::build_object_expression_primary_from_context(cst)?;
         Ok(if cst.VARIABLE().is_some() {
             ObjectExpression::Variable(expression)

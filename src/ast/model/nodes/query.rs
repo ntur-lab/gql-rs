@@ -21,7 +21,7 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use super::*;
-use crate::ast::model::{ProcedureBody, Span};
+use crate::ast::model::{GraphExpression, ProcedureBody, Span};
 use serde::{Deserialize, Serialize};
 
 /// Represents a GQL query statement.
@@ -40,7 +40,9 @@ impl Query {
     pub fn transaction_intent(&self) -> TransactionIntent {
         match self {
             Query::Basic(basic) => basic.transaction_intent(),
-            Query::Nested(nested) => nested.body.transaction_intent(),
+            Query::Nested(nested) => nested.graph_expression.as_ref()
+                .map_or(TransactionIntent::ReadOnly, GraphExpression::transaction_intent)
+                .merge(nested.body.transaction_intent()),
             Query::SetOperation(set_op) => set_op.transaction_intent(),
         }
     }
@@ -49,7 +51,7 @@ impl Query {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NestedQuery {
     pub body: Box<ProcedureBody>,
-    pub graph_expression: Option<GraphExpressionClause>,
+    pub graph_expression: Option<GraphExpression>,
     pub span: Span,
 }
 
@@ -100,7 +102,7 @@ pub enum QueryClause {
     /// CALL step.
     Call(CallClause),
     /// USE GRAPH step.
-    UseGraph(GraphExpressionClause),
+    UseGraph(GraphExpression),
     /// Nested subquery step.
     FromSubquery(Box<Query>),
     Insert(InsertStatement),
@@ -127,7 +129,7 @@ impl QueryClause {
             QueryClause::For(clause) => clause.expression.transaction_intent(),
             QueryClause::Page(clause) => clause.transaction_intent(),
             QueryClause::Call(call) => call.transaction_intent(),
-            QueryClause::UseGraph(_) => TransactionIntent::ReadOnly,
+            QueryClause::UseGraph(graph) => graph.transaction_intent(),
             QueryClause::FromSubquery(query) => query.transaction_intent(),
         }
     }

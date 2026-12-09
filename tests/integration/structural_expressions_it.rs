@@ -303,13 +303,6 @@ mod structural_expression_tests {
             "MATCH (n) RETURN n.address.city",
             "RETURN $param.name",
             "RETURN (1 + 2).x",
-            "RETURN GRAPH CURRENT_GRAPH",
-            "RETURN GRAPH HOME_GRAPH",
-            "RETURN GRAPH CURRENT_PROPERTY_GRAPH",
-            "RETURN GRAPH cat.g",
-            "RETURN GRAPH `delimited graph`",
-            "RETURN TABLE /catalog_table",
-            "RETURN TABLE `delimited table`",
             "MATCH (n) RETURN CASE n.a.b WHEN 1 THEN 2 END",
         ] {
             assert_unsupported(query);
@@ -446,23 +439,100 @@ mod structural_expression_tests {
     }
 
     #[test]
+    fn catalog_graph_values_are_supported_in_return() {
+        let Expression::Graph(graph) = single_return_expression("RETURN GRAPH cat.g") else {
+            panic!("expected a graph value");
+        };
+        let GraphExpressionValue::Catalog(reference) = &graph.value else {
+            panic!("expected a catalog reference");
+        };
+        assert_eq!(reference.parent, ["cat"]);
+        assert_eq!(reference.name, "g");
+        assert_eq!((reference.span.start_col, reference.span.end_col), (13, 18));
+        assert!(reference.schema.is_none());
+    }
+
+    #[test]
     fn graph_and_table_parameters_are_parameter_references() {
-        for query in ["RETURN GRAPH $$my_graph", "RETURN TABLE $$my_table"] {
-            let expression = single_return_expression(query);
-            assert!(
-                matches!(&expression, Expression::Literal(Literal::Parameter(name)) if name.starts_with("$$")),
-                "query: {query}, got {expression:?}"
-            );
-        }
+        let Expression::Graph(graph) = single_return_expression("RETURN GRAPH $$my_graph") else {
+            panic!("expected a graph value");
+        };
+        assert!(matches!(&graph.value, GraphExpressionValue::Parameter(name) if name == "$$my_graph"));
+        let Expression::BindingTable(table) = single_return_expression("RETURN TABLE $$my_table") else {
+            panic!("expected a table value");
+        };
+        assert!(matches!(&table.value, BindingTableExpressionValue::Parameter(name) if name == "$$my_table"));
     }
 
     #[test]
     fn graph_and_table_object_expressions_are_built_structurally() {
-        let expression = single_return_expression("MATCH (g) RETURN GRAPH VARIABLE g");
-        assert_variable(&expression, "g");
+        let Expression::Graph(graph) = single_return_expression("MATCH (g) RETURN GRAPH VARIABLE g") else {
+            panic!("expected a graph value");
+        };
+        let GraphExpressionValue::Object(ObjectExpression::Variable(expression)) = &graph.value else {
+            panic!("expected an explicit VARIABLE operand");
+        };
+        assert_variable(expression, "g");
 
         let error = analyze("RETURN TABLE missing_table").expect_err("unbound binding table");
         assert!(matches!(error, GqlError::Validation { .. }), "{error}");
+    }
+
+    #[test]
+    fn table_queries_keep_their_procedure_body_and_scope() {
+        let Expression::BindingTable(table) =
+            single_return_expression("RETURN TABLE { AT /myschemas/social VALUE x = 1 RETURN x, 2 }")
+        else {
+            panic!("expected a table value");
+        };
+        let BindingTableExpressionValue::Query(query) = &table.value else {
+            panic!("expected a table query");
+        };
+        let Query::Nested(nested) = query.as_ref() else {
+            panic!("expected a nested procedure body");
+        };
+        assert!(nested.body.at_schema.is_some());
+        assert_eq!(nested.body.definitions.len(), 1);
+        for source in [
+            "RETURN TABLE { RETURN missing }",
+            "RETURN TABLE { VALUE x = 1 RETURN x }, x",
+            "RETURN GRAPH VARIABLE missing",
+            "USE VARIABLE missing RETURN 1",
+            "SESSION SET TABLE $t = { RETURN missing }",
+        ] {
+            assert!(matches!(analyze(source), Err(GqlError::Validation { .. })), "{source}");
+        }
+    }
+
+    #[test]
+    fn table_definition_preserves_a_multi_segment_catalog_path() {
+        let ast = analyze("TABLE t = /example/result_table RETURN TABLE t").unwrap();
+        let ProgramBody::Activity {
+            activity: ProgramActivity::Transaction(TransactionActivity::WithBody { body, .. }),
+            ..
+        } = &ast.body else {
+            panic!("expected a procedure body");
+        };
+        let [BindingVariableDefinition::BindingTable(table)] = body.definitions.as_slice() else {
+            panic!("expected a table definition");
+        };
+        let BindingTableExpressionValue::Catalog(reference) = &table.initializer.value else {
+            panic!("expected a catalog reference");
+        };
+        assert!(matches!(&reference.schema, Some(SchemaReference::Absolute { path }) if path == &["example"]));
+        assert_eq!(reference.name, "result_table");
+    }
+
+    #[test]
+    fn calls_use_typed_graph_and_table_arguments() {
+        let ast = analyze("CALL p(GRAPH CURRENT_GRAPH, TABLE { RETURN 1, 2 }) RETURN 1").unwrap();
+        let Some(Statement::Query(Query::Basic(query))) = ast.single_statement() else {
+            panic!("expected a query pipeline");
+        };
+        let [QueryClause::Call(call)] = query.pipeline.as_slice() else {
+            panic!("expected a named call");
+        };
+        assert!(matches!(call.arguments.as_slice(), [Expression::Graph(_), Expression::BindingTable(_)]));
     }
 
     #[test]

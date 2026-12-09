@@ -21,7 +21,7 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use gql_rs::ast::{
-    DeleteMode, PatternElement, PrimitiveResultStatement, ProgramActivity, ProgramBody, Query,
+    DeleteMode, GraphExpressionValue, PatternElement, PrimitiveResultStatement, ProgramActivity, ProgramBody, Query,
     QueryClause, QueryClauses, Statement, TransactionActivity, TransactionIntent,
 };
 use gql_rs::{QueryAST, analyze, parse};
@@ -89,7 +89,7 @@ fn focused_insert_keeps_graph_context_and_write_intent() {
         let Statement::Focused(focused) = ast.single_statement().unwrap() else {
             panic!("expected graph focus for {source}");
         };
-        assert_eq!(focused.graph_expression.text, "social");
+        assert!(matches!(&focused.graph_expression.value, GraphExpressionValue::NameOrVariable(name) if name == "social"));
         assert!(clauses(&focused.statement).pipeline.iter().any(|clause| matches!(clause, QueryClause::Insert(_))));
         assert_eq!(ast.transaction_intent(), TransactionIntent::DataWrite);
     }

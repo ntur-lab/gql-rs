@@ -21,7 +21,7 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use super::*;
-use crate::ast::model::Span;
+use crate::ast::model::{BindingTableExpression, BindingTableExpressionValue, GraphExpression, GraphExpressionValue, Span};
 use serde::{Deserialize, Serialize};
 
 /// Represents an expression.
@@ -52,6 +52,10 @@ pub enum Expression {
     Map(Vec<PropertyItem>),
     /// CASE expression.
     Case(CaseExpression),
+    /// Graph-valued expression.
+    Graph(Box<GraphExpression>),
+    /// Binding-table-valued expression.
+    BindingTable(Box<BindingTableExpression>),
     /// Subquery expression.
     Subquery(SubqueryExpression),
     /// CAST expression.
@@ -65,6 +69,35 @@ pub enum Expression {
 }
 
 impl Expression {
+    pub(crate) fn object_name_or_variable(&self) -> Option<&str> {
+        match self {
+            Self::Graph(graph) => match &graph.value {
+                GraphExpressionValue::NameOrVariable(name) => Some(name),
+                _ => None,
+            },
+            Self::BindingTable(table) => match &table.value {
+                BindingTableExpressionValue::NameOrVariable(name) => Some(name),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    pub(crate) fn object_operand(&self) -> Option<&Expression> {
+        let object = match self {
+            Self::Graph(graph) => match &graph.value {
+                GraphExpressionValue::Object(object) => object,
+                _ => return None,
+            },
+            Self::BindingTable(table) => match &table.value {
+                BindingTableExpressionValue::Object(object) => object,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        Some(object.expression())
+    }
+
     pub(crate) fn transaction_intent(&self) -> TransactionIntent {
         let combine = |expressions: &[Expression]| {
             TransactionIntent::combine(expressions.iter().map(Self::transaction_intent))
@@ -89,6 +122,8 @@ impl Expression {
                     |intent, branch| intent.merge(branch.condition.transaction_intent()).merge(branch.then_expression.transaction_intent()),
                 ),
             },
+            Self::Graph(expr) => expr.transaction_intent(),
+            Self::BindingTable(expr) => expr.transaction_intent(),
             Self::Subquery(expr) => expr.query.transaction_intent().merge(optional(expr.expression.as_deref())),
             Self::Cast(expr) => expr.expression.transaction_intent(),
             Self::InlineLet(expr) => expr.variable_definitions.iter().fold(

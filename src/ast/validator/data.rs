@@ -509,6 +509,11 @@ pub(super) fn check_no_aggregates_in_where(expression: &Expression) -> Result<()
         Expression::IsPredicate(pred) => {
             check_no_aggregates_in_where(&pred.expression)?;
         }
+        Expression::Graph(_) | Expression::BindingTable(_) => {
+            if let Some(operand) = expression.object_operand() {
+                check_no_aggregates_in_where(operand)?;
+            }
+        }
         _ => {}
     }
     Ok(())

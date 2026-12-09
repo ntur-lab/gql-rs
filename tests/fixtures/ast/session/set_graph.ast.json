@@ -9,7 +9,17 @@
                 "clause": {
                   "Parameter": {
                     "binding_table_initializer": null,
-                    "graph_initializer": null,
+                    "graph_initializer": {
+                      "span": {
+                        "end_col": 29,
+                        "end_line": 1,
+                        "start_col": 23,
+                        "start_line": 1
+                      },
+                      "value": {
+                        "NameOrVariable": "social"
+                      }
+                    },
                     "initializer": "=social",
                     "kind": {
                       "Graph": {

@@ -89,11 +89,8 @@ fn page_step() -> QueryClause {
 }
 
 fn use_graph_step() -> QueryClause {
-    QueryClause::UseGraph(GraphExpressionClause {
-        kind: GraphExpressionKind::CurrentGraph,
-        text: "CURRENT GRAPH".to_string(),
-        graph_reference: None,
-        object_name_or_binding_variable: None,
+    QueryClause::UseGraph(GraphExpression {
+        value: crate::ast::GraphExpressionValue::Current { property: false },
         span: span(),
     })
 }

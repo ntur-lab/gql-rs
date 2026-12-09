@@ -647,7 +647,7 @@ impl GQLAstBuilder {
                         )
                     })?;
 
-                Self::build_binding_table_expression_from_context(&binding_table)
+                Self::build_binding_table_expression(&binding_table).map(|table| Expression::BindingTable(Box::new(table)))
             }
             ValueExpressionContextAll::PropertyGraphExprAltContext(property_graph_expr) => {
                 let graph_expression = property_graph_expr.graphExpression().ok_or_else(|| {
@@ -656,7 +656,7 @@ impl GQLAstBuilder {
                     )
                 })?;
 
-                Self::build_graph_expression_from_context(&graph_expression)
+                Self::build_graph_expression(&graph_expression).map(|graph| Expression::Graph(Box::new(graph)))
             }
             ValueExpressionContextAll::ValueFunctionExprAltContext(value_fn_expr) => {
                 let value_fn = value_fn_expr.valueFunction().ok_or_else(|| {
@@ -1340,51 +1340,6 @@ impl GQLAstBuilder {
         Self::parse_error(format!(
             "CST not valid: unsupported datetime value function: {}",
             dt_fn.get_text()
-        ))
-    }
-
-    /// Builds the expression of a `[PROPERTY] GRAPH <graph expression>` value. Object
-    /// expressions and binding variables map to existing expression nodes and substituted
-    /// parameters map to parameter references. Catalog graph references and the current/home
-    /// graph have no structural representation yet and fail explicitly.
-    fn build_graph_expression_from_context(
-        graph_expression: &GraphExpressionContextAll,
-    ) -> GqlResult<Expression> {
-        let span = Self::extract_span(graph_expression);
-
-        if let Some(object) = graph_expression.objectExpressionPrimary() {
-            return Self::build_object_expression_primary_from_context(&object);
-        }
-
-        if let Some(name) = graph_expression.objectNameOrBindingVariable() {
-            return Ok(Expression::Variable {
-                name: name.get_text(),
-                span,
-            });
-        }
-
-        if let Some(reference) = graph_expression.graphReference() {
-            if let Some(parameter) = reference.referenceParameterSpecification() {
-                return Ok(Expression::Literal(Literal::Parameter(parameter.get_text())));
-            }
-            return Self::unsupported_construct(
-                &format!("graph reference 'GRAPH {}'", reference.get_text()),
-                "issue #15",
-                span,
-            );
-        }
-
-        if graph_expression.currentGraph().is_some() {
-            return Self::unsupported_construct(
-                &format!("current graph expression 'GRAPH {}'", graph_expression.get_text()),
-                "issue #15",
-                span,
-            );
-        }
-
-        Self::parse_error(format!(
-            "CST not valid: unsupported graph expression: {}",
-            graph_expression.get_text()
         ))
     }
 
@@ -2134,56 +2089,6 @@ impl GQLAstBuilder {
             negated: false,
             span,
         }))
-    }
-
-    /// Function to build a binding table expression from a BindingTableExpressionContext, handling both the case where it contains a nested query specification and the case where it is a simple leaf expression, and returning the corresponding Expression.
-    pub(super) fn build_binding_table_expression_from_context(
-        binding_table: &BindingTableExpressionContextAll,
-    ) -> GqlResult<Expression> {
-        let span = Self::extract_span(binding_table);
-
-        if let Some(nested) = binding_table.nestedBindingTableQuerySpecification() {
-            let nested_query = nested.nestedQuerySpecification().ok_or_else(|| {
-                Self::parse_err("CST not valid: nestedQuerySpecification missing".into())
-            })?;
-
-            let statement = Self::build_query_from_nested_query_spec(&nested_query)?;
-
-            return Ok(Expression::Subquery(SubqueryExpression {
-                query: Box::new(statement),
-                expression: None,
-                is_exists: false,
-                negated: false,
-                span: span.clone(),
-            }));
-        }
-
-        if let Some(object) = binding_table.objectExpressionPrimary() {
-            return Self::build_object_expression_primary_from_context(&object);
-        }
-
-        if let Some(name) = binding_table.objectNameOrBindingVariable() {
-            return Ok(Expression::Variable {
-                name: name.get_text(),
-                span,
-            });
-        }
-
-        if let Some(reference) = binding_table.bindingTableReference() {
-            if let Some(parameter) = reference.referenceParameterSpecification() {
-                return Ok(Expression::Literal(Literal::Parameter(parameter.get_text())));
-            }
-            return Self::unsupported_construct(
-                &format!("binding table reference 'TABLE {}'", reference.get_text()),
-                "issue #15",
-                span,
-            );
-        }
-
-        Self::parse_error(format!(
-            "CST not valid: unsupported binding table expression: {}",
-            binding_table.get_text()
-        ))
     }
 
     /// Function to build a SimpleWhenBranch from a SimpleWhenClauseContext, extracting the list of WHEN operand expressions and the THEN result expression, building the corresponding Expressions for each, and returning the resulting SimpleWhenBranch.

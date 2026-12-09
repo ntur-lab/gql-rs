@@ -21,7 +21,7 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use super::*;
-use crate::ast::model::{ProcedureBody, Span};
+use crate::ast::model::{BindingTableExpression, GraphExpression, ProcedureBody, Span};
 use serde::{Deserialize, Serialize};
 
 /// Top-level GQL statement categories represented by this AST.
@@ -53,7 +53,8 @@ impl Statement {
     pub fn transaction_intent(&self) -> TransactionIntent {
         match self {
             Statement::Query(query) => query.transaction_intent(),
-            Statement::Focused(focused) => focused.statement.transaction_intent(),
+            Statement::Focused(focused) => focused.graph_expression.transaction_intent()
+                .merge(focused.statement.transaction_intent()),
             Statement::Nested(body) => body.transaction_intent(),
             Statement::Let(let_stmt) => let_stmt.transaction_intent(),
             Statement::Catalog(block) => block.statements.iter().fold(TransactionIntent::CatalogWrite, |intent, statement| {
@@ -75,7 +76,7 @@ impl Statement {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FocusedStatement {
     /// Graph expression selected for the wrapped statement.
-    pub graph_expression: GraphExpressionClause,
+    pub graph_expression: GraphExpression,
     /// Statement evaluated against the selected graph.
     pub statement: Box<Statement>,
     /// Source range covered by the focused statement.
@@ -228,7 +229,7 @@ pub enum OfGraphTypeClause {
     /// LIKE \<graph expression\> variant.
     LikeGraph {
         /// Graph expression used as template.
-        graph_expression: GraphExpressionClause,
+        graph_expression: GraphExpression,
     },
     /// TYPED reference to an existing graph type.
     TypedReference {
@@ -254,7 +255,7 @@ pub enum OfGraphTypeClause {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GraphSourceClause {
     /// Graph expression used as source.
-    pub graph_expression: GraphExpressionClause,
+    pub graph_expression: GraphExpression,
 }
 
 /// Represents a graph type source clause in a CREATE GRAPH TYPE statement.
@@ -270,7 +271,7 @@ pub enum GraphTypeSourceClause {
     /// LIKE \<graph expression\> variant.
     LikeGraph {
         /// Graph expression used as template.
-        graph_expression: GraphExpressionClause,
+        graph_expression: GraphExpression,
     },
     /// Inline nested graph type specification variant.
     NestedSpecification {
@@ -385,34 +386,6 @@ pub enum PropertyTypeMarker {
     DoubleColon,
 }
 
-/// Represents a graph expression clause.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GraphExpressionClause {
-    /// Parsed graph expression kind.
-    pub kind: GraphExpressionKind,
-    /// Original graph expression text.
-    pub text: String,
-    /// Parsed reference when kind is GraphReference.
-    pub graph_reference: Option<String>,
-    /// Parsed name/variable when kind is ObjectNameOrBindingVariable.
-    pub object_name_or_binding_variable: Option<String>,
-    /// Source span for the graph expression.
-    pub span: Span,
-}
-
-/// Represents the different kinds of graph expressions that can be used.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum GraphExpressionKind {
-    /// Graph reference expression.
-    GraphReference,
-    /// Object expression primary.
-    ObjectExpressionPrimary,
-    /// Object name or binding variable expression.
-    ObjectNameOrBindingVariable,
-    /// CURRENT GRAPH expression.
-    CurrentGraph,
-}
-
 /// Represents a SESSION SET clause payload.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SessionSetClause {
@@ -426,7 +399,7 @@ pub enum SessionSetClause {
         /// True when PROPERTY keyword is present.
         property_graph_keyword: bool,
         /// Target graph expression.
-        graph_expression: GraphExpressionClause,
+        graph_expression: GraphExpression,
     },
     /// SESSION SET TIME ZONE \<value\>
     TimeZone {
@@ -488,14 +461,14 @@ pub struct SessionSetParameterClause {
     pub kind: SessionSetParameterKind,
     /// Parameter name and options.
     pub parameter_name: SessionSetParameterName,
-    /// Optional initializer text.
+    /// Optional source text for diagnostics.
     pub initializer: Option<String>,
     /// Optional initializer parsed as graph expression.
-    pub graph_initializer: Option<GraphExpressionClause>,
+    pub graph_initializer: Option<GraphExpression>,
     /// Optional initializer parsed as value expression.
     pub value_initializer: Option<Expression>,
-    /// Optional initializer parsed as binding table expression text.
-    pub binding_table_initializer: Option<String>,
+    /// Optional initializer parsed as a binding-table expression.
+    pub binding_table_initializer: Option<BindingTableExpression>,
 }
 
 /// Represents SESSION SET parameter clause kinds.

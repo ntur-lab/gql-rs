@@ -79,7 +79,26 @@ Supporting types:
 - `CatalogSchemaName`, `CatalogObjectName`
 - `CreateGraphTypeClause` and variants (Open / Of)
 - `GraphSourceClause`, `GraphTypeSourceClause`
-- `GraphExpressionClause` + `GraphExpressionKind`
+- `GraphExpression`, `GraphExpressionValue`, and `CatalogObjectReference`
+
+### Graph and binding-table expression migration
+
+Read graph selections in `USE`, catalog statements, and session commands
+through `GraphExpression.value`. It distinguishes catalog references, delimited
+names, parameters, home and current graphs, object operands, and unqualified
+names. Catalog references expose schema, parent segments, and object name as
+separate fields. Names can contain punctuation when quoted.
+
+Value positions such as `RETURN` and procedure-call arguments use
+`Expression::Graph` and `Expression::BindingTable`. They preserve the same
+payloads as typed initializers. A table query is a `BindingTableExpressionValue::Query`
+with its nested procedure body, and can project multiple columns. Object
+operands retain the distinction between `VARIABLE`, parenthesized, and other
+primary forms. Match on the typed variants instead of interpreting source text.
+
+In a value position, a slash after a table reference can be parsed as
+division. To use a multi-segment catalog path in that case, bind it first
+(`TABLE t = /example/result_table RETURN TABLE t`).
 
 ### Graph type AST migration
 

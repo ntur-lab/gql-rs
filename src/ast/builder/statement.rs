@@ -117,7 +117,7 @@ impl GQLAstBuilder {
         let graph_expression = use_clause
             .graphExpression()
             .ok_or_else(|| Self::parse_err("Focused nested statement is missing graphExpression".into()))?;
-        let graph_clause = Self::build_graph_expression_clause(&graph_expression);
+        let graph_clause = Self::build_graph_expression(&graph_expression)?;
 
         Ok(Some(Self::build_nested_statement(
             &nested, Some(graph_clause), Self::extract_span(&*focused_nested),
@@ -143,60 +143,51 @@ impl GQLAstBuilder {
             .ok_or_else(|| Self::parse_err("Focused data-modifying statement is missing graphExpression".into()))?;
 
         Ok(Statement::Focused(FocusedStatement {
-            graph_expression: Self::build_graph_expression_clause(&graph_expression),
+            graph_expression: Self::build_graph_expression(&graph_expression)?,
             statement: Box::new(statement),
             span: Self::extract_span(&*focused),
         }))
     }
 
     /// Builds a typed SESSION SET clause from the CST branch.
-    pub(super) fn build_session_set_clause(cst: &SessionSetCommandContextAll) -> SessionSetClause {
-        let span = Self::extract_span(cst);
+    pub(super) fn build_session_set_clause(cst: &SessionSetCommandContextAll) -> GqlResult<SessionSetClause> {
 
         if let Some(schema) = cst.sessionSetSchemaClause() {
             let schema_reference = schema.schemaReference().map(|x| x.get_text()).unwrap_or_default();
-            return SessionSetClause::Schema { schema_reference };
+            return Ok(SessionSetClause::Schema { schema_reference });
         }
 
         if let Some(graph) = cst.sessionSetGraphClause() {
-            let graph_expression = graph
-                .graphExpression()
-                .map(|x| Self::build_graph_expression_clause(&x))
-                .unwrap_or(GraphExpressionClause {
-                    kind: GraphExpressionKind::CurrentGraph,
-                    text: String::new(),
-                    graph_reference: None,
-                    object_name_or_binding_variable: None,
-                    span: span.clone(),
-                });
-            return SessionSetClause::Graph {
+            let graph_expression = Self::required(graph.graphExpression(), "session graph expression")?;
+            return Ok(SessionSetClause::Graph {
                 property_graph_keyword: graph.PROPERTY().is_some(),
-                graph_expression,
-            };
+                graph_expression: Self::build_graph_expression(&graph_expression)?,
+            });
         }
 
         if let Some(time_zone) = cst.sessionSetTimeZoneClause() {
             let value = time_zone.setTimeZoneValue().map(|x| x.get_text()).unwrap_or_default();
-            return SessionSetClause::TimeZone {
+            return Ok(SessionSetClause::TimeZone {
                 value: SessionTimeZoneValue::Literal(value),
-            };
+            });
         }
 
         if let Some(parameter) = cst.sessionSetParameterClause() {
-            return SessionSetClause::Parameter(Box::new(Self::build_session_set_parameter_clause(&parameter)));
+            return Ok(SessionSetClause::Parameter(Box::new(Self::build_session_set_parameter_clause(&parameter)?)));
         }
 
-        SessionSetClause::Schema {
-            schema_reference: cst.get_text(),
-        }
+        Self::parse_error("CST not valid: missing SESSION SET clause")
     }
 
     /// Builds a SessionSetParameterClause from a SessionSetParameterClauseContext, determining the specific kind of parameter being set (graph, binding table, value) based on the presence of specific CST patterns and extracting the relevant components to construct the corresponding AST nodes. It performs validation to ensure that the expected structure of the CST is present for each parameter type and returns a default clause if no specific parameter type is identified.
-    fn build_session_set_parameter_clause(cst: &SessionSetParameterClauseContextAll) -> SessionSetParameterClause {
+    fn build_session_set_parameter_clause(cst: &SessionSetParameterClauseContextAll) -> GqlResult<SessionSetParameterClause> {
         let span = Self::extract_span(cst);
 
         if let Some(graph_param) = cst.sessionSetGraphParameterClause() {
-            return SessionSetParameterClause {
+            let typed = Self::required(graph_param.optTypedGraphInitializer(), "session graph initializer")?;
+            let initializer = Self::required(typed.graphInitializer(), "session graph initializer value")?;
+            let graph = Self::required(initializer.graphExpression(), "session graph initializer expression")?;
+            return Ok(SessionSetParameterClause {
                 kind: SessionSetParameterKind::Graph {
                     property_graph_keyword: graph_param.PROPERTY().is_some(),
                 },
@@ -208,15 +199,18 @@ impl GQLAstBuilder {
                         parameter_specification: String::new(),
                         span: span.clone(),
                     }),
-                initializer: graph_param.optTypedGraphInitializer().map(|init| init.get_text()),
-                graph_initializer: None,
+                initializer: Some(typed.get_text()),
+                graph_initializer: Some(Self::build_graph_expression(&graph)?),
                 value_initializer: None,
                 binding_table_initializer: None,
-            };
+            });
         }
 
         if let Some(table_param) = cst.sessionSetBindingTableParameterClause() {
-            return SessionSetParameterClause {
+            let typed = Self::required(table_param.optTypedBindingTableInitializer(), "session table initializer")?;
+            let initializer = Self::required(typed.bindingTableInitializer(), "session table initializer value")?;
+            let table = Self::required(initializer.bindingTableExpression(), "session table initializer expression")?;
+            return Ok(SessionSetParameterClause {
                 kind: SessionSetParameterKind::BindingTable {
                     binding_keyword: table_param.BINDING().is_some(),
                 },
@@ -228,17 +222,15 @@ impl GQLAstBuilder {
                         parameter_specification: String::new(),
                         span: span.clone(),
                     }),
-                initializer: table_param
-                    .optTypedBindingTableInitializer()
-                    .map(|init| init.get_text()),
+                initializer: Some(typed.get_text()),
                 graph_initializer: None,
                 value_initializer: None,
-                binding_table_initializer: None,
-            };
+                binding_table_initializer: Some(Self::build_binding_table_expression(&table)?),
+            });
         }
 
         if let Some(value_param) = cst.sessionSetValueParameterClause() {
-            return SessionSetParameterClause {
+            return Ok(SessionSetParameterClause {
                 kind: SessionSetParameterKind::Value,
                 parameter_name: value_param
                     .sessionSetParameterName()
@@ -252,21 +244,10 @@ impl GQLAstBuilder {
                 graph_initializer: None,
                 value_initializer: None,
                 binding_table_initializer: None,
-            };
+            });
         }
 
-        SessionSetParameterClause {
-            kind: SessionSetParameterKind::Value,
-            parameter_name: SessionSetParameterName {
-                if_not_exists: false,
-                parameter_specification: String::new(),
-                span: span.clone(),
-            },
-            initializer: None,
-            graph_initializer: None,
-            value_initializer: None,
-            binding_table_initializer: None,
-        }
+        Self::parse_error("CST not valid: missing SESSION SET parameter kind")
     }
 
     /// Builds a SessionSetParameterName from a SessionSetParameterNameContext, extracting the parameter specification and IF NOT EXISTS flag from the CST to construct the corresponding AST node. It performs validation to ensure that the expected structure of the CST is present and returns a default parameter name if no specific information is identified.
@@ -378,7 +359,7 @@ impl GQLAstBuilder {
                     .graphExpression()
                     .ok_or_else(|| Self::parse_err("CST not valid: missing graphExpression in graphSource".into()))?;
                 Some(GraphSourceClause {
-                    graph_expression: Self::build_graph_expression_clause(&graph_expr),
+                    graph_expression: Self::build_graph_expression(&graph_expr)?,
                 })
             } else {
                 None
@@ -507,7 +488,7 @@ impl GQLAstBuilder {
                 .graphExpression()
                 .ok_or_else(|| Self::parse_err("CST not valid: missing graphExpression in LIKE".into()))?;
             return Ok(CreateGraphTypeClause::Of(OfGraphTypeClause::LikeGraph {
-                graph_expression: Self::build_graph_expression_clause(&graph_expr),
+                graph_expression: Self::build_graph_expression(&graph_expr)?,
             }));
         }
 
@@ -549,7 +530,7 @@ impl GQLAstBuilder {
                 .graphExpression()
                 .ok_or_else(|| Self::parse_err("CST not valid: missing graphExpression in LIKE".into()))?;
             return Ok(GraphTypeSourceClause::LikeGraph {
-                graph_expression: Self::build_graph_expression_clause(&graph_expr),
+                graph_expression: Self::build_graph_expression(&graph_expr)?,
             });
         }
 
@@ -561,29 +542,6 @@ impl GQLAstBuilder {
         }
 
         Self::parse_error("CST not valid: unsupported graphTypeSource variant")
-    }
-
-    /// Builds a GraphExpressionClause from a GraphExpressionContext, determining the specific kind of graph expression based on the presence of certain components in the CST (e.g., graph reference, object expression primary, object name or binding variable) and extracting the relevant text to construct the corresponding AST node. It performs validation to ensure that the expected structure of the CST is present for each kind of graph expression and returns an error if the structure is not as expected.
-    pub(super) fn build_graph_expression_clause(cst: &GraphExpressionContextAll) -> GraphExpressionClause {
-        let span = Self::extract_span(cst);
-
-        let kind = if cst.graphReference().is_some() {
-            GraphExpressionKind::GraphReference
-        } else if cst.objectExpressionPrimary().is_some() {
-            GraphExpressionKind::ObjectExpressionPrimary
-        } else if cst.objectNameOrBindingVariable().is_some() {
-            GraphExpressionKind::ObjectNameOrBindingVariable
-        } else {
-            GraphExpressionKind::CurrentGraph
-        };
-
-        GraphExpressionClause {
-            kind,
-            text: cst.get_text(),
-            graph_reference: cst.graphReference().map(|x| Self::identifiers_text(&x.get_text())),
-            object_name_or_binding_variable: cst.objectNameOrBindingVariable().map(|x| x.get_text()),
-            span: span.clone(),
-        }
     }
 
     /// Builds a Query from a CompositeQueryExpressionContext, handling both simple queries and set operations, and extracting the relevant components from the CST.
@@ -692,7 +650,7 @@ impl GQLAstBuilder {
                 "focused nested query graph",
             )?;
             return match Self::build_nested_statement(
-                &nested, Some(Self::build_graph_expression_clause(&graph)), Self::extract_span(&*focused_nested),
+                &nested, Some(Self::build_graph_expression(&graph)?), Self::extract_span(&*focused_nested),
             )? {
                 Statement::Query(query) => Ok(query),
                 _ => Self::parse_error("Focused nested query specification must contain query statements"),
@@ -705,7 +663,7 @@ impl GQLAstBuilder {
             if let Some(use_clause) = focused_primitive.useGraphClause()
                 && let Some(graph_expr) = use_clause.graphExpression()
             {
-                pipeline.push(QueryClause::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
+                pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(&graph_expr)?));
             }
 
             let primitive_result_statement = focused_primitive.primitiveResultStatement().ok_or_else(|| {
@@ -726,7 +684,7 @@ impl GQLAstBuilder {
             if let Some(use_clause) = part.useGraphClause()
                 && let Some(graph_expr) = use_clause.graphExpression()
             {
-                pipeline.push(QueryClause::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
+                pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(&graph_expr)?));
             }
 
             if let Some(simple_linear) = part.simpleLinearQueryStatement() {
@@ -741,7 +699,7 @@ impl GQLAstBuilder {
         if let Some(use_clause) = final_part.useGraphClause()
             && let Some(graph_expr) = use_clause.graphExpression()
         {
-            pipeline.push(QueryClause::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
+            pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(&graph_expr)?));
         }
 
         if let Some(simple_linear) = final_part.simpleLinearQueryStatement() {
@@ -886,9 +844,9 @@ impl GQLAstBuilder {
             if let Some(graph_matches) = body.selectGraphMatchList() {
                 for select_graph_match in graph_matches.selectGraphMatch_all() {
                     if let Some(graph_expression) = select_graph_match.graphExpression() {
-                        pipeline.push(QueryClause::UseGraph(Self::build_graph_expression_clause(
+                        pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(
                             &graph_expression,
-                        )));
+                        )?));
                     }
 
                     let match_statement = select_graph_match
@@ -899,9 +857,9 @@ impl GQLAstBuilder {
                 }
             } else if let Some(query_spec) = body.selectQuerySpecification() {
                 if let Some(graph_expression) = query_spec.graphExpression() {
-                    pipeline.push(QueryClause::UseGraph(Self::build_graph_expression_clause(
+                    pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(
                         &graph_expression,
-                    )));
+                    )?));
                 }
 
                 if let Some(nested_query_spec) = query_spec.nestedQuerySpecification() {

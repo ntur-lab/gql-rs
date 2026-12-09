@@ -18,16 +18,15 @@
                 "first": {
                   "Focused": {
                     "graph_expression": {
-                      "graph_reference": null,
-                      "kind": "ObjectNameOrBindingVariable",
-                      "object_name_or_binding_variable": "social",
                       "span": {
                         "end_col": 10,
                         "end_line": 1,
                         "start_col": 4,
                         "start_line": 1
                       },
-                      "text": "social"
+                      "value": {
+                        "NameOrVariable": "social"
+                      }
                     },
                     "span": {
                       "end_col": 8,

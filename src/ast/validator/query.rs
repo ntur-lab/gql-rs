@@ -83,7 +83,7 @@ pub(super) fn validate_query_clauses(basic: &QueryClauses, declared_variables: &
                 validate_call_clause(call_clause, declared_variables)?;
             }
             QueryClause::UseGraph(graph_expr) => {
-                validate_graph_expression_clause(graph_expr)?;
+                validate_graph_expression(graph_expr, declared_variables)?;
             }
             QueryClause::FromSubquery(from_query) => {
                 require_read_only_query(from_query, &basic.span)?;
@@ -460,6 +460,12 @@ pub(super) fn collect_projected_output_names_from_result(result: &PrimitiveResul
 
 /// Helper function to derive a stable output name from a projection expression when possible.
 pub(super) fn derive_output_names_from_expression(expression: &Expression) -> Vec<String> {
+    if let Some(name) = expression.object_name_or_variable() {
+        return vec![name.to_owned()];
+    }
+    if let Some(operand) = expression.object_operand() {
+        return derive_output_names_from_expression(operand);
+    }
     match expression {
         Expression::Variable { name, span: _ } => {
             let trimmed = name.trim();
@@ -844,6 +850,13 @@ pub(super) fn collect_non_aggregated_variable_refs(
             collect_non_aggregated_variable_refs(&inline_let.evaluation_expression, inside_function, refs);
         }
         Expression::Subquery(_) => {}
+        Expression::Graph(_) | Expression::BindingTable(_) => {
+            if let Some(operand) = expression.object_operand() {
+                collect_non_aggregated_variable_refs(operand, inside_function, refs);
+            } else if !inside_function && let Some(name) = expression.object_name_or_variable() {
+                refs.insert(name.to_owned());
+            }
+        }
         Expression::Literal(_) => {}
         Expression::PathConstructor(elements) => {
             for expr in elements {

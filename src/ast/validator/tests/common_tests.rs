@@ -22,7 +22,7 @@
 
 use crate::{
     QueryClauses, BinaryExpression, CaseExpression, CaseType, CatalogObjectName, CatalogSchemaName, DistinctQualifier, Edge,
-    EdgeDirection, Expression, FunctionCall, GraphExpressionClause, GraphExpressionKind, GroupClause, GroupKey, Literal,
+    EdgeDirection, Expression, FunctionCall, GraphExpression, GraphExpressionValue, GroupClause, GroupKey, Literal,
     Node, Operator, PathPattern, PatternElement, PrimitiveResultStatement, PropertyAccess, Query, ReturnClause, ReturnItem,
     ReturnProjection,
     SearchedCaseExpression, SearchedWhenBranch, SessionResetClause, SessionResetTarget, SetOperation, SetOperationType,
@@ -290,14 +290,8 @@ pub(crate) fn group(keys: Option<Vec<&str>>, is_empty_grouping_set: bool) -> Gro
     }
 }
 
-pub(crate) fn graph_expression(kind: GraphExpressionKind, text: &str) -> GraphExpressionClause {
-    GraphExpressionClause {
-        kind,
-        text: text.to_string(),
-        graph_reference: None,
-        object_name_or_binding_variable: None,
-        span: span(),
-    }
+pub(crate) fn graph_expression(value: GraphExpressionValue) -> GraphExpression {
+    GraphExpression { value, span: span() }
 }
 
 pub(crate) fn schema(path: &str, name: &str) -> CatalogSchemaName {

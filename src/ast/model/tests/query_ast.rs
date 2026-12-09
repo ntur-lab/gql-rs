@@ -164,11 +164,8 @@ fn transaction_intent_combines_data_and_catalog_writes() {
 #[test]
 fn transaction_intent_preserves_intent_through_focused_statement() {
     let ast = program(Statement::Focused(FocusedStatement {
-            graph_expression: GraphExpressionClause {
-                kind: GraphExpressionKind::GraphReference,
-                text: "social".to_string(),
-                graph_reference: Some("social".to_string()),
-                object_name_or_binding_variable: None,
+            graph_expression: GraphExpression {
+                value: GraphExpressionValue::NameOrVariable("social".to_owned()),
                 span: Span::default(),
             },
             statement: Box::new(data_statement()),

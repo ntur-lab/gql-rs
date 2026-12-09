@@ -1,0 +1,3 @@
+SESSION SET GRAPH $g = /example/social
+SESSION SET TABLE $ref = /example/result_table
+SESSION SET TABLE $t = { VALUE x = 1 RETURN x, 2 }

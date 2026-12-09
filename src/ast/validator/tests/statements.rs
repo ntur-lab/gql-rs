@@ -21,8 +21,10 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use super::super::statements::*;
+use super::super::program::validate_graph_expression;
 use crate::ast::model::*;
 use crate::ast::validator::tests::common_tests::*;
+use std::collections::HashSet;
 
 fn validate_catalog_test_statement(statement: &CatalogStatement) -> Result<(), crate::GqlError> {
     validate_catalog_statement(statement, &mut std::collections::HashSet::new())
@@ -63,7 +65,7 @@ fn session_set_clause_validates_schema_timezone_graph_and_parameter() {
     assert!(
         validate_session_set_clause(&SessionSetClause::Graph {
             property_graph_keyword: false,
-            graph_expression: graph_expression(GraphExpressionKind::GraphReference, ""),
+            graph_expression: graph_expression(GraphExpressionValue::NameOrVariable(String::new())),
         })
             .is_err()
     );
@@ -145,26 +147,26 @@ fn graph_type_clauses_validate_references_and_nested_specs() {
         property_graph_keyword: false,
         graph_keyword: true,
     });
-    assert!(validate_create_graph_type_clause(&open).is_ok());
+    assert!(validate_create_graph_type_clause(&open, &HashSet::new()).is_ok());
 
     let empty_reference = CreateGraphTypeClause::Of(OfGraphTypeClause::TypedReference {
         typed: true,
         graph_type_reference: " ".to_string(),
     });
-    assert!(validate_create_graph_type_clause(&empty_reference).is_err());
+    assert!(validate_create_graph_type_clause(&empty_reference, &HashSet::new()).is_err());
 
     assert!(
         validate_graph_type_source_clause(&GraphTypeSourceClause::CopyOf {
             with_as_keyword: false,
             graph_type_reference: " ".to_string(),
-        })
+        }, &HashSet::new())
             .is_err()
     );
     assert!(
         validate_graph_type_source_clause(&GraphTypeSourceClause::CopyOf {
             with_as_keyword: false,
             graph_type_reference: "base_type".to_string(),
-        })
+        }, &HashSet::new())
             .is_ok()
     );
 
@@ -187,38 +189,17 @@ fn catalog_property_requires_a_nonempty_name() {
 }
 
 #[test]
-fn graph_expression_validation_covers_kinds_and_delimiters() {
-    assert!(validate_graph_expression_clause(&graph_expression(GraphExpressionKind::GraphReference, "",)).is_err());
-    assert!(validate_graph_expression_clause(&graph_expression(GraphExpressionKind::CurrentGraph, "social",)).is_err());
-    assert!(
-        validate_graph_expression_clause(&graph_expression(GraphExpressionKind::GraphReference, "CURRENT_GRAPH",)).is_err()
-    );
-    assert!(
-        validate_graph_expression_clause(&graph_expression(GraphExpressionKind::GraphReference, "graph(name)",)).is_err()
-    );
-    assert!(
-        validate_graph_expression_clause(&graph_expression(
-            GraphExpressionKind::GraphReference,
-            "VARIABLE social",
-        ))
-            .is_err()
-    );
-    assert!(
-        validate_graph_expression_clause(&graph_expression(
-            GraphExpressionKind::ObjectNameOrBindingVariable,
-            "graph[name]",
-        ))
-            .is_err()
-    );
-    assert!(validate_graph_expression_clause(&graph_expression(GraphExpressionKind::GraphReference, "social",)).is_ok());
-    assert!(
-        validate_graph_expression_clause(&graph_expression(GraphExpressionKind::CurrentGraph, "CURRENT_GRAPH",)).is_ok()
-    );
-
-    for text in ["(graph)", "{graph}", "[graph]"] {
-        assert!(contains_structural_delimiters(text));
-    }
-    assert!(!contains_structural_delimiters("catalog/social"));
+fn graph_expression_validation_uses_references_and_scope() {
+    let empty = graph_expression(GraphExpressionValue::DelimitedName(String::new()));
+    let name = graph_expression(GraphExpressionValue::DelimitedName("graph[name]".to_owned()));
+    let current = graph_expression(GraphExpressionValue::Current { property: true });
+    let variable = graph_expression(GraphExpressionValue::Object(ObjectExpression::Variable(variable("g"))));
+    let scope = HashSet::new();
+    assert!(validate_graph_expression(&empty, &scope).is_err());
+    assert!(validate_graph_expression(&name, &scope).is_ok());
+    assert!(validate_graph_expression(&current, &scope).is_ok());
+    assert!(validate_graph_expression(&variable, &scope).is_err());
+    assert!(validate_graph_expression(&variable, &HashSet::from(["g".to_owned()])).is_ok());
 }
 
 #[test]

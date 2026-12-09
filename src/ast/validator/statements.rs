@@ -47,7 +47,7 @@ pub(super) fn validate_query_output(
                 return Err(validation_err("Nested query must contain query statements", Some(&nested.span)));
             }
             if let Some(graph) = &nested.graph_expression {
-                validate_graph_expression_clause(graph)?;
+                validate_graph_expression(graph, declared_variables)?;
             }
             validate_procedure_body(&nested.body, declared_variables)
         }
@@ -59,7 +59,10 @@ pub(super) fn validate_query_output(
 pub(super) fn validate_statement(statement: &Statement, declared_variables: &mut HashSet<String>) -> Result<(), GqlError> {
     match statement {
         Statement::Query(query) => validate_query(query, declared_variables),
-        Statement::Focused(focused) => validate_statement(&focused.statement, declared_variables),
+        Statement::Focused(focused) => {
+            validate_graph_expression(&focused.graph_expression, declared_variables)?;
+            validate_statement(&focused.statement, declared_variables)
+        }
         Statement::Nested(body) => validate_procedure_body(body, declared_variables).map(|_| ()),
         Statement::Let(let_stmt) => validate_let_statement(let_stmt, declared_variables),
         Statement::Catalog(catalog_block) => validate_catalog_statement_block(catalog_block, declared_variables),
@@ -103,9 +106,9 @@ pub(super) fn validate_catalog_statement(
             }
 
             validate_catalog_object_name(&stmt.target)?;
-            validate_create_graph_type_clause(&stmt.graph_type_clause)?;
+            validate_create_graph_type_clause(&stmt.graph_type_clause, declared_variables)?;
             if let Some(source) = &stmt.graph_source {
-                validate_graph_expression_clause(&source.graph_expression)?;
+                validate_graph_expression(&source.graph_expression, declared_variables)?;
             }
         }
         CatalogStatement::DropGraph(stmt) => {
@@ -120,7 +123,7 @@ pub(super) fn validate_catalog_statement(
             }
 
             validate_catalog_object_name(&stmt.target)?;
-            validate_graph_type_source_clause(&stmt.source)?;
+            validate_graph_type_source_clause(&stmt.source, declared_variables)?;
         }
         CatalogStatement::DropGraphType(stmt) => {
             validate_catalog_object_name(&stmt.target)?;
@@ -174,11 +177,11 @@ pub(super) fn validate_catalog_object_name(name: &CatalogObjectName) -> Result<(
 }
 
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_create_graph_type_clause(clause: &CreateGraphTypeClause) -> Result<(), GqlError> {
+pub(super) fn validate_create_graph_type_clause(clause: &CreateGraphTypeClause, scope: &HashSet<String>) -> Result<(), GqlError> {
     match clause {
         CreateGraphTypeClause::Open(_) => Ok(()),
         CreateGraphTypeClause::Of(of_clause) => match of_clause {
-            OfGraphTypeClause::LikeGraph { graph_expression } => validate_graph_expression_clause(graph_expression),
+            OfGraphTypeClause::LikeGraph { graph_expression } => validate_graph_expression(graph_expression, scope),
             OfGraphTypeClause::TypedReference {
                 graph_type_reference, ..
             } => {
@@ -199,7 +202,7 @@ pub(super) fn validate_create_graph_type_clause(clause: &CreateGraphTypeClause) 
 }
 
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_graph_type_source_clause(clause: &GraphTypeSourceClause) -> Result<(), GqlError> {
+pub(super) fn validate_graph_type_source_clause(clause: &GraphTypeSourceClause, scope: &HashSet<String>) -> Result<(), GqlError> {
     match clause {
         GraphTypeSourceClause::CopyOf {
             graph_type_reference, ..
@@ -212,7 +215,7 @@ pub(super) fn validate_graph_type_source_clause(clause: &GraphTypeSourceClause) 
             }
             Ok(())
         }
-        GraphTypeSourceClause::LikeGraph { graph_expression } => validate_graph_expression_clause(graph_expression),
+        GraphTypeSourceClause::LikeGraph { graph_expression } => validate_graph_expression(graph_expression, scope),
         GraphTypeSourceClause::NestedSpecification {
             nested_graph_type_specification,
             ..
@@ -232,7 +235,7 @@ pub(super) fn validate_session_set_clause(clause: &SessionSetClause) -> Result<(
             }
         }
         SessionSetClause::Graph { graph_expression, .. } => {
-            validate_graph_expression_clause(graph_expression)?;
+            validate_graph_expression(graph_expression, &HashSet::new())?;
         }
         SessionSetClause::TimeZone { value } => match value {
             SessionTimeZoneValue::Literal(text) if text.trim().is_empty() => {
@@ -244,6 +247,13 @@ pub(super) fn validate_session_set_clause(clause: &SessionSetClause) -> Result<(
             SessionTimeZoneValue::Literal(_) => {}
         },
         SessionSetClause::Parameter(parameter) => {
+            let scope = HashSet::new();
+            if let Some(graph) = &parameter.graph_initializer {
+                validate_graph_expression(graph, &scope)?;
+            }
+            if let Some(table) = &parameter.binding_table_initializer {
+                validate_binding_table_expression(table, &scope, &HashMap::new(), false)?;
+            }
             if parameter.parameter_name.parameter_specification.trim().is_empty() {
                 return Err(validation_err(
                     "SESSION SET parameter specification cannot be empty".to_string(),
@@ -251,7 +261,9 @@ pub(super) fn validate_session_set_clause(clause: &SessionSetClause) -> Result<(
                 ));
             }
 
-            if let Some(initializer) = &parameter.initializer
+            if parameter.graph_initializer.is_none()
+                && parameter.binding_table_initializer.is_none()
+                && let Some(initializer) = &parameter.initializer
                 && initializer.trim().is_empty()
             {
                 return Err(validation_err(
@@ -452,75 +464,6 @@ fn register_catalog_name<'a>(
         return Err(validation_err(format!("Duplicate {kind} '{name}'"), Some(span)));
     }
     Ok(())
-}
-
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_graph_expression_clause(graph_expr: &GraphExpressionClause) -> Result<(), GqlError> {
-    let trimmed = graph_expr.text.trim();
-    if trimmed.is_empty() {
-        return Err(validation_err(
-            "Graph expression text cannot be empty".to_string(),
-            Some(&graph_expr.span.clone()),
-        ));
-    }
-
-    if matches!(graph_expr.kind, GraphExpressionKind::CurrentGraph) {
-        let upper = trimmed.to_ascii_uppercase();
-        if !upper.contains("CURRENT_GRAPH") && !upper.contains("CURRENTPROPERTYGRAPH") {
-            return Err(validation_err(
-                "CurrentGraph kind requires CURRENT_GRAPH/CURRENT PROPERTY GRAPH text".to_string(),
-                Some(&graph_expr.span.clone()),
-            ));
-        }
-    }
-
-    let upper = trimmed.to_ascii_uppercase();
-    if !matches!(graph_expr.kind, GraphExpressionKind::CurrentGraph)
-        && (upper.contains("CURRENT_GRAPH") || upper.contains("CURRENTPROPERTYGRAPH"))
-    {
-        return Err(validation_err(
-            "Graph expression kind is inconsistent with CURRENT_GRAPH semantics".to_string(),
-            Some(&graph_expr.span.clone()),
-        ));
-    }
-
-    match graph_expr.kind {
-        GraphExpressionKind::GraphReference => {
-            if contains_structural_delimiters(trimmed) {
-                return Err(validation_err(
-                    "GraphReference cannot contain object-expression delimiters".to_string(),
-                    Some(&graph_expr.span.clone()),
-                ));
-            }
-            if upper.starts_with("VARIABLE ") {
-                return Err(validation_err(
-                    "GraphReference cannot start with VARIABLE keyword".to_string(),
-                    Some(&graph_expr.span.clone()),
-                ));
-            }
-        }
-        GraphExpressionKind::ObjectNameOrBindingVariable => {
-            if contains_structural_delimiters(trimmed) {
-                return Err(validation_err(
-                    "ObjectNameOrBindingVariable cannot contain object-expression delimiters".to_string(),
-                    Some(&graph_expr.span.clone()),
-                ));
-            }
-        }
-        GraphExpressionKind::ObjectExpressionPrimary | GraphExpressionKind::CurrentGraph => {}
-    }
-
-    Ok(())
-}
-
-/// Helper function to check if a string contains any structural delimiters that would indicate it cannot be a simple graph reference. This is used in validating graph expression clauses to ensure that certain kinds of graph expressions do not contain characters that would make them invalid as simple references.
-pub(super) fn contains_structural_delimiters(text: &str) -> bool {
-    text.contains('(')
-        || text.contains(')')
-        || text.contains('{')
-        || text.contains('}')
-        || text.contains('[')
-        || text.contains(']')
 }
 
 /// Whether a query projects its result with RETURN, as opposed to FINISH or an implicit end

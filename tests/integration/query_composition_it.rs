@@ -20,7 +20,7 @@
 //   Nicola Miotto <nicola.miotto@ntur-lab.com>,
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
-use gql_rs::ast::{PrimitiveResultStatement, Query, QueryClause, Statement};
+use gql_rs::ast::{GraphExpressionValue, PrimitiveResultStatement, Query, QueryClause, Statement};
 use gql_rs::{DefaultGQLQueryAnalyzer, GQLQueryAnalyzer, GqlError};
 
 #[test]
@@ -34,7 +34,7 @@ fn focused_nested_data_modifying_procedure_preserves_graph_scope() {
     let Statement::Focused(focused) = ast.single_statement().expect("single statement") else {
         panic!("expected focused statement, got: {:?}", ast.single_statement());
     };
-    assert_eq!(focused.graph_expression.text, "social");
+    assert!(matches!(&focused.graph_expression.value, GraphExpressionValue::NameOrVariable(name) if name == "social"));
 
     let Statement::Nested(body) = focused.statement.as_ref() else {
         panic!("expected nested procedure body");

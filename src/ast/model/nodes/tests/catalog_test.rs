@@ -55,11 +55,8 @@ fn statement_transaction_intent_and_requires_write_tx_cover_all_variants() {
     let read_only_query = read_only_query_statement();
     let write_data = write_data_statement();
     let focused_statement = Statement::Focused(FocusedStatement {
-        graph_expression: GraphExpressionClause {
-            kind: GraphExpressionKind::GraphReference,
-            text: "social".to_string(),
-            graph_reference: Some("social".to_string()),
-            object_name_or_binding_variable: None,
+        graph_expression: GraphExpression {
+            value: crate::ast::GraphExpressionValue::NameOrVariable("social".to_owned()),
             span: span(),
         },
         statement: Box::new(write_data_statement()),
