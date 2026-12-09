@@ -43,6 +43,11 @@ The builder preserves the program activity and trailing session close in
 `build_procedure_body` serves the top-level body as well as nested queries,
 data procedures, and inline calls. It preserves schema context and the order
 of local definitions, and maps each explicit `NEXT` to one continuation.
+[Program and statement blocks](gql_query_ast.md#program-and-statement-blocks)
+
+Session commands preserve typed parameter initializers and reset targets.
+The start transaction command stores its ordered characteristics with their
+spans. [Session and transaction commands](gql_query_ast.md#session-and-transaction-commands)
 
 ## Main Statement Routing
 
@@ -204,9 +209,9 @@ Final utilities:
 Pattern used:
 
 - structural CST errors -> `GqlError::Parse`
-- syntactically valid constructs without a faithful AST representation -> `GqlError::Parse`
-  with code `GqlError::UNSUPPORTED_CONSTRUCT`, naming the construct and the follow-up work
-  that tracks it (see [builtin_functions.md](builtin_functions.md#expressions-that-fail-explicitly));
+- syntactically valid expressions without a faithful AST representation can
+  produce a `GqlError::Parse` with code `GqlError::UNSUPPORTED_CONSTRUCT`.
+  [Expressions that fail explicitly](builtin_functions.md#expressions-that-fail-explicitly)
 - construction errors of nested expressions (function and CALL arguments, LET definitions)
   are propagated, never replaced by text or string literals;
 - explicit contextual messages to simplify grammar-to-AST mapping debugging.

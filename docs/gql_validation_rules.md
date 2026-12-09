@@ -1,6 +1,7 @@
 # GQL Validator - Enforced Rules
 
-This document provides a complete list of the semantic rules enforced by the `gql-rs` AST validator.
+This reference describes the main semantic checks enforced by the
+`gql-rs` AST validator.
 
 ## Scope and Dispatch
 
@@ -16,41 +17,38 @@ The validator is executed via `validate_query_ast` and dispatches to:
 
 All errors are emitted as `GqlError::Validation` with span information when available.
 
-These rules run automatically through `analyze()` and`DefaultGQLQueryAnalyzer::exec()`.
+These rules run automatically through `analyze()` and `DefaultGQLQueryAnalyzer::exec()`.
 When using `parse()`, call `QueryAST::validate()` explicitly to apply them.
 
 A validation error without a known source position uses `ErrorContext.span = None`. Diagnostic codes are optional.
 
 ## Variable Scope
 
-- Declared variables are tracked in a set (`HashSet`).
-- `MATCH`/`LET`/`FOR`/`YIELD`/`CALL` update scope.
-- Any variable used in an expression must be declared, except special cases with empty scope (for example, standalone
-  CALL).
+- Each active scope tracks symbol kinds, known types, nullability and declaration spans.
+- Read and mutation clauses validate in source order using the symbols
+  already in scope. `RETURN` and `NEXT YIELD` determine visible result bindings.
+- Named-call arguments are checked in the caller's scope, including a standalone
+  call with an empty scope. Inline bodies use the bindings allowed by their capture specification.
 
 ## Statement Rules: Session/Transaction/Catalog
 
 ### Session
 
-- `SET` requires at least one set_clause and no reset_clause.
-- `RESET` requires at least one reset_clause.
-- `CLOSE` cannot have set/reset payload.
-- `ACTIVITY` requires at least one clause.
-
-Session `SET`:
-
-- `SCHEMA` must be non-empty.
-- `GRAPH` must have a valid graph expression.
-- `TIME ZONE` literal must be non-empty.
-- `PARAMETER` must have a non-empty parameter specification; initializer, when present, must be non-empty.
-
-Session `RESET`:
-
-- Parameter specification must be non-empty when target is Parameter.
+- A session activity must contain a command. `SESSION SET` cannot follow
+  `SESSION RESET` in the same activity.
+- `SESSION SET` validates the structured schema or graph reference, a non-empty
+  time zone, or a named parameter and its initializer.
+- Typed parameter initializers are checked against their declared types when
+  known. Table query initializers are also checked for known result arity and
+  column types.
+- Bare `SESSION RESET` is allowed. A reset that targets a parameter requires
+  a non-empty parameter name.
 
 ### Transaction
 
-- Only `START` can carry mode.
+- `START TRANSACTION` rejects repeated or conflicting access modes.
+- A `READ ONLY` transaction body rejects a known write. The caller must
+  resolve the effects of named procedure calls when they are unknown.
 
 ### Catalog/DDL
 
@@ -58,19 +56,16 @@ Session `RESET`:
 - `CREATE GRAPH`: `OR REPLACE` and `IF NOT EXISTS` cannot coexist.
 - `CREATE GRAPH TYPE`: `OR REPLACE` and `IF NOT EXISTS` cannot coexist.
 - Schema/object names are validated: required fields must be non-empty.
-- Raw DDL text must be non-empty.
-- `OF GRAPH TYPE` / `COPY OF` references must be non-empty.
-- Nested graph type specification must be non-empty.
-- Node/Edge type specification text must be non-empty.
-- Property type: name and value_type must be non-empty.
+- `OF GRAPH TYPE` and `COPY OF` validate their structured references.
+- Inline graph types check declaration names, aliases, labels and properties for
+  duplicates. Edge endpoints must reference a local node alias or declare a node type.
 
-### Graph Expression Clause
+### Graph and Binding-Table Expressions
 
-- Text must be non-empty.
-- CurrentGraph kind must be consistent with `CURRENT_GRAPH`/`CURRENT PROPERTY GRAPH`.
-- Other kinds must not include `CURRENT_GRAPH` semantics.
-- GraphReference and ObjectNameOrBindingVariable cannot contain structural delimiters (), {}, [].
-- GraphReference cannot start with the `VARIABLE` keyword.
+- Catalog path components and object names must be non-empty. The AST
+  preserves decoded delimited names and distinguishes home and current graphs.
+- Object operands are validated as expressions in the enclosing scope.
+- Binding-table query expressions use a nested scope and must be read-only.
 
 ## Query Pipeline Rules
 

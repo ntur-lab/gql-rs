@@ -221,17 +221,11 @@ impl GQLAstBuilder {
     }
 
     /// Rejects a syntactically valid construct that the current public AST cannot represent
-    /// faithfully. `construct` names the construct, `tracking` names the follow-up work that will
-    /// introduce its structural representation. Builders must use this instead of substituting
-    /// raw source text or string literals for the missing representation.
-    pub(super) fn unsupported_construct<T>(
-        construct: &str,
-        tracking: &str,
-        span: Span,
-    ) -> GqlResult<T> {
+    /// faithfully. Builders use this to report a missing structural representation.
+    pub(super) fn unsupported_construct<T>(construct: &str, span: Span) -> GqlResult<T> {
         Err(GqlError::unsupported_construct(
             format!(
-                "Unsupported construct: {construct} cannot be represented faithfully by the current AST (tracked by {tracking})"
+                "Unsupported construct: {construct} cannot be represented faithfully by the current AST"
             ),
             span,
         ))

@@ -5,9 +5,12 @@ This document describes the semantic validator for the GQL AST.
 Current implementation is modular:
 
 - `src/ast/validator/mod.rs`
+- `src/ast/validator/context.rs`
+- `src/ast/validator/program.rs`
 - `src/ast/validator/statements.rs`
 - `src/ast/validator/data.rs`
 - `src/ast/validator/query.rs`
+- `src/ast/validator/pattern.rs`
 - `src/ast/validator/expression.rs`
 
 ## Purpose
@@ -24,7 +27,8 @@ Examples of checks:
 
 ## Entry Point
 Application code can call `QueryAST::validate()` on an existing AST.
-Both `gql_rs::analyze(query)` and `DefaultGQLQueryAnalyzer::exec(query)`invoke validation automatically; `gql_rs::parse(query)` does not.
+Use `gql_rs::analyze(query)` or `DefaultGQLQueryAnalyzer::exec(query)` to run
+validation automatically. `gql_rs::parse(query)` stops after AST construction.
 
 The internal validation entry point is:
 - `validate_query_ast(ast)`
@@ -54,7 +58,8 @@ preceding result's names are known, including an empty result. Nested queries
 and procedure bodies validate in local scopes and export only their results.
 An inline call with a capture list sees the named caller bindings in that
 list, with their types. An explicit empty list starts with an empty caller
-scope. Named procedure arguments are validated against the caller scope,
+scope. An omitted capture list inherits the caller scope.
+Named procedure arguments are validated against the caller scope,
 and `YIELD` aliases are checked for collisions. Column availability and
 types depend on the resolved procedure signature.
 
@@ -183,13 +188,10 @@ Covers:
 
 ## Variable Scope Management
 
-General approach:
-
-- keeps a HashSet of declared variables;
-- `MATCH`/`LET`/`YIELD` update scope;
-- expression-level checks verify scope membership.
-
-This prevents references to variables not introduced by the query plan.
+`SemanticContext` tracks typed symbols across `MATCH`, `LET`, `FOR`,
+`INSERT` and procedure results. Expression checks use the context at the
+clause's position. Projection and capture rules determine which symbols
+cross query and procedure boundaries.
 
 ## Error Model
 

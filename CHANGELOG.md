@@ -5,40 +5,72 @@ All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.0]
+
+### Added
+
+- Typed graph, binding-table, and object expressions for graph selections,
+  initializers, procedure arguments, and nested table queries.
+- Typed catalog graph declarations with ordered node and edge types, endpoint
+  references, labels, key labels, and property types.
+- A shared semantic context that carries symbol kinds, types, nullability, and
+  source spans through ordered clauses and projected results.
+- Static validation of graph match modes, `KEEP`, graph-pattern `YIELD`,
+  subpath scope, alternatives, and quantified operands. Repeated element
+  bindings become typed lists outside the operand.
+
+### Changed
+
+- **Breaking (Rust AST and JSON).** `QueryAST` represents complete programs,
+  including procedure definitions, explicit `NEXT` continuations, transaction
+  boundaries, and trailing session closure.
+- **Breaking (Rust AST and JSON).** `QueryClauses` and `QueryClause` store read
+  and mutation clauses in the same source-ordered pipeline. Its optional
+  result preserves an explicit `RETURN` or `FINISH`.
+- **Breaking (Rust AST and JSON).** Graph patterns preserve `KEEP`, `WHERE`,
+  `YIELD`, grouped subpaths, ordinary and simplified alternatives, and the
+  operand of each quantifier. `*` is represented as `PathQuantifier::AtLeast(0)`
+  so it stays distinct from a finite range.
+- **Breaking (Rust AST and JSON).** Named and inline calls have distinct
+  payloads for arguments, captures, bodies, and results. Session parameters
+  carry typed initializers, reset targets are preserved, and transaction starts
+  expose ordered characteristics.
+- Aligned the repository’s contribution and governance documents with NTUR LAB’s policies, including the Code of Conduct, `CONTRIBUTING.md`, and the Contributor License Agreement (CLA).
+
 ## [0.0.6] - 2026-12-02
 
 ### Added
-- **Syntax error hints:** When a query fails to parse, its tokens are scanned for common mistakes and a `Hint: ...` is appended to the first error, keeping the original message and position (#47):
+- **Syntax error hints:** When a query fails to parse, its tokens are scanned for common mistakes and a `Hint: ...` is appended to the first error, keeping the original message and position:
   - a single-quoted property name in a property map (`{'name': ...}`);
   - a reserved word used as a path or element variable (`MATCH path = ...`);
   - `IN` used as a predicate (`WHERE n.age IN [...]`);
   - an `OPTIONAL { ... }` block that does not start with `MATCH`.
-- **`GqlError::with_hint`:** Appends a hint to an error message (#47).
+- **`GqlError::with_hint`:** Appends a hint to an error message.
 
 ### Fixed
-- **Simple `CASE` with partial operands:** `CASE x WHEN < 5 THEN ...` (comparison and other partial `WHEN` operands) no longer fails type validation by typing the operand as `BOOLEAN` (#43).
-- **Accent-quoted binding variables:** Element and path variables may be delimited with backticks (`` MATCH `path` = (a)-[r]->(b) RETURN `path` ``), as ISO GQL allows, including inside `ELEMENT_ID`; reserved words stay reserved when unquoted (#45).
-- **`NEXT` scope:** After a `RETURN`, the named columns (including aliases) are the only variables visible after `NEXT`, so `RETURN n.name AS name NEXT RETURN name` validates and `RETURN count(n) NEXT RETURN n` is rejected (#46).
+- **Simple `CASE` with partial operands:** `CASE x WHEN < 5 THEN ...` (comparison and other partial `WHEN` operands) no longer fails type validation by typing the operand as `BOOLEAN`.
+- **Accent-quoted binding variables:** Element and path variables may be delimited with backticks (`` MATCH `path` = (a)-[r]->(b) RETURN `path` ``), as ISO GQL allows, including inside `ELEMENT_ID`; reserved words stay reserved when unquoted.
+- **`NEXT` scope:** After a `RETURN`, the named columns (including aliases) are the only variables visible after `NEXT`, so `RETURN n.name AS name NEXT RETURN name` validates and `RETURN count(n) NEXT RETURN n` is rejected.
 
 ### Changed
-- **Breaking (AST):** `MatchClause` has a new `where_clause: Option<WhereClause>` field holding the `WHERE` of an `OPTIONAL MATCH`, which is now validated and kept inside the optional block instead of being lifted into the enclosing query; downstream code constructing `MatchClause` must set it (it is omitted from JSON when `None`) (#44).
-- **Grammar:** `bindingVariable` also accepts `ACCENT_QUOTED_CHARACTER_SEQUENCE`; the generated parser was regenerated (#45).
+- **Breaking (AST):** `MatchClause` has a new `where_clause: Option<WhereClause>` field holding the `WHERE` of an `OPTIONAL MATCH`, which is now validated and kept inside the optional block instead of being lifted into the enclosing query; downstream code constructing `MatchClause` must set it (it is omitted from JSON when `None`).
+- **Grammar:** `bindingVariable` also accepts `ACCENT_QUOTED_CHARACTER_SEQUENCE`; the generated parser was regenerated.
 
 ## [0.0.5] - 2026-11-26
 
 ### Added
-- **128-bit integer literals (`Literal::BigInteger(i128)`):** Support for integer literals outside the signed 64-bit range up to signed 128-bit limits (`i128::MIN` to `i128::MAX`) across decimal, hexadecimal (`0x`), octal (`0o`), and binary (`0b`) notations (#39).
+- **128-bit integer literals (`Literal::BigInteger(i128)`):** Support for integer literals outside the signed 64-bit range up to signed 128-bit limits (`i128::MIN` to `i128::MAX`) across decimal, hexadecimal (`0x`), octal (`0o`), and binary (`0b`) notations.
   - Literals within the `i64` range continue to use `Literal::Integer(i64)` to preserve AST and JSON compatibility.
   - Unary minus signs immediately preceding the exact magnitude of `i128::MIN` are folded directly into the literal.
   - `Literal::BigInteger` serializes as a decimal string to remain compatible with `serde_json::Value` and standard JSON consumers, while deserializing from both strings and JSON numbers.
 
 ### Fixed
-- **Leading whitespace and comments:** Skip leading hidden-channel tokens (spaces, tabs, newlines, and `//`, `--`, `/* */` comments) before parsing so queries with leading trivia no longer fail with `extraneous input` while preserving original source line/column spans (#38).
-- **Empty or trivia-only queries:** Reject inputs containing no GQL statements (empty, whitespace-only, or comment-only) prior to parsing with a clear `Empty query` parse error instead of triggering an `antlr-rust` error-recovery panic (#38).
+- **Leading whitespace and comments:** Skip leading hidden-channel tokens (spaces, tabs, newlines, and `//`, `--`, `/* */` comments) before parsing so queries with leading trivia no longer fail with `extraneous input` while preserving original source line/column spans.
+- **Empty or trivia-only queries:** Reject inputs containing no GQL statements (empty, whitespace-only, or comment-only) prior to parsing with a clear `Empty query` parse error instead of triggering an `antlr-rust` error-recovery panic.
 
 ### Changed
-- **Breaking (AST):** Added the `Literal::BigInteger(i128)` variant to `gql_rs::ast::model::Literal`; downstream consumers matching exhaustively on `Literal` must handle this variant (#39).
-- **Error message:** Empty query inputs (`""`) now return `Parse error: Empty query: the input contains no GQL statement` instead of `mismatched input '<EOF>'` (#38).
+- **Breaking (AST):** Added the `Literal::BigInteger(i128)` variant to `gql_rs::ast::model::Literal`; downstream consumers matching exhaustively on `Literal` must handle this variant.
+- **Error message:** Empty query inputs (`""`) now return `Parse error: Empty query: the input contains no GQL statement` instead of `mismatched input '<EOF>'`.
 
 ## [0.0.4]
 

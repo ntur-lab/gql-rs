@@ -35,8 +35,10 @@ inline calls.
 
 A `StatementBlock` has one initial statement and a list of explicit `NextContinuation`
 nodes. Each continuation carries its own optional `YIELD`, target statement, and span.
+For a program with one unadorned statement, `ast.single_statement()` provides
+direct access to it.
 
-### Session commands and transaction characteristics
+## Session and transaction commands
 
 `SessionActivity.commands` keeps commands in source order. A bare
 `SESSION RESET` has target `SessionResetTarget::Unspecified`. Explicit
@@ -49,38 +51,11 @@ declared type retains its marker (`TYPED` or `::`) and nullability.
 `SESSION SET SCHEMA` uses `SchemaReference`, and time zones hold the decoded
 literal value and its span.
 
-`StartTransactionCommand.characteristics` replaces its previous `mode`
-field. It preserves every written characteristic and span. Use
+`StartTransactionCommand.characteristics` preserves every written
+characteristic and span. Use
 `start.access_mode()` to read the access mode of a validated command. The
 declared mode and the body's derived `transaction_intent()` serve separate
 purposes.
-
-### Migrating from 0.0.x
-
-- The signatures of `parse` and `analyze` still return `QueryAST`.
-- Use `ast.single_statement()` for a program consisting of one statement without a
-  preamble, explicit transaction commands, continuations, or session closure. For
-  general execution, match `ast.body`, then traverse the `ProcedureBody` and its
-  statement block in source order. Handle transaction and session commands independently.
-- Match `Query::Nested` for a nested query with its own procedure body. Nested
-  data procedures use `Statement::Nested`. An inline call now carries its
-  structured body in `CallClause::Inline`.
-- Serialized programs now have `body` and `span` at the root. For persisted
-  0.0.x ASTs, reparse the original GQL to produce the new representation.
-  Older ASTs can lack context that cannot be recovered from JSON alone.
-
-- Match `Statement::Query(Query::Basic(clauses))` for a linear data-access statement.
-  `BasicQuery` and `QueryStep` were renamed to `QueryClauses` and `QueryClause`.
-  `Statement::Data` and the specialized `DataStatement::MatchSet`, `MatchRemove`
-  and `MatchDelete` variants were replaced by ordered clauses.
-- Serialized linear pipelines use `Query.Basic.pipeline`. For example,
-  `MATCH ... INSERT ...` places `Match` and `Insert` entries in that array.
-  The old `Data` and synthetic `Next` tags are gone. Source `NEXT` is serialized
-  in `StatementBlock.continuations`.
-- Handle `result_statement` as an option. JSON uses `null` when the result was
-  omitted and retains the `Finish` or `Return` tag when it was explicit.
-- Use `transaction_intent()` or `requires_write_tx()` when selecting a transaction
-  mode. A pipeline in `Statement::Query` can contain mutations.
 
 ## Catalog/DDL Area
 
@@ -100,7 +75,7 @@ Supporting types:
 - `GraphSourceClause`, `GraphTypeSourceClause`
 - `GraphExpression`, `GraphExpressionValue`, and `CatalogObjectReference`
 
-### Graph and binding-table expression migration
+### Graph and binding-table expressions
 
 Read graph selections in `USE`, catalog statements, and session commands
 through `GraphExpression.value`. It distinguishes catalog references, delimited
@@ -119,7 +94,7 @@ In a value position, a slash after a table reference can be parsed as
 division. To use a multi-segment catalog path in that case, bind it first
 (`TABLE t = /example/result_table RETURN TABLE t`).
 
-### Graph type AST migration
+### Graph type declarations
 
 Inline graph types contain ordered `ElementTypeSpecification` entries with
 typed node and edge declarations. Their shared `ElementTypeFiller` carries
@@ -130,19 +105,22 @@ Edge declarations expose the declared kind, direction and semantic source and
 destination. For a left-pointing connector, the source is written on the right.
 An endpoint is a local alias or an inline node type.
 
-The former `text`, `source_alias`, `destination_alias` and `directed` fields
-were replaced by these structures. Property declarations expose a required
+Property declarations expose a required
 `ValueType` under `value_type`, with nullability and any nested type metadata.
-The optional `marker` distinguishes `TYPED` from `::`. Reparse stored GQL to
-migrate previous serialized ASTs. Catalog build failures return an error.
+The optional `marker` distinguishes `TYPED` from `::`. Catalog build failures
+return an error.
 
-## Session and transaction commands
+## Query pipeline
 
-`SessionActivity` retains ordered SET and RESET commands with individual spans.
-`StartTransactionCommand` retains its access mode and span. The remaining
-command payload work is tracked by #17.
+`QueryClauses.pipeline` stores ordered `QueryClause` values for reads and
+mutations. For example, `MATCH ... INSERT ...`
+produces `Match` and `Insert` entries in the serialized statement's
+`Query.Basic.pipeline` array. Read an explicit `RETURN` or `FINISH` from
+`result_statement`, which is `null` in JSON when omitted.
 
-## Query Area
+`Query::Nested` carries a nested query's procedure body, and
+`Statement::Nested` carries a nested data procedure. Source `NEXT` appears in
+`StatementBlock.continuations`.
 
 Main types:
 
@@ -175,7 +153,7 @@ Query completion types:
 - DeleteStatement, DeleteClause
 - CallStatement, CallClause
 
-### Procedure call AST migration
+## Procedure calls
 
 Match `CallClause::Named` for named calls. Its `reference` holds either a
 structured catalog reference or a substituted parameter. Arguments carry
@@ -214,18 +192,19 @@ quantifier on a single edge remains in `Edge.quantifier`.
 containing concatenation, alternation, conjunction, groups, direction overrides,
 negation and quantification.
 
-### Graph pattern AST migration
+### Graph pattern fields
 
 - Read graph-pattern `WHERE` from `MatchClauseItem.where_clause`. An explicit
   `FILTER` or a separate `SELECT` predicate still has its own representation.
 - Traverse grouped and quantified nodes recursively. A quantifier after a group
   belongs to the group operand, whose edges keep their own quantifiers.
-- Read simplified paths from `PatternElement::Simplified`. This replaces the
-  `simplified_pattern` text and the synthesized node/edge sequences. A multihop
+- `PathQuantifier::AtLeast(0)` represents `*` and `{0,}`. Finite quantifiers
+  retain their explicit bounds.
+- Read simplified paths from `PatternElement::Simplified`. A multihop
   alternative keeps its complete operand sequence.
-- Edge direction now distinguishes either orientation, either orientation or undirected, and any direction.
+- Edge direction distinguishes either orientation, either orientation or
+  undirected, and any direction.
 - Counted path searches represent the count as a literal or a parameter.
-  Reparse original GQL to regenerate serialized ASTs that flattened these constructs.
 
 ## Expression and Type System Area
 
@@ -257,14 +236,16 @@ Lexer/parser diagnostics use a zero-width `Span` to identify the error position,
 
 ## Transaction Intent
 
-`QueryAST::transaction_intent()` derives one of four execution requirements:
+`QueryAST::transaction_intent()` derives an execution requirement:
 
 - `ReadOnly`
 - `DataWrite`
 - `CatalogWrite`
 - `DataAndCatalogWrite`
+- `Unknown` when an unresolved call can affect the requirement
 
 The intent combines requirements across the procedure body, including continuations
 and nested bodies. A data statement contributes a data write, and a catalog statement
-contributes a catalog write. Use `ast.transaction_intent().requires_write_tx()`
-for a boolean check.
+contributes a catalog write. For a boolean decision, use
+`ast.transaction_intent().requires_write_tx()`, which treats unknown intent
+conservatively.

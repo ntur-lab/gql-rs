@@ -2596,7 +2596,6 @@ impl GQLAstBuilder {
                 "property reference on non-variable expression '{}'",
                 base_primary.get_text()
             ),
-            "the 0.1.0 expression redesign",
             Self::extract_span(base_primary),
         )
     }
