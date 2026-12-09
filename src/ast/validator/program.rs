@@ -103,6 +103,9 @@ pub(super) fn validate_procedure_body(
     let mut output = validate_statement_output(previous, &mut scope)?;
 
     for continuation in &block.continuations {
+        if projects_result(previous) {
+            scope.clone_from(&output);
+        }
         if let Some(yield_clause) = &continuation.yield_clause {
             validate_yield_clause(yield_clause)?;
 

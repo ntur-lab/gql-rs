@@ -438,3 +438,33 @@ fn case_and_predicate_validation_cover_simple_and_searched_forms() {
     assert!(validate_predicate_condition_type(&integer(1), &HashSet::new(), "WHERE").is_err());
     assert!(validate_predicate_condition_type(&variable("unknown"), &HashSet::new(), "WHERE").is_ok());
 }
+
+#[test]
+fn simple_case_compares_partial_comparisons_by_their_right_operand() {
+    let less_than = |right: Expression| {
+        Expression::WhenOperand(WhenOperandExpression {
+            kind: WhenOperandKind::Comparison {
+                operator: Operator::LessThan,
+                right: Box::new(right),
+            },
+            span: span(),
+        })
+    };
+
+    let compatible = simple_case(integer(7), less_than(integer(5)), string("small"), None);
+    assert!(validate_case_expression(&compatible, &HashSet::new()).is_ok());
+
+    let incompatible = simple_case(integer(7), less_than(string("five")), string("small"), None);
+    assert!(validate_case_expression(&incompatible, &HashSet::new()).is_err());
+}
+
+#[test]
+fn simple_case_accepts_partial_predicates_for_any_test_type() {
+    let is_null = Expression::WhenOperand(WhenOperandExpression {
+        kind: WhenOperandKind::NullPredicate { negated: false },
+        span: span(),
+    });
+
+    let case = simple_case(integer(7), is_null, string("null"), Some(string("not null")));
+    assert!(validate_case_expression(&case, &HashSet::new()).is_ok());
+}

@@ -32,7 +32,7 @@ Add the crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gql-rs = "0.0.5"
+gql-rs = "0.0.6"
 ```
 
 The Cargo package is named `gql-rs` and its Rust library is imported as `gql_rs`.

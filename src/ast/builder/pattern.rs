@@ -858,7 +858,7 @@ impl GQLAstBuilder {
         let variable = for_item
             .forItemAlias()
             .and_then(|a| a.bindingVariable())
-            .map(|v| v.get_text().to_string())
+            .map(|v| Self::identifier_text(&v.get_text()))
             .ok_or_else(|| Self::parse_err("CST not valid: bindingVariable missing in forItemAlias".into()))?;
 
         let expression = for_item
@@ -870,7 +870,7 @@ impl GQLAstBuilder {
         let ordinality_or_offset_variable = for_stmt
             .forOrdinalityOrOffset()
             .and_then(|ctx| ctx.bindingVariable())
-            .map(|ctx| ctx.get_text());
+            .map(|ctx| Self::identifier_text(&ctx.get_text()));
 
         Ok(ForClause {
             variable,

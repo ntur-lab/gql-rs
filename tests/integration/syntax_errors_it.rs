@@ -126,3 +126,121 @@ mod syntax_error_tests {
         assert!(analyzer.get_ast().is_some());
     }
 }
+
+mod syntax_error_hint_tests {
+    use gql_rs::{GqlError, parse};
+
+    fn parse_error_message(query: &str) -> String {
+        match parse(query) {
+            Err(GqlError::Parse { message, .. }) => message,
+            other => panic!("Expected a parse error for {query}, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn single_quoted_property_name_gets_a_hint() {
+        let message = parse_error_message("INSERT (p:Person {'name': 'Lorenzo'}) RETURN p");
+        assert!(message.starts_with("Syntax error at line 1"), "{message}");
+        assert!(
+            message.contains("Hint: property names are identifiers, not strings: write {name: ...} or {`name`: ...}"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn reserved_word_as_variable_gets_a_hint() {
+        let message = parse_error_message("MATCH path=(a)-[r]->(b) RETURN 1");
+        assert!(message.contains("Hint: 'path' is a reserved word"), "{message}");
+        assert!(message.contains("`path`"), "{message}");
+    }
+
+    #[test]
+    fn in_predicate_gets_a_hint() {
+        let message = parse_error_message("MATCH (n:Actor) WHERE n.age IN [40] RETURN n");
+        assert!(message.contains("Hint: GQL has no IN predicate"), "{message}");
+    }
+
+    #[test]
+    fn ins_of_for_and_let_expressions_get_no_in_hint() {
+        // A broken query (unclosed parenthesis) whose INs are all legitimate.
+        for query in [
+            "FOR x IN [1, 2] RETURN LET y = x IN y END, (x",
+            "RETURN LET a = 1 IN CASE WHEN a > 0 THEN LET b = a IN b END ELSE 0 END END, (1",
+        ] {
+            let message = parse_error_message(query);
+            assert!(!message.contains("IN predicate"), "{query}: {message}");
+        }
+    }
+
+    #[test]
+    fn in_predicate_hint_is_found_in_linear_time() {
+        // Thousands of IN predicates after a LET statement, with a LET expression at the end.
+        let predicates = vec!["n.age IN [40]"; 5_000].join(" OR ");
+        let query = format!("LET x = 1 MATCH (n) WHERE {predicates} RETURN LET y = 1 IN y END");
+        let started = std::time::Instant::now();
+        let message = parse_error_message(&query);
+        assert!(message.contains("Hint: GQL has no IN predicate"), "{message}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn reserved_word_as_edge_variable_gets_a_hint() {
+        for query in [
+            "MATCH (a)-[from]->(b) RETURN a",
+            "MATCH (a)<-[from]-(b) RETURN a",
+            "MATCH (a)~[from]~(b) RETURN a",
+            "MATCH (a)-[from:KNOWS]->(b) RETURN a",
+        ] {
+            let message = parse_error_message(query);
+            assert!(message.contains("Hint: 'from' is a reserved word"), "{query}: {message}");
+        }
+    }
+
+    #[test]
+    fn hints_quote_at_most_a_short_piece_of_the_query() {
+        let name = "a".repeat(10_000);
+        let message = parse_error_message(&format!("INSERT (p:Person {{'{name}': 1}}) RETURN p"));
+        let hint = message.split("Hint: ").nth(1).expect("a hint");
+        assert!(hint.contains("aaa..."), "{hint}");
+        assert!(hint.len() < 400, "hint of {} bytes", hint.len());
+    }
+
+    #[test]
+    fn in_predicate_gets_a_hint_even_when_the_query_has_a_let() {
+        for query in [
+            "LET x = 1 MATCH (n:Actor) WHERE n.age IN [40] RETURN n",
+            "MATCH (n:Actor) WHERE n.age IN [40] RETURN LET x = 1 IN x END",
+            // Earlier LET statement and a later LET expression: the WHERE predicates are still IN predicates.
+            "LET x = 1 MATCH (n:Actor) WHERE n.age IN [40] OR n.age IN [41] RETURN LET y = 1 IN y END",
+        ] {
+            let message = parse_error_message(query);
+            assert!(message.contains("Hint: GQL has no IN predicate"), "{query}: {message}");
+        }
+    }
+
+    #[test]
+    fn optional_block_without_match_gets_a_hint() {
+        let message = parse_error_message(
+            "MATCH (n) OPTIONAL { FOR relId IN [1, 2] MATCH (n)-[r]-(m) } RETURN n",
+        );
+        assert!(message.contains("Hint: an OPTIONAL { ... } block may only contain MATCH statements"), "{message}");
+    }
+
+    #[test]
+    fn unrelated_syntax_errors_get_no_hint() {
+        let message = parse_error_message("MATCH (n RETURN n");
+        assert!(!message.contains("Hint:"), "{message}");
+    }
+
+    #[test]
+    fn valid_queries_using_the_same_words_still_parse() {
+        for query in [
+            "FOR x IN [1, 2] RETURN x",
+            "MATCH `path`=(a)-[r]->(b) RETURN `path`",
+            "MATCH (n {name: 'Lorenzo'}) RETURN n",
+            "MATCH (n) OPTIONAL { MATCH (n)-[r]-(m) } RETURN n",
+        ] {
+            parse(query).unwrap_or_else(|error| panic!("{query}: {error}"));
+        }
+    }
+}

@@ -523,6 +523,25 @@ pub(super) fn contains_structural_delimiters(text: &str) -> bool {
         || text.contains(']')
 }
 
+/// Whether a query projects its result with RETURN, as opposed to FINISH or an implicit end
+/// (`MATCH (n) NEXT ...`). A set operation projects when its operands do.
+fn ends_with_return(query: &Query) -> bool {
+    match query {
+        Query::Basic(basic) => matches!(basic.result_statement, Some(PrimitiveResultStatement::Return { .. })),
+        Query::Nested(nested) => projects_result(nested.body.statements.last()),
+        Query::SetOperation(set_op) => ends_with_return(&set_op.left) || ends_with_return(&set_op.right),
+    }
+}
+
+pub(super) fn projects_result(statement: &Statement) -> bool {
+    match statement {
+        Statement::Query(query) => ends_with_return(query),
+        Statement::Nested(body) => projects_result(body.statements.last()),
+        Statement::Focused(focused) => projects_result(&focused.statement),
+        _ => false,
+    }
+}
+
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
 pub(super) fn validate_yield_clause(yield_clause: &YieldClause) -> Result<(), GqlError> {
     if yield_clause.items.is_empty() {
