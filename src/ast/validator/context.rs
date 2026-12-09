@@ -81,8 +81,9 @@ impl Symbol {
     }
 
     pub fn pattern(kind: SymbolKind, nullable: bool, grouped: bool, span: &Span) -> Self {
-        let data_type = (!grouped).then(|| kind.pattern_type());
-        Self { kind, data_type, nullable: Some(nullable), span: span.clone() }
+        let element_type = kind.pattern_type();
+        let data_type = if grouped { TypeSpec::list_of(element_type) } else { element_type };
+        Self { kind, data_type: Some(data_type), nullable: Some(nullable), span: span.clone() }
     }
 }
 
@@ -135,7 +136,9 @@ impl SemanticContext {
 
     pub fn bind_pattern(&mut self, name: &str, symbol: Symbol) -> Result<(), GqlError> {
         if let Some(previous) = self.get(name) {
-            if previous.kind == symbol.kind {
+            if previous.kind == symbol.kind
+                && matches!(previous.data_type, Some(TypeSpec::List { .. })) == matches!(symbol.data_type, Some(TypeSpec::List { .. }))
+            {
                 return Ok(());
             }
             if previous.kind != SymbolKind::Unknown {

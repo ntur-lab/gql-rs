@@ -44,8 +44,8 @@ Each procedure body starts a local semantic context. Initializers and query
 clauses are validated in source order. The context records each symbol's kind,
 declared or inferred type, nullability where known, and source span. An unknown
 type still represents a declared symbol. Named procedure outputs are unknown
-without a signature, and quantified pattern bindings retain their element kind
-without assuming a scalar value type.
+without a signature. A pattern variable introduced by a repetition has a node
+or edge type inside the operand and a list of that element type outside it.
 
 A result projection is separate from the query's working scope. `RETURN *`
 projects the visible bindings. An explicit `NEXT YIELD` selects columns and
@@ -104,12 +104,32 @@ Important checks:
 - GROUP BY consistency with non-aggregated variables in RETURN;
 - semantically valid ORDER BY and LIMIT/OFFSET.
 
-Graph-pattern validation collects element and path bindings across the pattern,
-then validates element, subpath and graph predicates. A top-level path binding
-is unavailable in a subpath predicate. An explicit graph-pattern
-YIELD limits which of those bindings are added to the surrounding scope. The
-validator traverses grouped operands and alternation branches and applies each
-quantifier's checks at the corresponding operand.
+Graph-pattern validation builds a scope for each path alternative. Predicates
+see bindings in their own alternative and in enclosing scopes. A variable
+declared in only some alternatives is nullable at their common exit. The
+validator rejects conflicting kinds, scalar/list disagreements, and implicit
+joins on conditional or group variables. The question mark creates nullable
+singletons. Numeric repetitions create lists even when the bounds allow at most
+one match. [Graph Pattern Matching in GQL and SQL/PGQ](https://arxiv.org/abs/2112.06217)
+
+A top-level path binding is available in the graph predicate and subsequent
+clauses. Subpath markers have no value binding. Graph-pattern `YIELD` accepts
+unique element or top-level path references supplied by the pattern, leaving
+existing pipeline bindings in scope. Graph-pattern aliases are syntax errors.
+The current grammar also lacks `YIELD NO BINDINGS` and `TEMP`.
+[ISO/IEC 39075 grammar](https://standards.iso.org/iso-iec/39075/ed-1/en/ISO_IEC_39075(en).bnf.txt)
+
+`KEEP` supplies path mode and search settings to each top-level path. A path
+can specify a compatible mode. Its own search prefix conflicts with `KEEP`.
+Local modes constrain parenthesized operands together with their enclosing
+restrictions. For finiteness checks the validator assumes `DIFFERENT EDGES`
+when the graph match mode is omitted. That mode limits edge reuse across the
+graph pattern. With `REPEATABLE ELEMENTS`, an unbounded repetition needs a
+restrictive path mode or a selective search.
+Actual edge identity across paths, match existence, and selector results depend
+on the graph at runtime. The validator does not resolve graph schemas or
+implement horizontal aggregation over group variables.
+[MGQL operational semantics](https://arxiv.org/abs/2608.24565)
 
 ## Aggregations and GROUP BY
 

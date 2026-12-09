@@ -240,7 +240,7 @@ impl GQLAstBuilder {
     /// Function to extract a pathTerm from a PathPatternContext, with validation that it is present and unique
     pub(super) fn build_quantifier_from_context(ctx: &GraphPatternQuantifierContextAll) -> GqlResult<PathQuantifier> {
         if ctx.ASTERISK().is_some() {
-            return Ok(PathQuantifier::Range { min: 0, max: u32::MAX });
+            return Ok(PathQuantifier::AtLeast(0));
         }
         if ctx.PLUS_SIGN().is_some() {
             return Ok(PathQuantifier::AtLeast(1));
@@ -271,7 +271,6 @@ impl GQLAstBuilder {
                 .map_err(|_| Self::parse_err("Invalid upper bound in quantifier".into()))?;
 
             return Ok(match (min, max) {
-                (0, None) => PathQuantifier::Range { min: 0, max: u32::MAX },
                 (0, Some(m)) => PathQuantifier::AtMost(m),
                 (m, None) => PathQuantifier::AtLeast(m),
                 (m, Some(n)) => PathQuantifier::Range { min: m, max: n },

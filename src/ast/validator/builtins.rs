@@ -972,7 +972,8 @@ fn type_satisfies(kind: ArgKind, t: &TypeSpec) -> bool {
     }
 
     match kind {
-        A::Any | A::LabelExpression | A::ElementVariable | A::PropertyName | A::Keyword(_) => true,
+        A::Any | A::LabelExpression | A::PropertyName | A::Keyword(_) => true,
+        A::ElementVariable => can_be_element(t),
         A::Numeric | A::Fraction => is_numeric_type(t),
         A::NonNegativeInteger => is_integral_type(t),
         A::NumericOrDuration => is_numeric_type(t) || is_duration_type(t),

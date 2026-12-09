@@ -191,7 +191,7 @@ fn test_path_quantifier_star_maps_to_unbounded_range() {
 
     assert!(matches!(
         edge.quantifier,
-        Some(PathQuantifier::Range { min: 0, max: u32::MAX })
+        Some(PathQuantifier::AtLeast(0))
     ));
 }
 
@@ -273,7 +273,7 @@ fn node_primary_quantifier_is_preserved() {
 #[test]
 fn group_preserves_local_mode_predicate_and_nested_alternation() {
     let ast = gql_rs::analyze(
-        "MATCH ((s = TRAIL (a)-[e]->(b) WHERE a.active) |+| ((c)-[f]->(d) | (x)-[g]->(y))){2} RETURN s",
+        "MATCH ((s = TRAIL (a)-[e]->(b) WHERE a.active) |+| ((c)-[f]->(d) | (x)-[g]->(y))){2} RETURN a",
     ).unwrap();
     let [PatternElement::Quantified(path)] = match_payload(&ast).patterns[0].elements.as_slice() else {
         panic!("expected a quantified group");
@@ -318,7 +318,6 @@ fn graph_pattern_yield_limits_exports_after_predicates() {
         ("MATCH ((a)-[e]->(b) WHERE missing.active) RETURN a", "Unknown variable"),
         ("MATCH p = ((a)-[e]->(b) WHERE p IS NOT NULL) RETURN a", "Unknown variable"),
         ("LET prior = 1 MATCH (a) YIELD prior RETURN a", "Unknown graph pattern YIELD variable"),
-        ("MATCH ACYCLIC ((a)-[e]->(b))+ RETURN a", "SIMPLE/ACYCLIC"),
     ] {
         let error = gql_rs::analyze(source).expect_err(source);
         assert!(error.to_string().contains(expected), "{source}: {error}");
@@ -326,20 +325,87 @@ fn graph_pattern_yield_limits_exports_after_predicates() {
 }
 
 #[test]
-fn test_path_mode_search_incompatibility_walk_shortest() {
-    let mut analyzer = DefaultGQLQueryAnalyzer::new();
-    let result = analyzer.exec("MATCH ALL SHORTEST WALK PATHS (n)-[e]->(m) RETURN n");
-
-    match result {
-        Err(GqlError::Validation { message: msg, .. }) => {
-            assert!(
-                msg.contains("WALK is not compatible with SHORTEST"),
-                "Unexpected validation error: {}",
-                msg
-            );
-        }
-        other => panic!("Expected validation error, got: {:?}", other),
+fn subpath_markers_and_sibling_alternatives_are_out_of_scope() {
+    for (source, expected) in [
+        ("MATCH (s = (a)-[e]->(b)) YIELD s RETURN s", "subpath"),
+        ("MATCH (s = (a)-[e]->(b) WHERE s IS NOT NULL) RETURN a", "Unknown variable"),
+        ("MATCH (s = (a)-[e]->(b)) RETURN s", "Unknown variable"),
+        ("MATCH ((a WHERE b.active) | (b)) RETURN a", "Unknown variable"),
+    ] {
+        let error = gql_rs::analyze(source).expect_err(source);
+        assert!(error.to_string().contains(expected), "{source}: {error}");
     }
+}
+
+#[test]
+fn match_modes_and_keep_constrain_every_path() {
+    for source in [
+        "MATCH DIFFERENT EDGES (a)-[e]->+(b), (b)-[f]->+(c) RETURN a",
+        "MATCH DIFFERENT EDGES (a)-[e]->(b), (a)-[e]->(b) RETURN e",
+        "MATCH REPEATABLE ELEMENTS (a)-[e]->+(b), (b)-[f]->+(c) KEEP TRAIL RETURN a",
+        "MATCH REPEATABLE ELEMENTS (a)-[e]->+(b), (b)-[f]->+(c) KEEP ANY SHORTEST WALK RETURN a",
+        "MATCH ALL SHORTEST WALK PATHS (a)-[e]->(b) RETURN a",
+        "MATCH REPEATABLE ELEMENTS (a)-[e]->{0,4294967295}(b) RETURN a",
+    ] {
+        gql_rs::analyze(source).unwrap_or_else(|error| panic!("{source}: {error}"));
+    }
+
+    for (source, expected) in [
+        ("MATCH REPEATABLE ELEMENTS TRAIL (a)-[e]->+(b), (b)-[f]->+(c) RETURN a", "unbounded REPEATABLE ELEMENTS"),
+        ("MATCH REPEATABLE ELEMENTS ((a)-[e]->(b))* KEEP ALL WALK RETURN a", "unbounded REPEATABLE ELEMENTS"),
+        ("MATCH (a), p = TRAIL (b) KEEP ACYCLIC RETURN p", "KEEP path mode"),
+        ("MATCH (a), p = ANY (b) KEEP ALL RETURN p", "KEEP cannot be combined with a path search prefix"),
+        ("MATCH ANY (a) KEEP TRAIL RETURN a", "KEEP cannot be combined with a path search prefix"),
+        ("MATCH (a), (b)-[e]->(b) KEEP ACYCLIC RETURN a", "forbids repeating node"),
+        ("MATCH ACYCLIC ((a)-[e]->(b)-[f]->(a)) RETURN a", "forbids repeating node"),
+        ("MATCH ACYCLIC (WALK (a)-[e]->(a)) RETURN a", "forbids repeating node"),
+        ("MATCH WALK (ACYCLIC (a)-[e]->(a)) RETURN a", "forbids repeating node"),
+    ] {
+        let error = gql_rs::analyze(source).expect_err(source);
+        assert!(error.to_string().contains(expected), "{source}: {error}");
+    }
+}
+
+#[test]
+fn graph_pattern_alternatives_and_groups_preserve_binding_types() {
+    for source in [
+        "MATCH ((a WHERE later.active) | (b))-(later) RETURN a, b",
+        "MATCH ((a)-[e]->(b) | (a)-[f]->(c)) RETURN ELEMENT_ID(a)",
+        "MATCH (a)? RETURN ELEMENT_ID(a)",
+        "MATCH ((a)-[e]->(b) WHERE ELEMENT_ID(e) IS NOT NULL){1,3} YIELD e RETURN SIZE(e)",
+        "MATCH (a)-[e WHERE ELEMENT_ID(e) IS NOT NULL]->{1,3}(b) YIELD a, e SET a.total = SIZE(e) FINISH",
+        "MATCH -[e]->(b) RETURN e",
+        "MATCH (a)-[e]-> RETURN e",
+    ] {
+        gql_rs::analyze(source).unwrap_or_else(|error| panic!("{source}: {error}"));
+    }
+    for (source, expected) in [
+        ("MATCH ((a) | ()-[a]->()) RETURN a", "Conflicting declaration"),
+        ("MATCH ((a)-[e]->(b) | (a)-[e]->{1,2}(c)) RETURN e", "Conflicting declaration"),
+        ("MATCH ((a) | (b))-(a) RETURN a", "Conflicting declaration"),
+        ("MATCH ((a)-[e]->{1,2}(b)){2} RETURN a", "cannot contain another repetition"),
+        ("MATCH ((a)-[e]->(b) | (c)){2} RETURN a", "contain an edge in every alternative"),
+        ("MATCH (a){2} RETURN a", "contain an edge in every alternative"),
+        ("MATCH (a)-[e]->{1,3}(b) YIELD e RETURN ELEMENT_ID(e)", "ELEMENT_ID"),
+        ("MATCH (a)-[e]->{1,3}(b) YIELD e SET e.active = TRUE FINISH", "SET"),
+        ("MATCH (a)-[e]->(b) YIELD a SET b.active = TRUE FINISH", "b"),
+    ] {
+        let error = gql_rs::analyze(source).expect_err(source);
+        assert!(matches!(error, GqlError::Validation { .. }), "{source}: {error}");
+        assert!(error.to_string().contains(expected), "{source}: {error}");
+    }
+}
+
+#[test]
+fn graph_yield_aliases_are_syntax_errors_and_duplicate_has_item_span() {
+    assert!(matches!(
+        gql_rs::parse("MATCH (a) YIELD a AS x RETURN x"),
+        Err(GqlError::Parse { .. })
+    ));
+    let error = gql_rs::analyze("MATCH (a) YIELD a,\n a RETURN a").unwrap_err();
+    let GqlError::Validation { context, .. } = error else { panic!("{error}") };
+    let span = context.span.unwrap();
+    assert_eq!((span.start_line, span.start_col, span.end_col), (2, 1, 2));
 }
 
 #[test]
@@ -350,7 +416,7 @@ fn test_path_mode_cycle_constraint_acyclic_self_loop() {
     match result {
         Err(GqlError::Validation { message: msg, .. }) => {
             assert!(
-                msg.contains("does not allow immediate self-loop"),
+                msg.contains("forbids repeating node"),
                 "Unexpected validation error: {}",
                 msg
             );
@@ -377,20 +443,12 @@ fn test_path_quantifier_rejects_invalid_range_bounds() {
 }
 
 #[test]
-fn test_path_quantifier_rejects_open_range_in_simple_mode() {
+fn simple_and_acyclic_allow_open_quantifiers() {
     let mut analyzer = DefaultGQLQueryAnalyzer::new();
-    let result = analyzer.exec("MATCH SIMPLE (n)-[]->{1,}(m) RETURN n, m");
-
-    match result {
-        Err(GqlError::Validation { message: msg, .. }) => {
-            assert!(
-                msg.contains("SIMPLE/ACYCLIC path modes do not allow open quantifiers"),
-                "Unexpected validation error: {}",
-                msg
-            );
-        }
-        other => panic!("Expected validation error, got: {:?}", other),
-    }
+    assert!(analyzer.exec("MATCH SIMPLE (n)-[]->{1,}(m) RETURN n, m").is_ok());
+    assert!(analyzer.exec("MATCH ACYCLIC ((a)-[e]->(b))+ RETURN a").is_ok());
+    assert!(analyzer.exec("MATCH SIMPLE (n)-[]->+(n) RETURN n").is_ok());
+    assert!(analyzer.exec("MATCH ACYCLIC (n)-[]->?(n) RETURN n").is_ok());
 }
 
 fn simplified_expression(ast: &QueryAST) -> &SimplifiedPathExpression {

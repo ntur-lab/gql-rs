@@ -1,2 +1,2 @@
 MATCH ((s = TRAIL (a)-[e]->(b) WHERE a.active) |+| ((c)-[f]->(d) | (x)-[g]->(y))){2}
-RETURN s
+RETURN a

@@ -66,7 +66,6 @@ pub(super) fn validate_insert_pattern(
         scope.bind_pattern(trimmed, Symbol::pattern(SymbolKind::Path, false, false, &pattern.span))?;
     }
 
-    validate_path_mode_search_compatibility(pattern)?;
     validate_path_mode_cycle_constraints(pattern)?;
 
     for term_elements in term_slices {
@@ -89,7 +88,10 @@ pub(super) fn validate_insert_pattern(
                             Some(&pattern.span.clone()),
                         ));
                     }
-                    validate_edge(edge, scope, pattern.path_mode.as_ref())?;
+                    if edge.quantifier.is_some() {
+                        return Err(validation_err("INSERT edge patterns cannot be quantified", Some(&edge.span)));
+                    }
+                    validate_edge(edge, scope)?;
                 }
                 _ => return Err(validation_err("INSERT requires a linear node and edge pattern", Some(&pattern.span))),
             }
@@ -300,7 +302,7 @@ fn validate_mutation_target(name: &str, scope: &SemanticContext, operation: &str
     Ok(())
 }
 
-fn can_be_element(data_type: &TypeSpec) -> bool {
+pub(super) fn can_be_element(data_type: &TypeSpec) -> bool {
     match data_type {
         TypeSpec::Any | TypeSpec::Node { .. } | TypeSpec::Edge { .. } => true,
         TypeSpec::Union { members } => members.iter().any(can_be_element),

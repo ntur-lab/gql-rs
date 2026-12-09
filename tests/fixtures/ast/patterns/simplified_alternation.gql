@@ -1,2 +1,2 @@
-MATCH REPEATABLE ELEMENTS -/ (Person Employee |+| ~Customer !Supplier)+ /->
+MATCH REPEATABLE ELEMENTS -/ (Person Employee |+| ~Customer !Supplier)+ /-> KEEP ANY
 RETURN 1

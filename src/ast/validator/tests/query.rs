@@ -21,6 +21,7 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use super::super::context::{SemanticContext, SymbolKind};
+use super::super::pattern::*;
 use super::super::query::*;
 use crate::ast::model::*;
 use crate::ast::validator::tests::common_tests::*;
@@ -83,10 +84,7 @@ fn match_clause_registers_variables_and_rejects_bad_shapes() {
             keep: None,
             where_clause: None,
             yield_items: None,
-            patterns: vec![path(vec![
-                PatternElement::Edge(edge(Some("e"))),
-                PatternElement::Node(node(Some("n"))),
-            ])],
+            patterns: vec![path(vec![])],
             span: span(),
         },
         span: span(),
@@ -95,15 +93,7 @@ fn match_clause_registers_variables_and_rejects_bad_shapes() {
 }
 
 #[test]
-fn path_mode_rules_reject_shortest_walk_and_self_loops() {
-    let mut shortest_walk = path(vec![PatternElement::Node(node(Some("n")))]);
-    shortest_walk.path_mode = Some(PathMode::Walk);
-    shortest_walk.path_search = Some(PathSearch::Shortest);
-    assert!(validate_path_mode_search_compatibility(&shortest_walk).is_err());
-
-    shortest_walk.path_search = Some(PathSearch::Any);
-    assert!(validate_path_mode_search_compatibility(&shortest_walk).is_ok());
-
+fn acyclic_rejects_self_loops() {
     let mut self_loop = path(vec![
         PatternElement::Node(node(Some("n"))),
         PatternElement::Edge(edge(Some("e"))),
@@ -120,16 +110,7 @@ fn path_mode_rules_reject_shortest_walk_and_self_loops() {
 fn node_edge_and_property_validation_cover_shape_errors() {
     let mut declared = SemanticContext::default();
     assert!(validate_node(&node(Some(" ")), &mut declared).is_err());
-    assert!(validate_edge(&edge(Some(" ")), &mut declared, None).is_err());
-
-    let mut bad_range = edge(Some("e"));
-    bad_range.quantifier = Some(PathQuantifier::Range { min: 5, max: 2 });
-    assert!(validate_edge_quantifier(&bad_range, None).is_err());
-
-    let mut open = edge(Some("e"));
-    open.quantifier = Some(PathQuantifier::AtLeast(1));
-    assert!(validate_edge_quantifier(&open, Some(&PathMode::Simple)).is_err());
-    assert!(validate_edge_quantifier(&open, Some(&PathMode::Trail)).is_ok());
+    assert!(validate_edge(&edge(Some(" ")), &mut declared).is_err());
 
     let invalid_map = PropertyMap {
         properties: vec![PropertyItem {

@@ -332,7 +332,7 @@
                                   "alias": null,
                                   "expression": {
                                     "Variable": {
-                                      "name": "s",
+                                      "name": "a",
                                       "span": {
                                         "end_col": 8,
                                         "end_line": 2,

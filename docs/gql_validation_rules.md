@@ -78,10 +78,21 @@ Session `RESET`:
 
 - Path pattern must be non-empty.
 - Path variable, when present, must be non-empty.
-- Pattern cannot start with an edge.
-- Pattern must end with a node.
-- Path mode `WALK` is incompatible with the shortest path search.
-- Path mode `SIMPLE`/`ACYCLIC` forbids immediate self-loop on the same node id.
+- Leading and trailing edges can have implicit endpoints in `MATCH`.
+- `KEEP` supplies mode and search settings to all top-level paths. Per-path
+  search prefixes and conflicting path modes are validation errors with
+  `KEEP`. Shortest path search can use `WALK`.
+- `ACYCLIC` rejects a repeated named node when the pattern requires an edge
+  between its positions. `SIMPLE` permits a common start and end node.
+- Numeric repetition bounds must be ordered. The operand of a numeric
+  repetition must require at least one edge in every alternative and cannot
+  contain another numeric repetition. An explicit upper bound remains finite
+  even at the largest supported value. The AST represents `*` as `AtLeast(0)`.
+- Parenthesized path markers are unavailable as values. Alternation and
+  quantification affect which symbols can be referenced and their types.
+  Graph-pattern `YIELD` accepts references to distinct pattern bindings.
+
+See [graph-pattern scope and runtime limits](gql_validator.md#query-validation).
 
 Node/Edge/PropertyMap:
 

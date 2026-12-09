@@ -22,6 +22,16 @@
                         {
                           "Match": {
                             "match_clause": {
+                              "keep": {
+                                "path_mode": null,
+                                "path_search": "Any",
+                                "span": {
+                                  "end_col": 84,
+                                  "end_line": 1,
+                                  "start_col": 76,
+                                  "start_line": 1
+                                }
+                              },
                               "match_mode": "RepeatableElements",
                               "patterns": [
                                 {
@@ -176,7 +186,7 @@
                                 }
                               ],
                               "span": {
-                                "end_col": 75,
+                                "end_col": 84,
                                 "end_line": 1,
                                 "start_col": 6,
                                 "start_line": 1
@@ -184,7 +194,7 @@
                             },
                             "optional": false,
                             "span": {
-                              "end_col": 75,
+                              "end_col": 84,
                               "end_line": 1,
                               "start_col": 0,
                               "start_line": 1
