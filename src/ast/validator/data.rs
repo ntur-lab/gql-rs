@@ -25,7 +25,7 @@ use super::*;
 /// Function to validate an INSERT statement, ensuring that it contains valid path patterns and that the patterns adhere to the semantic rules of the language, such as starting and ending with a node and containing valid elements.
 pub(super) fn validate_insert_statement(
     insert: &InsertStatement,
-    declared_variables: &mut HashSet<String>,
+    scope: &mut SemanticContext,
 ) -> Result<(), GqlError> {
     if insert.patterns.is_empty() {
         return Err(validation_err(
@@ -35,7 +35,7 @@ pub(super) fn validate_insert_statement(
     }
 
     for pattern in &insert.patterns {
-        validate_insert_pattern(pattern, declared_variables)?;
+        validate_insert_pattern(pattern, scope)?;
     }
 
     Ok(())
@@ -44,7 +44,7 @@ pub(super) fn validate_insert_statement(
 /// Function to validate a INSERT path pattern, ensuring that it is not empty, starts and ends with a node, and that all elements within the pattern are valid according to the semantic rules of the language.
 pub(super) fn validate_insert_pattern(
     pattern: &PathPattern,
-    declared_variables: &mut HashSet<String>,
+    scope: &mut SemanticContext,
 ) -> Result<(), GqlError> {
     let term_slices = path_pattern_term_slices(pattern);
 
@@ -63,7 +63,7 @@ pub(super) fn validate_insert_pattern(
                 Some(&pattern.span.clone()),
             ));
         }
-        declared_variables.insert(trimmed.to_string());
+        scope.bind_pattern(trimmed, Symbol::pattern(SymbolKind::Path, false, false, &pattern.span))?;
     }
 
     validate_path_mode_search_compatibility(pattern)?;
@@ -80,7 +80,7 @@ pub(super) fn validate_insert_pattern(
         for (idx, element) in term_elements.iter().enumerate() {
             match element {
                 PatternElement::Node(node) => {
-                    validate_node(node, declared_variables)?;
+                    validate_node(node, scope)?;
                 }
                 PatternElement::Edge(edge) => {
                     if idx == 0 && term_elements.len() > 1 {
@@ -89,7 +89,7 @@ pub(super) fn validate_insert_pattern(
                             Some(&pattern.span.clone()),
                         ));
                     }
-                    validate_edge(edge, declared_variables, pattern.path_mode.as_ref())?;
+                    validate_edge(edge, scope, pattern.path_mode.as_ref())?;
                 }
                 _ => return Err(validation_err("INSERT requires a linear node and edge pattern", Some(&pattern.span))),
             }
@@ -109,232 +109,68 @@ pub(super) fn validate_insert_pattern(
 /// Function to validate Set operations, ensuring that the left and right branches of the operation produce compatible results in terms of arity, projected aliases, and column types, and that any specified LIMIT or ORDER BY clauses are valid according to the semantic rules of the language.
 pub(super) fn validate_set_operation_query(
     set_op: &SetOperation,
-    declared_variables: &mut HashSet<String>,
-) -> Result<HashSet<String>, GqlError> {
+    scope: &SemanticContext,
+) -> Result<QueryOutput, GqlError> {
     require_read_only_query(&set_op.left, &set_op.span)?;
     require_read_only_query(&set_op.right, &set_op.span)?;
 
-    let mut left_scope = declared_variables.clone();
-    let output_names = validate_query_output(&set_op.left, &mut left_scope)?;
-
-    let mut right_scope = declared_variables.clone();
-    validate_query(&set_op.right, &mut right_scope)?;
-
-    if !query_produces_return_rows(&set_op.left) || !query_produces_return_rows(&set_op.right) {
+    let left_output = validate_query_output(&set_op.left, &mut scope.clone())?;
+    let right_output = validate_query_output(&set_op.right, &mut scope.clone())?;
+    let (Some(left), Some(right)) = (left_output.columns, right_output.columns) else {
+        return Err(validation_err("Set operation branches must terminate with RETURN, not FINISH", Some(&set_op.span)));
+    };
+    if left.len() != right.len() {
         return Err(validation_err(
-            "Set operation branches must terminate with RETURN, not FINISH".to_string(),
-            Some(&set_op.span.clone()),
+            format!("Set operation branches must project the same number of columns (left={}, right={})", left.len(), right.len()),
+            Some(&set_op.span),
         ));
     }
 
-    let left_arity = infer_query_projection_arity(&set_op.left);
-    let right_arity = infer_query_projection_arity(&set_op.right);
-    if let (Some(left), Some(right)) = (left_arity, right_arity)
-        && left != right
+    if left.iter().chain(&right).all(|column| column.explicit_alias)
+        && left.iter().zip(&right).any(|(left, right)| left.names != right.names)
     {
+        let aliases = |columns: &[OutputColumn]| columns.iter()
+            .flat_map(|column| column.names.iter().cloned()).collect::<Vec<_>>();
         return Err(validation_err(
-            format!(
-                "Set operation branches must project the same number of columns (left={}, right={})",
-                left, right
-            ),
-            Some(&set_op.span.clone()),
+            format!("Set operation branches must expose compatible projected aliases (left={:?}, right={:?})", aliases(&left), aliases(&right)),
+            Some(&set_op.span),
         ));
     }
 
-    let left_signature = infer_query_projection_signature(&set_op.left);
-    let right_signature = infer_query_projection_signature(&set_op.right);
-    if let (Some(left_sig), Some(right_sig)) = (left_signature, right_signature)
-        && left_sig != right_sig
-    {
-        return Err(validation_err(
-            format!(
-                "Set operation branches must expose compatible projected aliases (left={:?}, right={:?})",
-                left_sig, right_sig
-            ),
-            Some(&set_op.span.clone()),
-        ));
-    }
-
-    let left_types = infer_query_projection_types(&set_op.left);
-    let right_types = infer_query_projection_types(&set_op.right);
-    if let (Some(left_types), Some(right_types)) = (left_types, right_types) {
-        for (idx, (left, right)) in left_types.iter().zip(right_types.iter()).enumerate() {
-            let Some(left) = left else {
-                continue;
-            };
-            let Some(right) = right else {
-                continue;
-            };
-
-            if !are_set_operation_column_types_compatible(left, right) {
-                return Err(validation_err(
-                    format!(
-                        "Set operation column {} has incompatible types: {} vs {}",
-                        idx + 1,
-                        type_name(left),
-                        type_name(right)
-                    ),
-                    Some(&set_op.span.clone()),
-                ));
+    let mut columns = Vec::with_capacity(left.len());
+    for (index, (left, right)) in left.into_iter().zip(right).enumerate() {
+        let data_type = match (&left.symbol.data_type, &right.symbol.data_type) {
+            (Some(left), Some(right)) => {
+                if !are_set_operation_column_types_compatible(left, right) {
+                    return Err(validation_err(
+                        format!("Set operation column {} has incompatible types: {} vs {}", index + 1, type_name(left), type_name(right)),
+                        Some(&set_op.span),
+                    ));
+                }
+                merge_array_element_types(left, right)
             }
-        }
+            _ => None,
+        };
+        let nullable = match (left.symbol.nullable, right.symbol.nullable) {
+            (Some(false), Some(false)) => Some(false),
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            _ => None,
+        };
+        columns.push(OutputColumn {
+            names: left.names,
+            symbol: Symbol::new(data_type, nullable, &left.symbol.span),
+            explicit_alias: left.explicit_alias,
+        });
     }
 
+    let output = QueryOutput::projected(columns);
     if let Some(limit_clause) = &set_op.limit_clause {
         validate_limit_clause(limit_clause)?;
     }
-
     if let Some(order_clause) = &set_op.order_clause {
-        let merged_scope: HashSet<String> = left_scope.union(&right_scope).cloned().collect();
-        validate_order_clause(order_clause, &merged_scope, None)?;
+        validate_typed_order_clause(order_clause, &output.bindings)?;
     }
-
-    Ok(output_names)
-}
-
-/// Function to validate projection in procedure calls, ensuring that the projection items are valid expressions, that any aliases are properly declared and do not conflict with existing variables, and that the overall structure of the projection adheres to the semantic rules of the language.
-pub(super) fn query_produces_return_rows(query: &Query) -> bool {
-    match query {
-        Query::Basic(basic) => {
-            matches!(basic.result_statement, Some(PrimitiveResultStatement::Return { .. }))
-        }
-        Query::Nested(nested) => match nested.body.statements.last() {
-            Statement::Query(query) => query_produces_return_rows(query),
-            _ => false,
-        },
-        Query::SetOperation(set_op) => {
-            query_produces_return_rows(&set_op.left) && query_produces_return_rows(&set_op.right)
-        }
-    }
-}
-
-/// Helper functions to infer the arity, projected aliases, and column types of a query's result set, which are used for validating set operations and procedure call projections. These functions analyze the structure of the query and its result statements to determine the characteristics of the projected output.
-pub(super) fn infer_query_projection_arity(query: &Query) -> Option<usize> {
-    match query {
-        Query::Basic(basic) => basic.result_statement.as_ref().and_then(infer_result_projection_arity),
-        Query::Nested(nested) => match nested.body.statements.last() {
-            Statement::Query(query) => infer_query_projection_arity(query),
-            _ => None,
-        },
-        Query::SetOperation(set_op) => {
-            let left = infer_query_projection_arity(&set_op.left);
-            let right = infer_query_projection_arity(&set_op.right);
-            match (left, right) {
-                (Some(l), Some(r)) if l == r => Some(l),
-                _ => None,
-            }
-        }
-    }
-}
-
-/// Helper functions to infer the arity, projected aliases, and column types of a query's result set, which are used for validating set operations and procedure call projections. These functions analyze the structure of the query and its result statements to determine the characteristics of the projected output.
-pub(super) fn infer_result_projection_arity(result: &PrimitiveResultStatement) -> Option<usize> {
-    let PrimitiveResultStatement::Return { return_clause, .. } = result else {
-        return None;
-    };
-
-    match &return_clause.projection {
-        ReturnProjection::Wildcard => None,
-        ReturnProjection::Items(items) => Some(items.len()),
-    }
-}
-
-/// Helper functions to infer the arity, projected aliases, and column types of a query's result set, which are used for validating set operations and procedure call projections. These functions analyze the structure of the query and its result statements to determine the characteristics of the projected output.
-pub(super) fn infer_query_projection_signature(query: &Query) -> Option<Vec<String>> {
-    match query {
-        Query::Basic(basic) => basic.result_statement.as_ref().and_then(infer_result_projection_signature),
-        Query::Nested(nested) => match nested.body.statements.last() {
-            Statement::Query(query) => infer_query_projection_signature(query),
-            _ => None,
-        },
-        Query::SetOperation(set_op) => {
-            let left = infer_query_projection_signature(&set_op.left);
-            let right = infer_query_projection_signature(&set_op.right);
-            match (left, right) {
-                (Some(l), Some(r)) if l == r => Some(l),
-                (Some(l), None) => Some(l),
-                (None, Some(r)) => Some(r),
-                _ => None,
-            }
-        }
-    }
-}
-
-/// Helper functions to infer the arity, projected aliases, and column types of a query's result set, which are used for validating set operations and procedure call projections. These functions analyze the structure of the query and its result statements to determine the characteristics of the projected output.
-pub(super) fn infer_result_projection_signature(result: &PrimitiveResultStatement) -> Option<Vec<String>> {
-    let PrimitiveResultStatement::Return { return_clause, .. } = result else {
-        return None;
-    };
-
-    let ReturnProjection::Items(items) = &return_clause.projection else {
-        return None;
-    };
-
-    let mut signature = Vec::with_capacity(items.len());
-    for item in items {
-        let Some(alias) = &item.alias else {
-            return None;
-        };
-
-        let trimmed = alias.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-
-        signature.push(trimmed.to_string());
-    }
-
-    Some(signature)
-}
-
-/// Helper functions to infer the arity, projected aliases, and column types of a query's result set, which are used for validating set operations and procedure call projections. These functions analyze the structure of the query and its result statements to determine the characteristics of the projected output.
-pub(super) fn infer_query_projection_types(query: &Query) -> Option<Vec<Option<TypeSpec>>> {
-    match query {
-        Query::Basic(basic) => basic.result_statement.as_ref().and_then(infer_result_projection_types),
-        Query::Nested(nested) => match nested.body.statements.last() {
-            Statement::Query(query) => infer_query_projection_types(query),
-            _ => None,
-        },
-        Query::SetOperation(set_op) => {
-            let left = infer_query_projection_types(&set_op.left);
-            let right = infer_query_projection_types(&set_op.right);
-
-            match (left, right) {
-                (Some(l), Some(r)) if l.len() == r.len() => Some(
-                    l.into_iter()
-                        .zip(r)
-                        .map(|(lt, rt)| match (lt, rt) {
-                            (Some(l), Some(r)) if are_set_operation_column_types_compatible(&l, &r) => Some(l),
-                            (Some(l), None) => Some(l),
-                            (None, Some(r)) => Some(r),
-                            _ => None,
-                        })
-                        .collect(),
-                ),
-                (Some(l), None) => Some(l),
-                (None, Some(r)) => Some(r),
-                _ => None,
-            }
-        }
-    }
-}
-
-/// Helper functions to infer the arity, projected aliases, and column types of a query's result set, which are used for validating set operations and procedure call projections. These functions analyze the structure of the query and its result statements to determine the characteristics of the projected output.
-pub(super) fn infer_result_projection_types(result: &PrimitiveResultStatement) -> Option<Vec<Option<TypeSpec>>> {
-    let PrimitiveResultStatement::Return { return_clause, .. } = result else {
-        return None;
-    };
-
-    let ReturnProjection::Items(items) = &return_clause.projection else {
-        return None;
-    };
-
-    let inferred = HashMap::new();
-    let types = items
-        .iter()
-        .map(|item| infer_expression_type(&item.expression, &inferred, None))
-        .collect();
-    Some(types)
+    Ok(output)
 }
 
 /// Helper function to determine if two column types are compatible for set operations, following the rules of the language which allow for certain implicit conversions and compatibility between types, such as allowing ANY to be compatible with any type, and allowing compatible scalar types to be considered compatible for set operations.
@@ -361,72 +197,46 @@ pub(super) fn are_set_operation_column_types_compatible(left: &TypeSpec, right: 
 /// Function to validate REMOVE items, ensuring that any variables referenced in the REMOVE clause are properly declared and that the structure of the REMOVE items adheres to the semantic rules of the language.
 pub(super) fn validate_remove_items(
     items: &[RemoveItem],
-    declared_variables: &mut HashSet<String>,
+    scope: &SemanticContext,
 ) -> Result<(), GqlError> {
     for item in items {
-        validate_remove_item(item, declared_variables)?;
+        validate_remove_item(item, scope)?;
     }
     Ok(())
 }
 
 /// Function to validate a single REMOVE item, ensuring that any variables referenced in the REMOVE clause are properly declared and that the structure of the REMOVE item adheres to the semantic rules of the language.
-pub(super) fn validate_remove_item(item: &RemoveItem, declared_variables: &mut HashSet<String>) -> Result<(), GqlError> {
+pub(super) fn validate_remove_item(item: &RemoveItem, scope: &SemanticContext) -> Result<(), GqlError> {
     match item {
         RemoveItem::Property { property, span } => {
-            if !declared_variables.contains(&property.object)
-                && !property.object.starts_with('$')
-            {
-                return Err(validation_err(
-                    format!("Variable {} not declared in REMOVE property", property.object),
-                    Some(&span.clone()),
-                ));
-            }
-            Ok(())
+            validate_mutation_target(&property.object, scope, "REMOVE property", span)
         }
         RemoveItem::Label { variable, labels, span } => {
-            if !declared_variables.contains(variable) && !variable.starts_with('$') {
-                return Err(validation_err(
-                    format!("Variable {} not declared in REMOVE label", variable),
-                    Some(&span.clone()),
-                ));
-            }
-            validate_expression(labels, declared_variables)
+            validate_mutation_target(variable, scope, "REMOVE label", span)?;
+            scope.validate(labels)
         }
         RemoveItem::Variable { name: variable, span } => {
-            if !declared_variables.contains(variable) && !variable.starts_with('$') {
-                return Err(validation_err(
-                    format!("Variable {} not declared in REMOVE variable", variable),
-                    Some(&span.clone()),
-                ));
-            }
-            Ok(())
+            validate_mutation_target(variable, scope, "REMOVE variable", span)
         }
     }
 }
 
 /// Function to validate SET items, ensuring that any variables referenced in the SET clause are properly declared, that the expressions being assigned are valid, and that the structure of the SET items adheres to the semantic rules of the language.
-pub(super) fn validate_set_items(items: &[SetItem], declared_variables: &mut HashSet<String>) -> Result<(), GqlError> {
+pub(super) fn validate_set_items(items: &[SetItem], scope: &SemanticContext) -> Result<(), GqlError> {
     for item in items {
-        validate_set_item(item, declared_variables)?;
+        validate_set_item(item, scope)?;
     }
     Ok(())
 }
 
 /// Function to validate a single SET item, ensuring that any variables referenced in the SET clause are properly declared, that the expressions being assigned are valid, and that the structure of the SET item adheres to the semantic rules of the language. This includes validating property assignments, variable assignments, and label assignments, and ensuring that the assigned expressions are compatible with the expected types for their targets.
-pub(super) fn validate_set_item(item: &SetItem, declared_variables: &mut HashSet<String>) -> Result<(), GqlError> {
+pub(super) fn validate_set_item(item: &SetItem, scope: &SemanticContext) -> Result<(), GqlError> {
     match item {
         SetItem::Property { property, value, span } => {
-            if !declared_variables.contains(&property.object) && !property.object.starts_with('$') {
-                return Err(validation_err(
-                    format!("Variable {} not declared in SET property", property.object),
-                    Some(&span.clone()),
-                ));
-            }
+            validate_mutation_target(&property.object, scope, "SET property", span)?;
+            scope.validate(value)?;
 
-            validate_expression(value, declared_variables)?;
-
-            let inferred = HashMap::new();
-            if let Some(value_type) = infer_expression_type(value, &inferred, Some(declared_variables))
+            if let Some(value_type) = scope.infer(value)
                 && matches!(value_type, TypeSpec::BindingTable { .. } | TypeSpec::Graph { .. })
             {
                 return Err(validation_err(
@@ -438,17 +248,10 @@ pub(super) fn validate_set_item(item: &SetItem, declared_variables: &mut HashSet
             Ok(())
         }
         SetItem::Label { variable, labels, span } => {
-            if !declared_variables.contains(variable) && !variable.starts_with('$') {
-                return Err(validation_err(
-                    format!("Variable {} not declared in SET label", variable),
-                    Some(&span.clone()),
-                ));
-            }
+            validate_mutation_target(variable, scope, "SET label", span)?;
+            scope.validate(labels)?;
 
-            validate_expression(labels, declared_variables)?;
-
-            let inferred = HashMap::new();
-            if let Some(label_type) = infer_expression_type(labels, &inferred, Some(declared_variables))
+            if let Some(label_type) = scope.infer(labels)
                 && !is_string_like_type(&label_type)
                 && !matches!(label_type, TypeSpec::Any | TypeSpec::List { .. })
             {
@@ -461,17 +264,10 @@ pub(super) fn validate_set_item(item: &SetItem, declared_variables: &mut HashSet
             Ok(())
         }
         SetItem::Variable { variable, value, span } => {
-            if !declared_variables.contains(variable) && !variable.starts_with('$') {
-                return Err(validation_err(
-                    format!("Variable {} not declared in SET variable", variable),
-                    Some(&span.clone()),
-                ));
-            }
+            validate_mutation_target(variable, scope, "SET variable", span)?;
+            scope.validate(value)?;
 
-            validate_expression(value, declared_variables)?;
-
-            let inferred = HashMap::new();
-            if let Some(value_type) = infer_expression_type(value, &inferred, Some(declared_variables))
+            if let Some(value_type) = scope.infer(value)
                 && matches!(value_type, TypeSpec::BindingTable { .. })
             {
                 return Err(validation_err(
@@ -482,6 +278,33 @@ pub(super) fn validate_set_item(item: &SetItem, declared_variables: &mut HashSet
 
             Ok(())
         }
+    }
+}
+
+fn validate_mutation_target(name: &str, scope: &SemanticContext, operation: &str, span: &Span) -> Result<(), GqlError> {
+    let Some(symbol) = scope.get(name) else {
+        return if name.starts_with('$') {
+            Ok(())
+        } else {
+            Err(validation_err(format!("Variable {name} not declared in {operation}"), Some(span)))
+        };
+    };
+    if let Some(data_type) = &symbol.data_type
+        && !can_be_element(data_type)
+    {
+        return Err(validation_err(
+            format!("{operation} target '{name}' must be a node or edge, got {}", type_name(data_type)),
+            Some(span),
+        ));
+    }
+    Ok(())
+}
+
+fn can_be_element(data_type: &TypeSpec) -> bool {
+    match data_type {
+        TypeSpec::Any | TypeSpec::Node { .. } | TypeSpec::Edge { .. } => true,
+        TypeSpec::Union { members } => members.iter().any(can_be_element),
+        _ => false,
     }
 }
 

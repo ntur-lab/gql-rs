@@ -180,23 +180,23 @@ mod structural_expression_tests {
     #[test]
     fn every_numeric_argument_position_is_built_structurally() {
         for query in [
-            "MATCH (x) RETURN FLOOR(x + 1)",
-            "MATCH (x) RETURN CEIL(x + 1)",
-            "MATCH (x) RETURN CEILING(x + 1)",
-            "MATCH (x) RETURN SQRT(x + 1)",
-            "MATCH (x) RETURN EXP(x + 1)",
-            "MATCH (x) RETURN LN(x + 1)",
-            "MATCH (x) RETURN LOG10(x + 1)",
-            "MATCH (x) RETURN SIN(x + 1)",
-            "MATCH (x) RETURN DEGREES(x + 1)",
-            "MATCH (x) RETURN LOG(x + 1, x + 1)",
-            "MATCH (x) RETURN POWER(x + 1, x + 1)",
-            "MATCH (x) RETURN MOD(x + 1, x + 1)",
-            "MATCH (x) RETURN LEFT('abc', x + 1)",
-            "MATCH (x) RETURN RIGHT('abc', x + 1)",
-            "MATCH (x) RETURN TRIM([1, 2, 3], x + 1)",
-            "MATCH (x) RETURN PERCENTILE_CONT(x + 1, x + 1)",
-            "MATCH (x) RETURN PERCENTILE_DISC(x + 1, x + 1)",
+            "LET x = 1 RETURN FLOOR(x + 1)",
+            "LET x = 1 RETURN CEIL(x + 1)",
+            "LET x = 1 RETURN CEILING(x + 1)",
+            "LET x = 1 RETURN SQRT(x + 1)",
+            "LET x = 1 RETURN EXP(x + 1)",
+            "LET x = 1 RETURN LN(x + 1)",
+            "LET x = 1 RETURN LOG10(x + 1)",
+            "LET x = 1 RETURN SIN(x + 1)",
+            "LET x = 1 RETURN DEGREES(x + 1)",
+            "LET x = 1 RETURN LOG(x + 1, x + 1)",
+            "LET x = 1 RETURN POWER(x + 1, x + 1)",
+            "LET x = 1 RETURN MOD(x + 1, x + 1)",
+            "LET x = 1 RETURN LEFT('abc', x + 1)",
+            "LET x = 1 RETURN RIGHT('abc', x + 1)",
+            "LET x = 1 RETURN TRIM([1, 2, 3], x + 1)",
+            "LET x = 1 RETURN PERCENTILE_CONT(x + 1, x + 1)",
+            "LET x = 1 RETURN PERCENTILE_DISC(x + 1, x + 1)",
         ] {
             let expression = single_return_expression(query);
             let call = function_call(&expression);
@@ -213,7 +213,7 @@ mod structural_expression_tests {
 
     #[test]
     fn numeric_functions_nest_inside_numeric_arguments() {
-        let expression = single_return_expression("MATCH (x) RETURN FLOOR(ABS(x) * SQRT(x))");
+        let expression = single_return_expression("LET x = 1 RETURN FLOOR(ABS(x) * SQRT(x))");
         let call = function_call(&expression);
         let product = binary(&call.arguments[0]);
         assert_eq!(function_call(&product.left).name, "ABS");
@@ -223,7 +223,7 @@ mod structural_expression_tests {
 
     #[test]
     fn argument_spans_cover_the_argument_source() {
-        let expression = single_return_expression("MATCH (x) RETURN FLOOR(x + 1)");
+        let expression = single_return_expression("LET x = 1 RETURN FLOOR(x + 1)");
         let call = function_call(&expression);
         let Expression::Binary(argument) = &call.arguments[0] else {
             panic!("expected binary argument");

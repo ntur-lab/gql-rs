@@ -27,6 +27,7 @@ use std::collections::{HashMap, HashSet};
 
 // Internal crate modules.
 pub(crate) mod builtins;
+mod context;
 mod data;
 mod expression;
 mod query;
@@ -36,6 +37,7 @@ mod statements;
 mod tests;
 
 use builtins::*;
+use context::*;
 use data::*;
 use expression::*;
 use query::*;
@@ -48,7 +50,7 @@ pub fn validate_query_ast(ast: &QueryAST) -> Result<(), GqlError> {
         match activity {
             ProgramActivity::Session(session) => validate_session_activity(session),
             ProgramActivity::Transaction(TransactionActivity::WithBody { body, .. }) => {
-                validate_procedure_body(body, &HashSet::new()).map(|_| ())
+                validate_procedure_body(body, &SemanticContext::default()).map(|_| ())
             }
             ProgramActivity::Transaction(_) => Ok(()),
         }

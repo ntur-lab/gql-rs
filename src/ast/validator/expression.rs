@@ -22,26 +22,18 @@
 
 use super::*;
 
-/// Function to validate an expression, ensuring that all variables are declared and that the expression adheres to the semantic rules of the language. This function serves as a general entry point for validating expressions in various contexts, such as WHERE clauses, RETURN statements, and other places where expressions are used.
-pub(super) fn validate_expression(expression: &Expression, declared_variables: &HashSet<String>) -> Result<(), GqlError> {
-    let inferred_types = HashMap::new();
-    validate_expression_with_types(expression, declared_variables, &inferred_types)
-}
-
 /// Function to validate an expression with type information, ensuring that all variables are declared, that the expression adheres to the semantic rules of the language, and that any type constraints are satisfied. This function is used in contexts where type inference has been performed and type information is available for variables, allowing for more precise validation of expressions.
-pub(super) fn validate_expression_with_types(
-    expression: &Expression,
-    declared_variables: &HashSet<String>,
-    inferred_types: &HashMap<String, TypeSpec>,
-) -> Result<(), GqlError> {
+pub(super) fn validate_scoped_expression(expression: &Expression, scope: &SemanticContext) -> Result<(), GqlError> {
+    let declared_variables = scope.names();
+    let inferred_types = scope.types();
     match expression {
         Expression::Binary(binary) => {
-            validate_expression_with_types(&binary.left, declared_variables, inferred_types)?;
-            validate_expression_with_types(&binary.right, declared_variables, inferred_types)?;
+            scope.validate(&binary.left)?;
+            scope.validate(&binary.right)?;
             validate_binary_operator_types(binary, declared_variables, inferred_types)?;
         }
         Expression::Unary(unary) => {
-            validate_expression_with_types(&unary.expression, declared_variables, inferred_types)?;
+            scope.validate(&unary.expression)?;
             validate_unary_operator_type(unary, declared_variables, inferred_types)?;
         }
         Expression::Literal(_) => {}
@@ -96,37 +88,37 @@ pub(super) fn validate_expression_with_types(
             validate_function_call_signature(function_call, declared_variables, inferred_types)?;
 
             for arg in &function_call.arguments {
-                validate_expression_with_types(arg, declared_variables, inferred_types)?;
+                scope.validate(arg)?;
             }
         }
         Expression::IsPredicate(predicate) => {
-            validate_expression_with_types(&predicate.expression, declared_variables, inferred_types)?;
+            scope.validate(&predicate.expression)?;
             validate_is_predicate_types(predicate, declared_variables, inferred_types)?;
         }
         Expression::Array(array) => {
             for item in &array.elements {
-                validate_expression_with_types(item, declared_variables, inferred_types)?;
+                scope.validate(item)?;
             }
 
             validate_array_element_consistency(array, declared_variables, inferred_types)?;
         }
         Expression::Case(case_expression) => {
-            validate_case_expression(case_expression, declared_variables)?;
+            validate_typed_case_expression(case_expression, scope)?;
         }
         Expression::Cast(cast_expression) => {
-            validate_expression_with_types(&cast_expression.expression, declared_variables, inferred_types)?;
+            scope.validate(&cast_expression.expression)?;
             validate_cast_target(cast_expression, declared_variables, inferred_types)?;
         }
-        Expression::Graph(graph) => validate_graph_value(graph, declared_variables, inferred_types, true)?,
+        Expression::Graph(graph) => {
+            validate_graph_value(graph, scope, true)?;
+        }
         Expression::BindingTable(table) => {
-            validate_binding_table_expression(table, declared_variables, inferred_types, true)?;
+            validate_binding_table_expression(table, scope, true)?;
         }
         Expression::Subquery(subquery) => {
             require_read_only_query(&subquery.query, &subquery.span)?;
-            let mut subquery_variables = declared_variables.clone();
-            validate_query(&subquery.query, &mut subquery_variables)?;
-
-            validate_scalar_subquery_projection(subquery)?;
+            let output = validate_query_output(&subquery.query, &mut scope.clone())?;
+            validate_scalar_subquery_arity(subquery, output.columns.as_ref().map(Vec::len))?;
         }
         Expression::Map(property_items) => {
             for property in property_items {
@@ -136,25 +128,20 @@ pub(super) fn validate_expression_with_types(
                         Some(&property.span.clone()),
                     ));
                 }
-                validate_expression_with_types(&property.value, declared_variables, inferred_types)?;
+                scope.validate(&property.value)?;
             }
         }
         Expression::InlineLet(expr) => {
-            let mut local_scope = declared_variables.clone();
-            let mut local_types = inferred_types.clone();
-
+            let mut local_scope = scope.clone();
+            let mut local_names = HashSet::new();
             for def in &expr.variable_definitions {
-                validate_expression_with_types(&def.expression, &local_scope, &local_types)?;
-                validate_declared_variable_type(def, &local_scope, &local_types)?;
-
-                let trimmed_name = def.variable_name.trim().to_string();
-                if let Some(inferred) = variable_definition_type(def, &local_types, Some(&local_scope)) {
-                    local_types.insert(trimmed_name.clone(), inferred);
+                let name = def.variable_name.trim();
+                if name.is_empty() || !local_names.insert(name) {
+                    return Err(validation_err(format!("Invalid or duplicate inline LET variable '{name}'"), Some(&def.span)));
                 }
-
-                local_scope.insert(trimmed_name);
+                validate_let_definition(def, &mut local_scope)?;
             }
-            validate_expression_with_types(&expr.evaluation_expression, &local_scope, &local_types)?;
+            local_scope.validate(&expr.evaluation_expression)?;
         }
         Expression::PathConstructor(elements) => {
             if elements.is_empty() {
@@ -184,12 +171,12 @@ pub(super) fn validate_expression_with_types(
                     ));
                 }
 
-                validate_expression_with_types(expr, declared_variables, inferred_types)?;
+                scope.validate(expr)?;
             }
         }
         Expression::WhenOperand(operand) => match &operand.kind {
             WhenOperandKind::Comparison { right, .. } => {
-                validate_expression_with_types(right, declared_variables, inferred_types)?;
+                scope.validate(right)?;
             }
             WhenOperandKind::ValueTypePredicate { target_type, .. } => {
                 if target_type.is_none() {
@@ -257,6 +244,15 @@ pub(super) fn validate_expression_with_types(
         },
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn validate_expression_with_types(
+    expression: &Expression,
+    names: &HashSet<String>,
+    types: &HashMap<String, TypeSpec>,
+) -> Result<(), GqlError> {
+    SemanticContext::from_expression_scope(names, types).validate(expression)
 }
 
 /// Function to validate a unary operator expression, ensuring that the operand is of a compatible type for the operator. This function checks the inferred type of the operand and validates it against the expected types for the specific unary operator, such as ensuring that NOT is applied to boolean or string-like types, and that PLUS/MINUS are applied to numeric types.
@@ -356,12 +352,18 @@ pub(super) fn validate_function_call_signature(
 }
 
 /// Function to validate a scalar subquery projection, ensuring that the subquery returns exactly one column and is not an EXISTS subquery. This function checks the structure of the subquery's result statement to determine its arity and validates it against the requirements for scalar subqueries, which must return a single value.
+#[cfg(test)]
 pub(super) fn validate_scalar_subquery_projection(subquery: &SubqueryExpression) -> Result<(), GqlError> {
+    let output = validate_query_output(&subquery.query, &mut SemanticContext::default())?;
+    validate_scalar_subquery_arity(subquery, output.columns.as_ref().map(Vec::len))
+}
+
+fn validate_scalar_subquery_arity(subquery: &SubqueryExpression, arity: Option<usize>) -> Result<(), GqlError> {
     if subquery.is_exists {
         return Ok(());
     }
 
-    let Some(arity) = infer_query_projection_arity(&subquery.query) else {
+    let Some(arity) = arity else {
         return Err(validation_err(
             "Scalar subquery must terminate with RETURN".to_string(),
             Some(&subquery.span.clone()),
@@ -818,18 +820,23 @@ pub(super) fn infer_expression_type(
             {
                 Some(scalar_type)
             } else {
-                Some(TypeSpec::binding_table())
+                Some(TypeSpec::Any)
             }
         }
         Expression::Cast(cast_expression) => Some(cast_expression.target_type.base.clone()),
         Expression::InlineLet(inline_let) => {
-            let mut local = inferred_types.clone();
+            let mut local_types = inferred_types.clone();
+            let mut local_names = declared_variables.cloned().unwrap_or_default();
             for def in &inline_let.variable_definitions {
-                if let Some(def_type) = variable_definition_type(def, &local, declared_variables) {
-                    local.insert(def.variable_name.trim().to_string(), def_type);
+                let name = def.variable_name.trim();
+                if let Some(def_type) = variable_definition_type(def, &local_types, Some(&local_names)) {
+                    local_types.insert(name.to_owned(), def_type);
+                } else {
+                    local_types.remove(name);
                 }
+                local_names.insert(name.to_owned());
             }
-            infer_expression_type(&inline_let.evaluation_expression, &local, declared_variables)
+            infer_expression_type(&inline_let.evaluation_expression, &local_types, Some(&local_names))
         }
         Expression::PathConstructor(_) => Some(TypeSpec::Path),
         Expression::Unary(unary) => {
@@ -903,13 +910,26 @@ fn infer_scalar_subquery_type(
                 return None;
             }
 
-            infer_expression_type(&items[0].expression, inferred_types, declared_variables)
-                .or(Some(TypeSpec::Any))
+            let changes_scope = basic.pipeline.iter().any(|clause| matches!(
+                clause,
+                QueryClause::Match(_) | QueryClause::Let(_) | QueryClause::For(_) | QueryClause::Call(_)
+                    | QueryClause::DataModifyingCall(_) | QueryClause::FromSubquery(_) | QueryClause::Insert(_)
+            ));
+            if changes_scope {
+                // The validated projection sees the inner scope. Do not infer it from shadowed caller symbols.
+                infer_expression_type(&items[0].expression, &HashMap::new(), None)
+            } else {
+                infer_expression_type(&items[0].expression, inferred_types, declared_variables)
+            }
         }
-        Query::Nested(nested) => match nested.body.statements.last() {
-            Statement::Query(query) => infer_scalar_subquery_type(query, inferred_types, declared_variables),
-            _ => None,
-        },
+        Query::Nested(nested) => {
+            let Statement::Query(query) = nested.body.statements.last() else { return None };
+            if nested.body.definitions.is_empty() && nested.body.statements.continuations.is_empty() {
+                infer_scalar_subquery_type(query, inferred_types, declared_variables)
+            } else {
+                infer_scalar_subquery_type(query, &HashMap::new(), None)
+            }
+        }
         Query::SetOperation(set_op) => {
             let left = infer_scalar_subquery_type(&set_op.left, inferred_types, declared_variables);
             let right = infer_scalar_subquery_type(&set_op.right, inferred_types, declared_variables);
@@ -917,8 +937,6 @@ fn infer_scalar_subquery_type(
             match (left, right) {
                 (Some(left_type), Some(right_type)) if left_type == right_type => Some(left_type),
                 (Some(_), Some(_)) => Some(TypeSpec::Any),
-                (Some(left_type), None) => Some(left_type),
-                (None, Some(right_type)) => Some(right_type),
                 _ => None,
             }
         }
@@ -1405,7 +1423,7 @@ fn integer_type_name(signed: bool, size: IntegerSize) -> &'static str {
 /// Function to validate a CALL clause, ensuring that the procedure name is valid, that inline procedures are used correctly, and that the arguments and YIELD items are consistent with the declared variables and the structure of the CALL. This function checks various conditions specific to CALL clauses, such as ensuring that inline CALLs do not have YIELD items, that the preserved structured statement is valid, and that the arguments are valid expressions. It also updates the set of declared variables based on the YIELD items defined in the CALL.
 pub(super) fn validate_call_clause(
     call_clause: &CallClause,
-    declared_variables: &mut HashSet<String>,
+    scope: &mut SemanticContext,
 ) -> Result<(), GqlError> {
     if call_clause.procedure_name.trim().is_empty() {
         return Err(validation_err(
@@ -1429,7 +1447,11 @@ pub(super) fn validate_call_clause(
             )
         })?;
 
-        let mut nested_scope = declared_variables.clone();
+        let mut nested_scope = if call_clause.arguments.is_empty() {
+            scope.clone()
+        } else {
+            SemanticContext::default()
+        };
         let mut inline_scope_vars = HashSet::new();
 
         for arg in &call_clause.arguments {
@@ -1441,7 +1463,10 @@ pub(super) fn validate_call_clause(
                         Some(&span.clone()),
                     ));
                 }
-                nested_scope.insert(trimmed);
+                let symbol = scope.get(&trimmed).ok_or_else(|| {
+                    validation_err(format!("Unknown variable '{trimmed}' in inline CALL capture"), Some(span))
+                })?;
+                nested_scope.bind(&trimmed, symbol.clone());
             } else {
                 return Err(validation_err(
                     "Inline CALL scope arguments must be binding variables".to_string(),
@@ -1450,8 +1475,13 @@ pub(super) fn validate_call_clause(
             }
         }
 
-        for output_name in validate_procedure_body(inline_body, &nested_scope)? {
-            declared_variables.insert(output_name);
+        let output = validate_procedure_body(inline_body, &nested_scope)?;
+        for (name, symbol) in output.bindings.iter() {
+            let mut symbol = symbol.clone();
+            if call_clause.is_optional {
+                symbol.nullable = Some(true);
+            }
+            scope.bind(name, symbol);
         }
     } else if call_clause.inline_procedure_body.is_some() {
         return Err(validation_err(
@@ -1465,7 +1495,7 @@ pub(super) fn validate_call_clause(
     // when it is empty, so unbound variable references are reported.
     if call_clause.procedure_name != "__INLINE_CALL__" {
         for arg in &call_clause.arguments {
-            validate_expression(arg, declared_variables)?;
+            scope.validate(arg)?;
         }
     }
 
@@ -1479,7 +1509,7 @@ pub(super) fn validate_call_clause(
             };
 
             let trimmed_var = var_to_insert.trim().to_string();
-            declared_variables.insert(trimmed_var);
+            scope.bind(&trimmed_var, Symbol::new(None, None, &item.span));
         }
     }
 

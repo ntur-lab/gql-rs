@@ -20,6 +20,7 @@
 //   Nicola Miotto <nicola.miotto@ntur-lab.com>,
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
+use super::super::context::{SemanticContext, SymbolKind};
 use super::super::query::*;
 use crate::ast::model::*;
 use crate::ast::validator::tests::common_tests::*;
@@ -52,8 +53,9 @@ fn match_clause_registers_variables_and_rejects_bad_shapes() {
         PatternElement::Node(node(Some("b"))),
     ]);
     valid_path.variable = Some("p".to_string());
+    valid_path.span.start_col = 8;
     let clause = MatchClause {
-        optional: false,
+        optional: true,
         match_clause: MatchClauseItem {
             match_mode: None,
             keep: None,
@@ -64,11 +66,15 @@ fn match_clause_registers_variables_and_rejects_bad_shapes() {
         },
         span: span(),
     };
-    let mut declared = HashSet::new();
+    let mut declared = SemanticContext::default();
     assert!(validate_match_clause(&clause, &mut declared).is_ok());
     for expected in ["p", "a", "e", "b"] {
-        assert!(declared.contains(expected));
+        assert_eq!(declared.get(expected).unwrap().nullable, Some(true));
     }
+    let path_symbol = declared.get("p").unwrap();
+    assert!(matches!(path_symbol.kind, SymbolKind::Path));
+    assert_eq!(path_symbol.span.start_col, 8);
+    assert_eq!(declared.get("a").unwrap().data_type, Some(TypeSpec::Node { node_type: None }));
 
     let bad_clause = MatchClause {
         optional: false,
@@ -85,7 +91,7 @@ fn match_clause_registers_variables_and_rejects_bad_shapes() {
         },
         span: span(),
     };
-    assert!(validate_match_clause(&bad_clause, &mut HashSet::new()).is_err());
+    assert!(validate_match_clause(&bad_clause, &mut SemanticContext::default()).is_err());
 }
 
 #[test]
@@ -112,7 +118,7 @@ fn path_mode_rules_reject_shortest_walk_and_self_loops() {
 
 #[test]
 fn node_edge_and_property_validation_cover_shape_errors() {
-    let mut declared = HashSet::new();
+    let mut declared = SemanticContext::default();
     assert!(validate_node(&node(Some(" ")), &mut declared).is_err());
     assert!(validate_edge(&edge(Some(" ")), &mut declared, None).is_err());
 
@@ -152,7 +158,7 @@ fn let_statement_validates_presence_names_duplicates_and_incremental_scope() {
         variable_definitions: vec![],
         span: span(),
     };
-    assert!(validate_let_statement(&empty, &mut HashSet::new()).is_err());
+    assert!(validate_let_statement(&empty, &mut SemanticContext::default()).is_err());
 
     let unnamed = LetStatement {
         variable_definitions: vec![VariableDefinition {
@@ -163,7 +169,7 @@ fn let_statement_validates_presence_names_duplicates_and_incremental_scope() {
         }],
         span: span(),
     };
-    assert!(validate_let_statement(&unnamed, &mut HashSet::new()).is_err());
+    assert!(validate_let_statement(&unnamed, &mut SemanticContext::default()).is_err());
 
     let duplicate = LetStatement {
         variable_definitions: vec![
@@ -182,7 +188,7 @@ fn let_statement_validates_presence_names_duplicates_and_incremental_scope() {
         ],
         span: span(),
     };
-    assert!(validate_let_statement(&duplicate, &mut HashSet::new()).is_err());
+    assert!(validate_let_statement(&duplicate, &mut SemanticContext::default()).is_err());
 
     let valid = LetStatement {
         variable_definitions: vec![
@@ -201,7 +207,7 @@ fn let_statement_validates_presence_names_duplicates_and_incremental_scope() {
         ],
         span: span(),
     };
-    let mut declared = HashSet::new();
+    let mut declared = SemanticContext::default();
     assert!(validate_let_statement(&valid, &mut declared).is_ok());
 
     let typed = |declared_type: ValueType, expression: Expression| LetStatement {
@@ -217,18 +223,18 @@ fn let_statement_validates_presence_names_duplicates_and_incremental_scope() {
         signed: true,
         size: IntegerSize::Bits8,
     };
-    assert!(validate_let_statement(&typed(ValueType::nullable(int8.clone()), integer(1)), &mut HashSet::new()).is_ok());
+    assert!(validate_let_statement(&typed(ValueType::nullable(int8.clone()), integer(1)), &mut SemanticContext::default()).is_ok());
     assert!(validate_let_statement(
         &typed(ValueType::nullable(int8.clone()), Expression::Literal(Literal::String("a".into()))),
-        &mut HashSet::new()
+        &mut SemanticContext::default()
     )
         .is_err());
     assert!(validate_let_statement(
         &typed(ValueType::new(int8, true), Expression::Literal(Literal::Null)),
-        &mut HashSet::new()
+        &mut SemanticContext::default()
     )
         .is_err());
-    assert!(declared.contains("x") && declared.contains("y"));
+    assert!(declared.names().contains("x") && declared.names().contains("y"));
 }
 
 #[test]

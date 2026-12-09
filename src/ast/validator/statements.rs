@@ -23,7 +23,7 @@
 use super::*;
 
 /// Function to validate a Query AST node, ensuring that all components of the query are semantically correct according to the GQL specification. This includes validating the structure of the query, checking for correct usage of variables, ensuring that clauses are consistent with each other, and enforcing any specific rules related to the types of queries (e.g., basic vs set operation). The function takes a mutable reference to a set of declared variables to track variable usage across the query and its subqueries.
-pub(super) fn validate_query(query: &Query, declared_variables: &mut HashSet<String>) -> Result<(), GqlError> {
+pub(super) fn validate_query(query: &Query, declared_variables: &mut SemanticContext) -> Result<(), GqlError> {
     validate_query_output(query, declared_variables).map(|_| ())
 }
 
@@ -37,8 +37,8 @@ pub(super) fn require_read_only_query(query: &Query, span: &Span) -> Result<(), 
 /// Validates a query and returns only the bindings exposed by its result.
 pub(super) fn validate_query_output(
     query: &Query,
-    declared_variables: &mut HashSet<String>,
-) -> Result<HashSet<String>, GqlError> {
+    declared_variables: &mut SemanticContext,
+) -> Result<QueryOutput, GqlError> {
     match query {
         Query::Basic(basic) => validate_query_clauses(basic, declared_variables),
         Query::Nested(nested) => {
@@ -56,7 +56,7 @@ pub(super) fn validate_query_output(
 }
 
 /// Function to validate a Statement AST node, ensuring that all components of the statement are semantically correct according to the GQL specification.
-pub(super) fn validate_statement(statement: &Statement, declared_variables: &mut HashSet<String>) -> Result<(), GqlError> {
+pub(super) fn validate_statement(statement: &Statement, declared_variables: &mut SemanticContext) -> Result<(), GqlError> {
     match statement {
         Statement::Query(query) => validate_query(query, declared_variables),
         Statement::Focused(focused) => {
@@ -72,7 +72,7 @@ pub(super) fn validate_statement(statement: &Statement, declared_variables: &mut
 /// Function to validate Catalog statements, ensuring that each statement in the block is semantically correct according to the GQL specification. This includes validating schema and graph names, checking for consistency in CREATE GRAPH clauses, and ensuring that raw Catalog statements are not empty.
 pub(super) fn validate_catalog_statement_block(
     block: &CatalogStatementBlock,
-    declared_variables: &mut HashSet<String>,
+    declared_variables: &mut SemanticContext,
 ) -> Result<(), GqlError> {
     if block.statements.is_empty() {
         return Err(validation_err("Catalog block cannot be empty".to_string(), None));
@@ -88,7 +88,7 @@ pub(super) fn validate_catalog_statement_block(
 /// Function to validate a Catalog statement, ensuring that the specific type of Catalog statement is semantically correct according to the GQL specification. This includes validating schema and graph names, checking for consistency in CREATE GRAPH clauses, and ensuring that raw Catalog statements are not empty. Each type of Catalog statement has its own set of validation rules that are enforced by this function.
 pub(super) fn validate_catalog_statement(
     statement: &CatalogStatement,
-    declared_variables: &mut HashSet<String>,
+    declared_variables: &mut SemanticContext,
 ) -> Result<(), GqlError> {
     match statement {
         CatalogStatement::CreateSchema(stmt) => {
@@ -177,7 +177,7 @@ pub(super) fn validate_catalog_object_name(name: &CatalogObjectName) -> Result<(
 }
 
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_create_graph_type_clause(clause: &CreateGraphTypeClause, scope: &HashSet<String>) -> Result<(), GqlError> {
+pub(super) fn validate_create_graph_type_clause(clause: &CreateGraphTypeClause, scope: &SemanticContext) -> Result<(), GqlError> {
     match clause {
         CreateGraphTypeClause::Open(_) => Ok(()),
         CreateGraphTypeClause::Of(of_clause) => match of_clause {
@@ -202,7 +202,7 @@ pub(super) fn validate_create_graph_type_clause(clause: &CreateGraphTypeClause, 
 }
 
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_graph_type_source_clause(clause: &GraphTypeSourceClause, scope: &HashSet<String>) -> Result<(), GqlError> {
+pub(super) fn validate_graph_type_source_clause(clause: &GraphTypeSourceClause, scope: &SemanticContext) -> Result<(), GqlError> {
     match clause {
         GraphTypeSourceClause::CopyOf {
             graph_type_reference, ..
@@ -235,7 +235,7 @@ pub(super) fn validate_session_set_clause(clause: &SessionSetClause) -> Result<(
             }
         }
         SessionSetClause::Graph { graph_expression, .. } => {
-            validate_graph_expression(graph_expression, &HashSet::new())?;
+            validate_graph_expression(graph_expression, &SemanticContext::default())?;
         }
         SessionSetClause::TimeZone { value } => match value {
             SessionTimeZoneValue::Literal(text) if text.trim().is_empty() => {
@@ -247,12 +247,12 @@ pub(super) fn validate_session_set_clause(clause: &SessionSetClause) -> Result<(
             SessionTimeZoneValue::Literal(_) => {}
         },
         SessionSetClause::Parameter(parameter) => {
-            let scope = HashSet::new();
+            let scope = SemanticContext::default();
             if let Some(graph) = &parameter.graph_initializer {
                 validate_graph_expression(graph, &scope)?;
             }
             if let Some(table) = &parameter.binding_table_initializer {
-                validate_binding_table_expression(table, &scope, &HashMap::new(), false)?;
+                validate_binding_table_expression(table, &scope, false)?;
             }
             if parameter.parameter_name.parameter_specification.trim().is_empty() {
                 return Err(validation_err(
@@ -466,26 +466,6 @@ fn register_catalog_name<'a>(
     Ok(())
 }
 
-/// Whether a query projects its result with RETURN, as opposed to FINISH or an implicit end
-/// (`MATCH (n) NEXT ...`). A set operation projects when its operands do.
-fn ends_with_return(query: &Query) -> bool {
-    match query {
-        Query::Basic(basic) => matches!(basic.result_statement, Some(PrimitiveResultStatement::Return { .. })),
-        Query::Nested(nested) => projects_result(nested.body.statements.last()),
-        Query::SetOperation(set_op) => ends_with_return(&set_op.left) || ends_with_return(&set_op.right),
-    }
-}
-
-pub(super) fn projects_result(statement: &Statement) -> bool {
-    match statement {
-        Statement::Query(query) => ends_with_return(query),
-        Statement::Nested(body) => projects_result(body.statements.last()),
-        Statement::Focused(focused) => projects_result(&focused.statement),
-        _ => false,
-    }
-}
-
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
 pub(super) fn validate_yield_clause(yield_clause: &YieldClause) -> Result<(), GqlError> {
     if yield_clause.items.is_empty() {
         return Err(validation_err(

@@ -20,14 +20,14 @@
 //   Nicola Miotto <nicola.miotto@ntur-lab.com>,
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
+use super::super::context::{SemanticContext, Symbol};
 use super::super::statements::*;
 use super::super::program::validate_graph_expression;
 use crate::ast::model::*;
 use crate::ast::validator::tests::common_tests::*;
-use std::collections::HashSet;
 
 fn validate_catalog_test_statement(statement: &CatalogStatement) -> Result<(), crate::GqlError> {
-    validate_catalog_statement(statement, &mut std::collections::HashSet::new())
+    validate_catalog_statement(statement, &mut SemanticContext::default())
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn session_reset_parameter_requires_a_name() {
 
 #[test]
 fn catalog_block_cannot_be_empty() {
-    assert!(validate_catalog_statement_block(&CatalogStatementBlock { statements: vec![] }, &mut std::collections::HashSet::new()).is_err());
+    assert!(validate_catalog_statement_block(&CatalogStatementBlock { statements: vec![] }, &mut SemanticContext::default()).is_err());
 }
 
 #[test]
@@ -147,26 +147,26 @@ fn graph_type_clauses_validate_references_and_nested_specs() {
         property_graph_keyword: false,
         graph_keyword: true,
     });
-    assert!(validate_create_graph_type_clause(&open, &HashSet::new()).is_ok());
+    assert!(validate_create_graph_type_clause(&open, &SemanticContext::default()).is_ok());
 
     let empty_reference = CreateGraphTypeClause::Of(OfGraphTypeClause::TypedReference {
         typed: true,
         graph_type_reference: " ".to_string(),
     });
-    assert!(validate_create_graph_type_clause(&empty_reference, &HashSet::new()).is_err());
+    assert!(validate_create_graph_type_clause(&empty_reference, &SemanticContext::default()).is_err());
 
     assert!(
         validate_graph_type_source_clause(&GraphTypeSourceClause::CopyOf {
             with_as_keyword: false,
             graph_type_reference: " ".to_string(),
-        }, &HashSet::new())
+        }, &SemanticContext::default())
             .is_err()
     );
     assert!(
         validate_graph_type_source_clause(&GraphTypeSourceClause::CopyOf {
             with_as_keyword: false,
             graph_type_reference: "base_type".to_string(),
-        }, &HashSet::new())
+        }, &SemanticContext::default())
             .is_ok()
     );
 
@@ -194,12 +194,14 @@ fn graph_expression_validation_uses_references_and_scope() {
     let name = graph_expression(GraphExpressionValue::DelimitedName("graph[name]".to_owned()));
     let current = graph_expression(GraphExpressionValue::Current { property: true });
     let variable = graph_expression(GraphExpressionValue::Object(ObjectExpression::Variable(variable("g"))));
-    let scope = HashSet::new();
+    let scope = SemanticContext::default();
     assert!(validate_graph_expression(&empty, &scope).is_err());
     assert!(validate_graph_expression(&name, &scope).is_ok());
     assert!(validate_graph_expression(&current, &scope).is_ok());
     assert!(validate_graph_expression(&variable, &scope).is_err());
-    assert!(validate_graph_expression(&variable, &HashSet::from(["g".to_owned()])).is_ok());
+    let mut scope = scope;
+    scope.bind("g", Symbol::new(None, None, &span()));
+    assert!(validate_graph_expression(&variable, &scope).is_ok());
 }
 
 #[test]

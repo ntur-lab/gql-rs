@@ -125,3 +125,57 @@ fn rejects_next_yield_of_unprojected_column() {
         "NEXT YIELD should reject a column absent from the previous result"
     );
 }
+
+#[test]
+fn semantic_types_survive_pipeline_and_next_boundaries() {
+    for source in [
+        "LET x = 'text' LET y = x RETURN y + 1",
+        "VALUE x = 'text' RETURN x + 1",
+        "FOR x IN ['text'] RETURN x + 1",
+        "RETURN 'text' AS x NEXT YIELD x AS y RETURN y + 1",
+    ] {
+        let error = analyze(source).expect_err(source);
+        assert!(error.to_string().contains("requires compatible numeric"), "{source}: {error}");
+    }
+
+    analyze("LET x = 1 LET y = x RETURN y AS column NEXT YIELD column AS z RETURN z + 1").unwrap();
+}
+
+#[test]
+fn semantic_types_check_nested_scopes_and_mixed_pipelines() {
+    for source in [
+        "LET x = 'text' CALL (x) { RETURN x AS result } RETURN result + 1",
+        "CALL { RETURN 'text' AS result } RETURN result + 1",
+        "SELECT x + 1 FROM { RETURN 'text' AS x }",
+        "LET x = 'text' MATCH (n) SET n.age = x + 1",
+        "LET target = 1 MATCH (n) SET target.flag = TRUE",
+        "FOR x IN [1] WITH ORDINALITY i RETURN UPPER(i)",
+        "LET x = 1 RETURN CASE x WHEN 'one' THEN 1 ELSE 0 END",
+        "LET x = 1 FILTER x RETURN x",
+        "LET x = 1 RETURN x AS a UNION LET x = 'text' RETURN x AS a",
+    ] {
+        gql_rs::parse(source).expect(source);
+        assert!(matches!(analyze(source), Err(gql_rs::GqlError::Validation { .. })), "{source}");
+    }
+
+    analyze("LET x = 1 CALL { VALUE x = 'text' RETURN x AS result } RETURN x + 1, UPPER(result)").unwrap();
+    analyze("CALL p() YIELD score RETURN score + 1").unwrap();
+    analyze("MATCH (n)-[e]->{1,3}(m) RETURN SIZE(e)").unwrap();
+}
+
+#[test]
+fn next_checks_projected_names_and_restricts_explicit_yield_scope() {
+    analyze("LET x = 1 RETURN * NEXT YIELD x AS y RETURN y + 1").unwrap();
+    analyze("RETURN 1 NEXT YIELD inferred_name RETURN inferred_name").unwrap();
+
+    for source in [
+        "LET x = 1 RETURN * NEXT YIELD missing RETURN missing",
+        "RETURN 1 AS x, 2 AS y NEXT YIELD x RETURN y",
+        "MATCH (n) FINISH NEXT YIELD n RETURN n",
+        "LET x = 1 CALL (missing) { RETURN 1 AS result } RETURN result",
+        "LET x = 1 LET y = 2 CALL (x) { RETURN y AS result } RETURN result",
+    ] {
+        gql_rs::parse(source).expect(source);
+        assert!(matches!(analyze(source), Err(gql_rs::GqlError::Validation { .. })), "{source}");
+    }
+}

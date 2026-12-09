@@ -33,12 +33,20 @@ The validator dispatches on the program activity. A standalone session close or
 transaction boundary carries no procedure body to validate. Session activities
 validate SET and RESET commands in source order, including a bare RESET.
 
-Each procedure body starts a local scope. Initializers are validated in declaration
-order, before adding the new variable to the scope. The statement block then
-validates its first statement and each explicit `NEXT` continuation once, adding
-its `YIELD` bindings before the following statement. Nested queries, nested
-data procedures, and inline calls reuse this traversal. A nested body's local
-definitions stay in that body.
+Each procedure body starts a local semantic context. Initializers and query
+clauses are validated in source order. The context records each symbol's kind,
+declared or inferred type, nullability where known, and source span. An unknown
+type still represents a declared symbol. Named procedure outputs are unknown
+without a signature, and quantified pattern bindings retain their element kind
+without assuming a scalar value type.
+
+A result projection is separate from the query's working scope. `RETURN *`
+projects the visible bindings. An explicit `NEXT YIELD` selects columns and
+preserves their types through aliases. Missing names are rejected when the
+preceding result's names are known, including an empty result. Nested queries
+and procedure bodies validate in local scopes and export only their results.
+An inline call with a capture list sees the named caller bindings in that
+list, with their types.
 
 ## Catalog/DDL Validation
 

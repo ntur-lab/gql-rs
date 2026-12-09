@@ -49,117 +49,100 @@ pub(super) fn validate_session_activity(activity: &SessionActivity) -> Result<()
 
 pub(super) fn validate_procedure_body(
     body: &ProcedureBody,
-    outer_scope: &HashSet<String>,
-) -> Result<HashSet<String>, GqlError> {
+    outer_scope: &SemanticContext,
+) -> Result<QueryOutput, GqlError> {
     let mut scope = outer_scope.clone();
     let mut local_names = HashSet::new();
-    let mut local_types = HashMap::new();
     for definition in &body.definitions {
-        let (name, span) = match definition {
+        let (name, span, symbol) = match definition {
             BindingVariableDefinition::Graph(definition) => {
-                validate_graph_value(&definition.initializer, &scope, &local_types, false)?;
-                (&definition.name, &definition.span)
+                validate_graph_expression(&definition.initializer, &scope)?;
+                let symbol = definition.declared_type.as_ref().map_or_else(
+                    || Symbol::new(Some(TypeSpec::Graph { graph_type_spec: None }), None, &definition.span),
+                    |declared| Symbol::declared(&declared.value_type, &declared.span),
+                );
+                (&definition.name, &definition.span, symbol)
             }
             BindingVariableDefinition::BindingTable(definition) => {
-                validate_binding_table_expression(&definition.initializer, &scope, &local_types, false)?;
-                (&definition.name, &definition.span)
+                validate_binding_table_expression(&definition.initializer, &scope, false)?;
+                let symbol = definition.declared_type.as_ref().map_or_else(
+                    || Symbol::new(Some(TypeSpec::binding_table()), None, &definition.span),
+                    |declared| Symbol::declared(&declared.value_type, &declared.span),
+                );
+                (&definition.name, &definition.span, symbol)
             }
             BindingVariableDefinition::Value(definition) => {
-                match &definition.initializer {
+                let inferred = match &definition.initializer {
                     ValueInitializer::Expression(expression) => {
-                        validate_expression_with_types(expression, &scope, &local_types)?;
+                        scope.validate(expression)?;
                         if let Some(declared) = &definition.declared_type {
                             validate_initializer_type(
                                 &format!("VALUE variable '{}'", definition.name),
-                                expression, &declared.value_type, &declared.span, &scope, &local_types,
+                                expression, &declared.value_type, &declared.span, scope.names(), scope.types(),
                             )?;
                         }
+                        scope.expression_symbol(expression, &definition.span)
                     }
-                    ValueInitializer::Graph(expression) => validate_graph_value(expression, &scope, &local_types, false)?,
-                    ValueInitializer::BindingTable(expression) => validate_binding_table_expression(expression, &scope, &local_types, false)?,
-                }
-                (&definition.name, &definition.span)
+                    ValueInitializer::Graph(expression) => {
+                        validate_graph_expression(expression, &scope)?;
+                        Symbol::new(Some(TypeSpec::Graph { graph_type_spec: None }), None, &definition.span)
+                    }
+                    ValueInitializer::BindingTable(expression) => {
+                        validate_binding_table_expression(expression, &scope, false)?;
+                        Symbol::new(Some(TypeSpec::binding_table()), None, &definition.span)
+                    }
+                };
+                let symbol = definition.declared_type.as_ref().map_or(inferred, |declared| {
+                    Symbol::declared(&declared.value_type, &declared.span)
+                });
+                (&definition.name, &definition.span, symbol)
             }
         };
 
-        if name.trim().is_empty() || !local_names.insert(name) {
+        if name.trim().is_empty() || !local_names.insert(name.trim()) {
             return Err(validation_err(format!("Invalid or duplicate binding variable '{name}'"), Some(span)));
         }
-        if let BindingVariableDefinition::Value(definition) = definition {
-            let value_type = definition.declared_type.as_ref().map(|declared| declared.value_type.base.clone());
-            let value_type = value_type.or_else(|| match &definition.initializer {
-                ValueInitializer::Expression(expression) => infer_expression_type(expression, &local_types, Some(&scope)),
-                _ => None,
-            });
-            if let Some(value_type) = value_type {
-                local_types.insert(name.clone(), value_type);
-            }
-        }
-        scope.insert(name.clone());
+        scope.bind(name.trim(), symbol);
     }
 
     let block = &body.statements;
-    let mut previous = &block.first;
-    let mut output = validate_statement_output(previous, &mut scope)?;
-
+    let mut output = validate_statement_output(&block.first, &mut scope)?;
     for continuation in &block.continuations {
-        if projects_result(previous) {
-            scope.clone_from(&output);
+        if output.replaces_scope {
+            scope = output.bindings.clone();
         }
         if let Some(yield_clause) = &continuation.yield_clause {
             validate_yield_clause(yield_clause)?;
-
-            if has_known_output_columns(previous) {
-                for item in &yield_clause.items {
-                    let column = item.column_name.trim();
-                    if !output.contains(column) {
+            let mut selected = SemanticContext::default();
+            for item in &yield_clause.items {
+                let column = item.column_name.trim();
+                let mut symbol = match output.bindings.get(column) {
+                    Some(symbol) => symbol.clone(),
+                    None if output.names_complete => {
                         return Err(validation_err(
                             format!("NEXT YIELD column '{column}' is absent from the previous result"),
                             Some(&item.span),
                         ));
                     }
-                }
+                    None => Symbol::new(None, None, &item.span),
+                };
+                let name = item.alias.as_deref().unwrap_or(column).trim();
+                symbol.span = item.span.clone();
+                selected.bind(name, symbol);
             }
-
-            scope.extend(yield_clause.items.iter().map(|item| {
-                item.alias.as_deref().unwrap_or(&item.column_name).trim().to_owned()
-            }));
+            if output.replaces_scope {
+                scope = selected;
+            } else {
+                scope.import(&selected);
+            }
         }
 
-        previous = &continuation.statement;
-        output = validate_statement_output(previous, &mut scope)?;
+        output = validate_statement_output(&continuation.statement, &mut scope)?;
     }
-
     Ok(output)
 }
 
-
-fn has_known_output_columns(statement: &Statement) -> bool {
-    match statement {
-        Statement::Query(Query::Basic(query)) => match &query.result_statement {
-            None | Some(PrimitiveResultStatement::Finish { .. }) => true,
-            Some(PrimitiveResultStatement::Return { return_clause, .. }) => {
-                match &return_clause.projection {
-                    ReturnProjection::Items(items) => items.iter().all(|item| {
-                        item.alias.as_ref().is_some_and(|alias| !alias.trim().is_empty())
-                            || matches!(&item.expression, Expression::Variable { .. })
-                            || item.expression.object_name_or_variable().is_some()
-                            || matches!(item.expression.object_operand(), Some(Expression::Variable { .. }))
-                    }),
-                    ReturnProjection::Wildcard => false,
-                }
-            }
-        },
-        Statement::Query(Query::Nested(query)) => {
-            has_known_output_columns(query.body.statements.last())
-        }
-        Statement::Nested(body) => has_known_output_columns(body.statements.last()),
-        Statement::Focused(focused) => has_known_output_columns(&focused.statement),
-        _ => false,
-    }
-}
-
-fn validate_statement_output(statement: &Statement, scope: &mut HashSet<String>) -> Result<HashSet<String>, GqlError> {
+fn validate_statement_output(statement: &Statement, scope: &mut SemanticContext) -> Result<QueryOutput, GqlError> {
     match statement {
         Statement::Query(query) => validate_query_output(query, scope),
         Statement::Nested(body) => validate_procedure_body(body, scope),
@@ -167,31 +150,38 @@ fn validate_statement_output(statement: &Statement, scope: &mut HashSet<String>)
             validate_graph_expression(&focused.graph_expression, scope)?;
             validate_statement_output(&focused.statement, scope)
         }
-        _ => {
+        Statement::Catalog(block) => {
             validate_statement(statement, scope)?;
-            Ok(HashSet::new())
+            Ok(if matches!(block.statements.last(), Some(CatalogStatement::Call(_))) {
+                QueryOutput::unknown()
+            } else {
+                QueryOutput::empty()
+            })
+        }
+        Statement::Let(_) => {
+            validate_statement(statement, scope)?;
+            Ok(QueryOutput::empty())
         }
     }
 }
 
-pub(super) fn validate_graph_expression(expression: &GraphExpression, scope: &HashSet<String>) -> Result<(), GqlError> {
-    validate_graph_value(expression, scope, &HashMap::new(), false)
+pub(super) fn validate_graph_expression(expression: &GraphExpression, scope: &SemanticContext) -> Result<(), GqlError> {
+    validate_graph_value(expression, scope, false)
 }
 
 pub(super) fn validate_graph_value(
     graph: &GraphExpression,
-    scope: &HashSet<String>,
-    types: &HashMap<String, TypeSpec>,
+    scope: &SemanticContext,
     require_binding: bool,
 ) -> Result<(), GqlError> {
     match &graph.value {
-        GraphExpressionValue::Object(object) => validate_expression_with_types(object.expression(), scope, types),
+        GraphExpressionValue::Object(object) => scope.validate(object.expression()),
         GraphExpressionValue::Catalog(reference) => validate_object_reference(reference),
         GraphExpressionValue::DelimitedName(name) | GraphExpressionValue::Parameter(name) => {
             validate_object_name(name, &graph.span)
         }
         GraphExpressionValue::NameOrVariable(name) => {
-            validate_object_name_or_binding(name, &graph.span, scope, types, require_binding)
+            validate_object_name_or_binding(name, &graph.span, scope, require_binding)
         }
         GraphExpressionValue::Home { .. } | GraphExpressionValue::Current { .. } => Ok(()),
     }
@@ -199,12 +189,11 @@ pub(super) fn validate_graph_value(
 
 pub(super) fn validate_binding_table_expression(
     table: &BindingTableExpression,
-    scope: &HashSet<String>,
-    types: &HashMap<String, TypeSpec>,
+    scope: &SemanticContext,
     require_binding: bool,
 ) -> Result<(), GqlError> {
     match &table.value {
-        BindingTableExpressionValue::Object(object) => validate_expression_with_types(object.expression(), scope, types),
+        BindingTableExpressionValue::Object(object) => scope.validate(object.expression()),
         BindingTableExpressionValue::Query(query) => {
             require_read_only_query(query, &table.span)?;
             validate_query(query, &mut scope.clone())
@@ -214,7 +203,7 @@ pub(super) fn validate_binding_table_expression(
             validate_object_name(name, &table.span)
         }
         BindingTableExpressionValue::NameOrVariable(name) => {
-            validate_object_name_or_binding(name, &table.span, scope, types, require_binding)
+            validate_object_name_or_binding(name, &table.span, scope, require_binding)
         }
     }
 }
@@ -237,12 +226,11 @@ fn validate_object_name(name: &str, span: &Span) -> Result<(), GqlError> {
 fn validate_object_name_or_binding(
     name: &str,
     span: &Span,
-    scope: &HashSet<String>,
-    types: &HashMap<String, TypeSpec>,
+    scope: &SemanticContext,
     require_binding: bool,
 ) -> Result<(), GqlError> {
     validate_object_name(name, span)?;
-    if require_binding && !scope.contains(name) && !types.contains_key(name) {
+    if require_binding && scope.get(name).is_none() {
         return Err(validation_err(format!("Unknown variable '{name}'"), Some(span)));
     }
     Ok(())
