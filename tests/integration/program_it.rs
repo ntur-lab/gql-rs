@@ -179,3 +179,76 @@ fn next_checks_projected_names_and_restricts_explicit_yield_scope() {
         assert!(matches!(analyze(source), Err(gql_rs::GqlError::Validation { .. })), "{source}");
     }
 }
+
+#[test]
+fn explicitly_empty_inline_call_scope_does_not_inherit_bindings() {
+    let omitted = "LET x = 1 CALL { RETURN x AS result } RETURN result";
+    let empty = "LET x = 1 CALL () { RETURN x AS result } RETURN result";
+    analyze(omitted).unwrap();
+    gql_rs::parse(empty).expect("an explicitly empty capture list is valid syntax");
+    let error = analyze(empty).expect_err("CALL () must not capture x");
+    assert!(error.to_string().contains("Unknown variable 'x'"), "{error}");
+}
+
+#[test]
+fn inline_call_capture_modes_and_spans_are_preserved() {
+    let source = include_str!("../fixtures/ast/procedures/inline_capture_modes.gql");
+    let ast = analyze(source).unwrap();
+    let Some(Statement::Query(Query::Basic(query))) = ast.single_statement() else {
+        panic!("expected a query pipeline");
+    };
+    let [
+        QueryClause::Let(_),
+        QueryClause::Call(CallClause::Inline(explicit)),
+        QueryClause::Call(CallClause::Inline(empty)),
+        QueryClause::Call(CallClause::Inline(inherited)),
+    ] = query.pipeline.as_slice() else {
+        panic!("expected three inline calls");
+    };
+    let explicit = explicit.captures.as_ref().unwrap();
+    let [capture] = explicit.bindings.as_slice() else {
+        panic!("expected one capture");
+    };
+    assert_eq!(capture.name, "x");
+    assert_eq!((capture.span.start_line, capture.span.start_col, capture.span.end_col), (2, 6, 7));
+    assert!(empty.captures.as_ref().unwrap().bindings.is_empty());
+    assert!(inherited.captures.is_none());
+
+    let duplicate = "LET x = 1 CALL (x, x) { RETURN x } RETURN x";
+    let error = analyze(duplicate).expect_err("duplicate captures are invalid");
+    assert!(error.to_string().contains("duplicate variable 'x'"), "{error}");
+}
+
+#[test]
+fn named_call_keeps_argument_and_yield_spans_and_unknown_effects() {
+    let source = "OPTIONAL CALL $$proc(1, GRAPH CURRENT_GRAPH) YIELD amount AS score RETURN score";
+    let ast = analyze(source).unwrap();
+    let Some(Statement::Query(Query::Basic(query))) = ast.single_statement() else {
+        panic!("expected a query pipeline");
+    };
+    let [QueryClause::Call(CallClause::Named(call))] = query.pipeline.as_slice() else {
+        panic!("expected a named call");
+    };
+    let ProcedureReference::Parameter { name, span } = &call.reference else {
+        panic!("expected a substituted procedure reference");
+    };
+    assert!(call.is_optional);
+    assert_eq!(name, "$$proc");
+    let fragment = |span: &Span| &source[span.start_col as usize..span.end_col as usize];
+    assert_eq!(fragment(span), "$$proc");
+    assert_eq!(fragment(&call.arguments[0].span), "1");
+    assert_eq!(fragment(&call.arguments[1].span), "GRAPH CURRENT_GRAPH");
+    let yielded = &call.yield_items.as_ref().unwrap().items[0];
+    assert_eq!(fragment(&yielded.column_span), "amount");
+    assert_eq!(fragment(yielded.alias_span.as_ref().unwrap()), "score");
+    assert_eq!(ast.transaction_intent(), TransactionIntent::Unknown);
+    assert!(ast.transaction_intent().requires_write_tx());
+
+    analyze("CALL p() YIELD amount AS score NEXT YIELD score RETURN score").unwrap();
+    assert!(analyze("CALL p() YIELD amount AS score NEXT YIELD amount RETURN amount").is_err());
+    assert!(analyze("CALL p() YIELD a AS score, b AS score RETURN score").is_err());
+    analyze("CALL \"__INLINE_CALL__\"() RETURN 1").unwrap();
+
+    let nested = analyze("RETURN TABLE { CALL p() YIELD score RETURN score }").unwrap();
+    assert_eq!(nested.transaction_intent(), TransactionIntent::Unknown);
+}

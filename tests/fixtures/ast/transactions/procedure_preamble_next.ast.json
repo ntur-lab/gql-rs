@@ -339,11 +339,23 @@
                       "items": [
                         {
                           "alias": "a",
+                          "alias_span": {
+                            "end_col": 17,
+                            "end_line": 7,
+                            "start_col": 16,
+                            "start_line": 7
+                          },
                           "column_name": "x",
+                          "column_span": {
+                            "end_col": 12,
+                            "end_line": 7,
+                            "start_col": 11,
+                            "start_line": 7
+                          },
                           "span": {
                             "end_col": 17,
                             "end_line": 7,
-                            "start_col": 5,
+                            "start_col": 11,
                             "start_line": 7
                           }
                         }
@@ -426,11 +438,18 @@
                       "items": [
                         {
                           "alias": null,
+                          "alias_span": null,
                           "column_name": "b",
+                          "column_span": {
+                            "end_col": 12,
+                            "end_line": 8,
+                            "start_col": 11,
+                            "start_line": 8
+                          },
                           "span": {
                             "end_col": 12,
                             "end_line": 8,
-                            "start_col": 5,
+                            "start_col": 11,
                             "start_line": 8
                           }
                         }
@@ -513,11 +532,18 @@
                       "items": [
                         {
                           "alias": null,
+                          "alias_span": null,
                           "column_name": "c",
+                          "column_span": {
+                            "end_col": 12,
+                            "end_line": 9,
+                            "start_col": 11,
+                            "start_line": 9
+                          },
                           "span": {
                             "end_col": 12,
                             "end_line": 9,
-                            "start_col": 5,
+                            "start_col": 11,
                             "start_line": 9
                           }
                         }

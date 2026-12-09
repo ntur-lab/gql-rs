@@ -28,7 +28,7 @@ pub(super) fn validate_query(query: &Query, declared_variables: &mut SemanticCon
 }
 
 pub(super) fn require_read_only_query(query: &Query, span: &Span) -> Result<(), GqlError> {
-    if query.transaction_intent().requires_write_tx() {
+    if query.transaction_intent().has_known_write() {
         return Err(validation_err("This query context requires a read-only query", Some(span)));
     }
     Ok(())
@@ -43,7 +43,7 @@ pub(super) fn validate_query_output(
         Query::Basic(basic) => validate_query_clauses(basic, declared_variables),
         Query::Nested(nested) => {
             require_read_only_query(query, &nested.span)?;
-            if !nested.body.statements.iter().all(Statement::is_read_only_query) {
+            if !nested.body.statements.iter().all(Statement::is_query_without_known_writes) {
                 return Err(validation_err("Nested query must contain query statements", Some(&nested.span)));
             }
             if let Some(graph) = &nested.graph_expression {
@@ -65,7 +65,7 @@ pub(super) fn validate_statement(statement: &Statement, declared_variables: &mut
         }
         Statement::Nested(body) => validate_procedure_body(body, declared_variables).map(|_| ()),
         Statement::Let(let_stmt) => validate_let_statement(let_stmt, declared_variables),
-        Statement::Catalog(catalog_block) => validate_catalog_statement_block(catalog_block, declared_variables),
+        Statement::Catalog(catalog_block) => validate_catalog_statement_block(catalog_block, declared_variables).map(|_| ()),
     }
 }
 
@@ -73,23 +73,24 @@ pub(super) fn validate_statement(statement: &Statement, declared_variables: &mut
 pub(super) fn validate_catalog_statement_block(
     block: &CatalogStatementBlock,
     declared_variables: &mut SemanticContext,
-) -> Result<(), GqlError> {
+) -> Result<QueryOutput, GqlError> {
     if block.statements.is_empty() {
         return Err(validation_err("Catalog block cannot be empty".to_string(), None));
     }
 
+    let mut output = QueryOutput::empty();
     for statement in &block.statements {
-        validate_catalog_statement(statement, declared_variables)?;
+        output = validate_catalog_statement(statement, declared_variables)?;
     }
 
-    Ok(())
+    Ok(output)
 }
 
 /// Function to validate a Catalog statement, ensuring that the specific type of Catalog statement is semantically correct according to the GQL specification. This includes validating schema and graph names, checking for consistency in CREATE GRAPH clauses, and ensuring that raw Catalog statements are not empty. Each type of Catalog statement has its own set of validation rules that are enforced by this function.
 pub(super) fn validate_catalog_statement(
     statement: &CatalogStatement,
     declared_variables: &mut SemanticContext,
-) -> Result<(), GqlError> {
+) -> Result<QueryOutput, GqlError> {
     match statement {
         CatalogStatement::CreateSchema(stmt) => {
             validate_catalog_schema_name(&stmt.target)?;
@@ -129,11 +130,11 @@ pub(super) fn validate_catalog_statement(
             validate_catalog_object_name(&stmt.target)?;
         }
         CatalogStatement::Call(stmt) => {
-            validate_call_clause(&stmt.call_clause, declared_variables)?;
+            return validate_call_clause(&stmt.call_clause, declared_variables);
         }
     }
 
-    Ok(())
+    Ok(QueryOutput::empty())
 }
 
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
@@ -474,39 +475,26 @@ pub(super) fn validate_yield_clause(yield_clause: &YieldClause) -> Result<(), Gq
         ));
     }
 
-    let mut aliases = HashSet::new();
     let mut output_names = HashSet::new();
     for item in &yield_clause.items {
         if item.column_name.trim().is_empty() {
             return Err(validation_err(
                 "YIELD item name cannot be empty".to_string(),
-                Some(&yield_clause.span.clone()),
+                Some(&item.column_span),
             ));
         }
 
-        let output_name = item.alias.as_deref().unwrap_or(&item.column_name).trim().to_string();
+        let output_name = item.alias.as_deref().unwrap_or(&item.column_name).trim();
+        let output_span = item.alias_span.as_ref().unwrap_or(&item.column_span);
 
-        if !output_names.insert(output_name.clone()) {
+        if output_name.is_empty() {
             return Err(validation_err(
-                format!("Duplicate YIELD output name: {}", output_name),
-                Some(&yield_clause.span.clone()),
+                "YIELD alias cannot be empty",
+                Some(output_span),
             ));
         }
-
-        if let Some(alias) = &item.alias {
-            let a = alias.trim();
-            if a.is_empty() {
-                return Err(validation_err(
-                    "YIELD alias cannot be empty".to_string(),
-                    Some(&yield_clause.span.clone()),
-                ));
-            }
-            if !aliases.insert(a.to_string()) {
-                return Err(validation_err(
-                    format!("Duplicate YIELD alias: {}", a),
-                    Some(&yield_clause.span.clone()),
-                ));
-            }
+        if !output_names.insert(output_name) {
+            return Err(validation_err(format!("Duplicate YIELD output name: {output_name}"), Some(output_span)));
         }
     }
 

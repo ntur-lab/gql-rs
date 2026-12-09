@@ -21,7 +21,7 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use super::*;
-use crate::ast::model::{GraphExpression, ProcedureBody, Span};
+use crate::ast::model::{CatalogObjectReference, GraphExpression, ProcedureBody, Span};
 use serde::{Deserialize, Serialize};
 
 /// Represents a GQL query statement.
@@ -209,28 +209,65 @@ impl CallStatement {
     }
 }
 
-/// Represents a CALL clause in a GQL query.
+/// Procedure call payload shared by query, mutation, and catalog statements.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CallClause {
-    /// Called procedure name.
-    pub procedure_name: String,
-    /// Procedure arguments.
-    pub arguments: Vec<Expression>,
+pub enum CallClause {
+    Named(NamedProcedureCall),
+    Inline(InlineProcedureCall),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NamedProcedureCall {
+    pub reference: ProcedureReference,
+    pub arguments: Vec<ProcedureArgument>,
     /// Optional YIELD clause.
     pub yield_items: Option<YieldClause>,
-    /// True when OPTIONAL keyword is present.
     pub is_optional: bool,
-    /// Complete local scope of an inline CALL.
-    pub inline_procedure_body: Option<Box<ProcedureBody>>,
-    /// Source range covered by this AST node.
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ProcedureReference {
+    Catalog(CatalogObjectReference),
+    Parameter { name: String, span: Span },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProcedureArgument {
+    pub expression: Expression,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InlineProcedureCall {
+    /// Omitted for inherited scope. An empty capture list excludes all caller bindings.
+    pub captures: Option<ProcedureCaptureScope>,
+    pub body: Box<ProcedureBody>,
+    pub is_optional: bool,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProcedureCaptureScope {
+    pub bindings: Vec<ProcedureCapture>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProcedureCapture {
+    pub name: String,
     pub span: Span,
 }
 
 impl CallClause {
-    /// Inline procedure body can force write mode when it contains mutations.
+    /// Derives known effects from the inline body or named-call arguments.
     pub fn transaction_intent(&self) -> TransactionIntent {
-        let arguments = TransactionIntent::combine(self.arguments.iter().map(Expression::transaction_intent));
-        self.inline_procedure_body.as_ref().map_or(arguments, |body| arguments.merge(body.transaction_intent()))
+        match self {
+            Self::Inline(call) => call.body.transaction_intent(),
+            Self::Named(call) => TransactionIntent::Unknown.merge(TransactionIntent::combine(
+                call.arguments.iter().map(|argument| argument.expression.transaction_intent()),
+            )),
+        }
     }
 }
 

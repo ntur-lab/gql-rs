@@ -25,8 +25,6 @@ use super::*;
 impl GQLAstBuilder {
     /// Builds a Statement AST node from a StatementContext, determining the specific type of statement (query, data modification, catalog modification) based on the presence of specific CST patterns and delegating to specialized builder functions for each statement type. It performs validation to ensure that the expected structure of the CST is present for each statement type and returns an error if any required component is missing or if the structure is not as expected.
     pub(super) fn build_statement_from_context(statement: &StatementContextAll) -> GqlResult<Statement> {
-        let span = Self::extract_span(statement);
-
         if let Some(composite_query) = statement.compositeQueryStatement() {
             let composite_expr = composite_query
                 .compositeQueryExpression()
@@ -54,7 +52,7 @@ impl GQLAstBuilder {
                         let call_clause = Self::build_call_clause_from_context(&call_proc)?;
                         catalog_statements.push(CatalogStatement::Call(CallStatement {
                             call_clause,
-                            span: span.clone(),
+                            span: Self::extract_span(&*call_stmt),
                         }));
                         continue;
                     }
@@ -1062,7 +1060,7 @@ impl GQLAstBuilder {
         })
     }
 
-    /// Builds a CallClause from a CallProcedureStatementContext, extracting the procedure name, arguments, and yield items.
+    /// Builds a structured named or inline procedure call.
     pub(super) fn build_call_clause_from_context(cst: &CallProcedureStatementContextAll) -> GqlResult<CallClause> {
         let span = Self::extract_span(cst);
 
@@ -1072,18 +1070,17 @@ impl GQLAstBuilder {
             .ok_or_else(|| Self::parse_err("CST not valid: missing procedureCall in CALL statement".into()))?;
 
         if let Some(named_call) = proc_call.namedProcedureCall() {
-            let procedure_name = named_call
-                .procedureReference()
-                .map(|pr| Self::identifiers_text(&pr.get_text()))
-                .ok_or_else(|| Self::parse_err("CST not valid: missing procedureReference".into()))?;
+            let reference = Self::required(named_call.procedureReference(), "named procedure reference")?;
+            let reference = Self::build_procedure_reference(&reference)?;
 
             let mut arguments = Vec::new();
             if let Some(arg_list) = named_call.procedureArgumentList() {
                 for arg in arg_list.procedureArgument_all() {
-                    let expr_ctx = arg.valueExpression().ok_or_else(|| {
-                        Self::parse_err("CST not valid: missing valueExpression in argument".into())
-                    })?;
-                    arguments.push(Self::build_expression_from_context(&expr_ctx)?);
+                    let expression = Self::required(arg.valueExpression(), "procedure argument")?;
+                    arguments.push(ProcedureArgument {
+                        expression: Self::build_expression_from_context(&expression)?,
+                        span: Self::extract_span(&*arg),
+                    });
                 }
             }
 
@@ -1093,14 +1090,13 @@ impl GQLAstBuilder {
                 None
             };
 
-            Ok(CallClause {
-                procedure_name,
+            Ok(CallClause::Named(NamedProcedureCall {
+                reference,
                 arguments,
                 yield_items,
                 is_optional,
-                inline_procedure_body: None,
-                span: span.clone(),
-            })
+                span,
+            }))
         } else if let Some(inline_call) = proc_call.inlineProcedureCall() {
             let inline_spec_ctx = inline_call.nestedProcedureSpecification().ok_or_else(|| {
                 Self::parse_err("CST not valid: missing nestedProcedureSpecification in inline CALL".into())
@@ -1115,33 +1111,41 @@ impl GQLAstBuilder {
 
             let body = Self::build_procedure_body(&procedure_body)?;
 
-            let mut arguments = Vec::new();
+            let captures = inline_call.variableScopeClause().map(|scope| {
+                let bindings = scope.bindingVariableReferenceList().into_iter()
+                    .flat_map(|list| list.bindingVariableReference_all())
+                    .map(|binding| ProcedureCapture {
+                        name: Self::identifier_text(&binding.get_text()),
+                        span: Self::extract_span(&*binding),
+                    }).collect();
+                ProcedureCaptureScope { bindings, span: Self::extract_span(&*scope) }
+            });
 
-            if let Some(scope_clause) = inline_call.variableScopeClause()
-                && let Some(ref_list) = scope_clause.bindingVariableReferenceList()
-            {
-                for scoped_var in ref_list.bindingVariableReference_all() {
-                    arguments.push(Expression::Variable {
-                        name: Self::identifier_text(&scoped_var.get_text()),
-                        span: span.clone(),
-                    });
-                }
-            }
-
-            Ok(CallClause {
-                procedure_name: "__INLINE_CALL__".to_string(),
-                arguments,
-                yield_items: None,
+            Ok(CallClause::Inline(InlineProcedureCall {
+                captures,
                 is_optional,
-                inline_procedure_body: Some(Box::new(body)),
-                span: span.clone(),
-            })
+                body: Box::new(body),
+                span,
+            }))
         } else {
             Self::parse_error(format!(
                 "CST not valid: unsupported procedureCall variant: {}",
                 proc_call.get_text()
             ))
         }
+    }
+
+    fn build_procedure_reference(reference: &ProcedureReferenceContextAll) -> GqlResult<ProcedureReference> {
+        let span = Self::extract_span(reference);
+        if let Some(parameter) = reference.referenceParameterSpecification() {
+            return Ok(ProcedureReference::Parameter { name: parameter.get_text(), span });
+        }
+
+        let catalog = Self::required(reference.catalogProcedureParentAndName(), "catalog procedure reference")?;
+        let name = Self::required(catalog.procedureName(), "catalog procedure name")?;
+        let parent = catalog.catalogObjectParentReference();
+        let reference = Self::build_catalog_object_reference(parent.as_deref(), &name.get_text(), span)?;
+        Ok(ProcedureReference::Catalog(reference))
     }
 
     /// Builds a VariableDefinition from a LetVariableDefinitionContext, handling both binding variable definitions and value variable definitions, and extracting the relevant components from the CST.
@@ -1212,21 +1216,21 @@ impl GQLAstBuilder {
             .yieldItem_all()
             .into_iter()
             .map(|it| {
-                let column_name = it
+                let column = it
                     .yieldItemName()
                     .and_then(|n| n.fieldName())
-                    .map(|f| Self::identifier_text(f.get_text().trim()))
                     .ok_or_else(|| Self::parse_err("CST not valid: yieldItemName missing".into()))?;
 
                 let alias = it
                     .yieldItemAlias()
-                    .and_then(|a| a.bindingVariable())
-                    .map(|b| Self::identifier_text(b.get_text().trim()));
+                    .and_then(|a| a.bindingVariable());
 
                 Ok(YieldItem {
-                    column_name,
-                    alias,
-                    span: span.clone(),
+                    column_name: Self::identifier_text(&column.get_text()),
+                    column_span: Self::extract_span(&*column),
+                    alias: alias.as_ref().map(|name| Self::identifier_text(&name.get_text())),
+                    alias_span: alias.as_deref().map(Self::extract_span),
+                    span: Self::extract_span(&*it),
                 })
             })
             .collect::<GqlResult<Vec<_>>>()?;

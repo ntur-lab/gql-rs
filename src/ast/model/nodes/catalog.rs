@@ -40,11 +40,13 @@ pub enum Statement {
 }
 
 impl Statement {
-    pub(crate) fn is_read_only_query(&self) -> bool {
+    pub(crate) fn is_query_without_known_writes(&self) -> bool {
         match self {
-            Self::Query(query) => !query.transaction_intent().requires_write_tx(),
-            Self::Focused(focused) => focused.statement.is_read_only_query(),
-            Self::Nested(body) => body.statements.iter().all(Self::is_read_only_query),
+            Self::Query(query) => !query.transaction_intent().has_known_write(),
+            Self::Focused(focused) => focused.statement.is_query_without_known_writes()
+                && !focused.graph_expression.transaction_intent().has_known_write(),
+            Self::Nested(body) => body.statements.iter().all(Self::is_query_without_known_writes)
+                && !body.transaction_intent().has_known_write(),
             _ => false,
         }
     }
@@ -57,10 +59,10 @@ impl Statement {
                 .merge(focused.statement.transaction_intent()),
             Statement::Nested(body) => body.transaction_intent(),
             Statement::Let(let_stmt) => let_stmt.transaction_intent(),
-            Statement::Catalog(block) => block.statements.iter().fold(TransactionIntent::CatalogWrite, |intent, statement| {
+            Statement::Catalog(block) => block.statements.iter().fold(TransactionIntent::ReadOnly, |intent, statement| {
                 match statement {
                     CatalogStatement::Call(call) => intent.merge(call.transaction_intent()),
-                    _ => intent,
+                    _ => intent.merge(TransactionIntent::CatalogWrite),
                 }
             }),
         }

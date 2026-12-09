@@ -246,21 +246,26 @@ fn test_delimited_qualified_procedure_names_are_unquoted() {
         .expect("CALL query should parse");
 
     let ast = analyzer.get_ast().expect("AST must be available");
-    match ast.single_statement().expect("single statement") {
+    let call = match ast.single_statement().expect("single statement") {
         Statement::Query(Query::Basic(query)) => {
             let (QueryClause::Call(call) | QueryClause::DataModifyingCall(call)) = &query.pipeline[0] else {
                 panic!("expected CALL query step");
             };
-            assert_eq!(call.procedure_name, "db.labels");
+            call
         }
         Statement::Catalog(block) => {
             let CatalogStatement::Call(statement) = &block.statements[0] else {
                 panic!("expected catalog CALL statement");
             };
-            assert_eq!(statement.call_clause.procedure_name, "db.labels");
+            &statement.call_clause
         }
         other => panic!("expected CALL statement, got: {other:?}"),
-    }
+    };
+    let CallClause::Named(NamedProcedureCall { reference: ProcedureReference::Catalog(reference), .. }) = call else {
+        panic!("expected a named catalog reference");
+    };
+    assert_eq!(reference.parent, ["db"]);
+    assert_eq!(reference.name, "labels");
 }
 
 #[test]

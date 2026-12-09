@@ -66,7 +66,16 @@ fn statement_transaction_intent_and_requires_write_tx_cover_all_variants() {
         variable_definitions: vec![],
         span: span(),
     });
-    let catalog_statement = Statement::Catalog(CatalogStatementBlock { statements: vec![] });
+    let catalog_statement = Statement::Catalog(CatalogStatementBlock {
+        statements: vec![CatalogStatement::DropSchema(DropSchema {
+            if_exists: false,
+            target: CatalogSchemaName {
+                absolute_directory_path: "/".to_owned(),
+                schema_name: "test".to_owned(),
+                span: span(),
+            },
+        })],
+    });
 
     assert_eq!(read_only_query.transaction_intent(), TransactionIntent::ReadOnly);
     assert!(!read_only_query.requires_write_tx());

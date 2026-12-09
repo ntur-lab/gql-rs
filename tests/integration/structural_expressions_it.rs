@@ -529,10 +529,11 @@ mod structural_expression_tests {
         let Some(Statement::Query(Query::Basic(query))) = ast.single_statement() else {
             panic!("expected a query pipeline");
         };
-        let [QueryClause::Call(call)] = query.pipeline.as_slice() else {
+        let [QueryClause::Call(CallClause::Named(call))] = query.pipeline.as_slice() else {
             panic!("expected a named call");
         };
-        assert!(matches!(call.arguments.as_slice(), [Expression::Graph(_), Expression::BindingTable(_)]));
+        assert!(matches!(&call.arguments[0].expression, Expression::Graph(_)));
+        assert!(matches!(&call.arguments[1].expression, Expression::BindingTable(_)));
     }
 
     #[test]

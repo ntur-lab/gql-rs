@@ -141,7 +141,9 @@ impl GQLAstBuilder {
     ) -> GqlResult<Statement> {
         let body = Self::required(nested.procedureBody(), "nested procedure body")?;
         let body = Box::new(Self::build_procedure_body(&body)?);
-        if body.statements.iter().all(Statement::is_read_only_query) {
+        if body.statements.iter().all(Statement::is_query_without_known_writes)
+            && !body.transaction_intent().has_known_write()
+        {
             return Ok(Statement::Query(Query::Nested(NestedQuery { body, graph_expression, span })));
         }
 
@@ -276,7 +278,7 @@ impl GQLAstBuilder {
             } else {
                 let parent = Self::required(reference.catalogObjectParentReference(), "catalog graph parent")?;
                 let name = Self::required(reference.graphName(), "catalog graph name")?;
-                GraphExpressionValue::Catalog(Self::build_catalog_object_reference(&parent, &name.get_text(), Self::extract_span(&*reference))?)
+                GraphExpressionValue::Catalog(Self::build_catalog_object_reference(Some(&parent), &name.get_text(), Self::extract_span(&*reference))?)
             }
         } else if let Some(current) = cst.currentGraph() {
             GraphExpressionValue::Current { property: current.CURRENT_PROPERTY_GRAPH().is_some() }
@@ -299,7 +301,7 @@ impl GQLAstBuilder {
             } else {
                 let parent = Self::required(reference.catalogObjectParentReference(), "catalog table parent")?;
                 let name = Self::required(reference.bindingTableName(), "catalog table name")?;
-                BindingTableExpressionValue::Catalog(Self::build_catalog_object_reference(&parent, &name.get_text(), Self::extract_span(&*reference))?)
+                BindingTableExpressionValue::Catalog(Self::build_catalog_object_reference(Some(&parent), &name.get_text(), Self::extract_span(&*reference))?)
             }
         } else if let Some(nested) = cst.nestedBindingTableQuerySpecification() {
             let nested = Self::required(nested.nestedQuerySpecification(), "nested table query")?;
@@ -325,12 +327,14 @@ impl GQLAstBuilder {
         })
     }
 
-    fn build_catalog_object_reference(
-        cst: &CatalogObjectParentReferenceContextAll, name: &str, span: Span,
+    pub(super) fn build_catalog_object_reference(
+        parent: Option<&CatalogObjectParentReferenceContextAll>, name: &str, span: Span,
     ) -> GqlResult<CatalogObjectReference> {
         Ok(CatalogObjectReference {
-            schema: cst.schemaReference().map(|schema| Self::build_schema_reference(&schema)).transpose()?,
-            parent: cst.objectName_all().iter().map(|name| Self::identifier_text(&name.get_text())).collect(),
+            schema: parent.and_then(|parent| parent.schemaReference())
+                .map(|schema| Self::build_schema_reference(&schema)).transpose()?,
+            parent: parent.into_iter().flat_map(|parent| parent.objectName_all())
+                .map(|name| Self::identifier_text(&name.get_text())).collect(),
             name: Self::identifier_text(name),
             span,
         })

@@ -27,7 +27,7 @@ use crate::ast::model::*;
 use crate::ast::validator::tests::common_tests::*;
 
 fn validate_catalog_test_statement(statement: &CatalogStatement) -> Result<(), crate::GqlError> {
-    validate_catalog_statement(statement, &mut SemanticContext::default())
+    validate_catalog_statement(statement, &mut SemanticContext::default()).map(|_| ())
 }
 
 #[test]

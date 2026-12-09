@@ -45,7 +45,7 @@ nodes. Each continuation carries its own optional `YIELD`, target statement, and
   statement block in source order. Handle transaction and session commands independently.
 - Match `Query::Nested` for a nested query with its own procedure body. Nested
   data procedures use `Statement::Nested`. An inline call now carries its
-  structured body in `CallClause::inline_procedure_body`.
+  structured body in `CallClause::Inline`.
 - Serialized programs now have `body` and `span` at the root. For persisted
   0.0.x ASTs, reparse the original GQL to produce the new representation.
   Older ASTs can lack context that cannot be recovered from JSON alone.
@@ -155,6 +155,24 @@ Query completion types:
 - RemoveStatement, RemoveItem
 - DeleteStatement, DeleteClause
 - CallStatement, CallClause
+
+### Procedure call AST migration
+
+Match `CallClause::Named` for named calls. Its `reference` holds either a
+structured catalog reference or a substituted parameter. Arguments carry
+their expression and span, and each `YIELD` item preserves the source column
+and alias spans.
+
+Match `CallClause::Inline` for inline calls. Its `body` is a complete
+`ProcedureBody`. An omitted `captures` inherits the caller scope, `CALL ()`
+starts with no caller bindings, and `CALL (x)` imports only `x` with its type.
+Inline calls expose the body's projected output. The current grammar provides
+an explicit `YIELD` clause only for named calls.
+
+A named call requires runtime resolution of its signature and effects.
+`TransactionIntent::Unknown` identifies that uncertainty when no write is
+already known. Its `requires_write_tx()` is conservative until the caller can
+resolve the procedure.
 
 ## Pattern Matching Area
 

@@ -121,13 +121,13 @@ pub(super) fn validate_procedure_body(
                     None if output.names_complete => {
                         return Err(validation_err(
                             format!("NEXT YIELD column '{column}' is absent from the previous result"),
-                            Some(&item.span),
+                            Some(&item.column_span),
                         ));
                     }
                     None => Symbol::new(None, None, &item.span),
                 };
                 let name = item.alias.as_deref().unwrap_or(column).trim();
-                symbol.span = item.span.clone();
+                symbol.span = item.alias_span.as_ref().unwrap_or(&item.column_span).clone();
                 selected.bind(name, symbol);
             }
             if output.replaces_scope {
@@ -150,14 +150,7 @@ fn validate_statement_output(statement: &Statement, scope: &mut SemanticContext)
             validate_graph_expression(&focused.graph_expression, scope)?;
             validate_statement_output(&focused.statement, scope)
         }
-        Statement::Catalog(block) => {
-            validate_statement(statement, scope)?;
-            Ok(if matches!(block.statements.last(), Some(CatalogStatement::Call(_))) {
-                QueryOutput::unknown()
-            } else {
-                QueryOutput::empty()
-            })
-        }
+        Statement::Catalog(block) => validate_catalog_statement_block(block, scope),
         Statement::Let(_) => {
             validate_statement(statement, scope)?;
             Ok(QueryOutput::empty())
@@ -208,7 +201,7 @@ pub(super) fn validate_binding_table_expression(
     }
 }
 
-fn validate_object_reference(reference: &CatalogObjectReference) -> Result<(), GqlError> {
+pub(super) fn validate_object_reference(reference: &CatalogObjectReference) -> Result<(), GqlError> {
     validate_object_name(&reference.name, &reference.span)?;
     for segment in &reference.parent {
         validate_object_name(segment, &reference.span)?;

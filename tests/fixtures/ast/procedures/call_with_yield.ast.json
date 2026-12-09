@@ -21,40 +21,75 @@
                       "pipeline": [
                         {
                           "Call": {
-                            "arguments": [
-                              {
-                                "Literal": {
-                                  "Integer": 1
-                                }
-                              }
-                            ],
-                            "inline_procedure_body": null,
-                            "is_optional": false,
-                            "procedure_name": "analytics.score",
-                            "span": {
-                              "end_col": 45,
-                              "end_line": 1,
-                              "start_col": 0,
-                              "start_line": 1
-                            },
-                            "yield_items": {
-                              "items": [
+                            "Named": {
+                              "arguments": [
                                 {
-                                  "alias": "score",
-                                  "column_name": "result",
+                                  "expression": {
+                                    "Literal": {
+                                      "Integer": 1
+                                    }
+                                  },
                                   "span": {
-                                    "end_col": 45,
+                                    "end_col": 22,
                                     "end_line": 1,
-                                    "start_col": 24,
+                                    "start_col": 21,
                                     "start_line": 1
                                   }
                                 }
                               ],
+                              "is_optional": false,
+                              "reference": {
+                                "Catalog": {
+                                  "name": "score",
+                                  "parent": [
+                                    "analytics"
+                                  ],
+                                  "schema": null,
+                                  "span": {
+                                    "end_col": 20,
+                                    "end_line": 1,
+                                    "start_col": 5,
+                                    "start_line": 1
+                                  }
+                                }
+                              },
                               "span": {
                                 "end_col": 45,
                                 "end_line": 1,
-                                "start_col": 24,
+                                "start_col": 0,
                                 "start_line": 1
+                              },
+                              "yield_items": {
+                                "items": [
+                                  {
+                                    "alias": "score",
+                                    "alias_span": {
+                                      "end_col": 45,
+                                      "end_line": 1,
+                                      "start_col": 40,
+                                      "start_line": 1
+                                    },
+                                    "column_name": "result",
+                                    "column_span": {
+                                      "end_col": 36,
+                                      "end_line": 1,
+                                      "start_col": 30,
+                                      "start_line": 1
+                                    },
+                                    "span": {
+                                      "end_col": 45,
+                                      "end_line": 1,
+                                      "start_col": 30,
+                                      "start_line": 1
+                                    }
+                                  }
+                                ],
+                                "span": {
+                                  "end_col": 45,
+                                  "end_line": 1,
+                                  "start_col": 24,
+                                  "start_line": 1
+                                }
                               }
                             }
                           }

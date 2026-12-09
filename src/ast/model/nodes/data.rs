@@ -192,8 +192,12 @@ pub struct YieldClause {
 pub struct YieldItem {
     /// Source column name.
     pub column_name: String,
+    /// Source range of the column name.
+    pub column_span: Span,
     /// Optional alias.
     pub alias: Option<String>,
+    /// Source range of the alias name.
+    pub alias_span: Option<Span>,
     /// Source range covered by this AST node.
     pub span: Span,
 }

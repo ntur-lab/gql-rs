@@ -317,7 +317,9 @@ pub(crate) fn reset(target: SessionResetTarget) -> SessionResetClause {
 pub(crate) fn yield_item(column_name: &str, alias: Option<&str>) -> YieldItem {
     YieldItem {
         column_name: column_name.to_string(),
+        column_span: span(),
         alias: alias.map(str::to_string),
+        alias_span: alias.map(|_| span()),
         span: span(),
     }
 }

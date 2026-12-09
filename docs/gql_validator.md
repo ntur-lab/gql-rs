@@ -46,7 +46,10 @@ preserves their types through aliases. Missing names are rejected when the
 preceding result's names are known, including an empty result. Nested queries
 and procedure bodies validate in local scopes and export only their results.
 An inline call with a capture list sees the named caller bindings in that
-list, with their types.
+list, with their types. An explicit empty list starts with an empty caller
+scope. Named procedure arguments are validated against the caller scope,
+and `YIELD` aliases are checked for collisions. Column availability and
+types depend on the resolved procedure signature.
 
 ## Catalog/DDL Validation
 

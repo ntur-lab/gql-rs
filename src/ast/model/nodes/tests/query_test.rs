@@ -95,39 +95,50 @@ fn use_graph_step() -> QueryClause {
     })
 }
 
-fn read_only_call_clause() -> CallClause {
-    CallClause {
-        procedure_name: "read_only_proc".to_string(),
+fn unresolved_call_clause() -> CallClause {
+    CallClause::Named(NamedProcedureCall {
+        reference: ProcedureReference::Catalog(CatalogObjectReference {
+            schema: None,
+            parent: vec![],
+            name: "proc".to_owned(),
+            span: span(),
+        }),
         arguments: vec![],
         yield_items: None,
         is_optional: false,
-        inline_procedure_body: None,
         span: span(),
-    }
+    })
 }
 
 fn catalog_write_call_clause() -> CallClause {
-    CallClause {
-        procedure_name: "write_proc".to_string(),
-        arguments: vec![],
-        yield_items: None,
+    CallClause::Inline(InlineProcedureCall {
+        captures: None,
         is_optional: false,
-        inline_procedure_body: Some(Box::new(ProcedureBody {
+        body: Box::new(ProcedureBody {
             at_schema: None,
             definitions: vec![],
             statements: StatementBlock {
-                first: Statement::Catalog(CatalogStatementBlock { statements: vec![] }),
+                first: Statement::Catalog(CatalogStatementBlock {
+                    statements: vec![CatalogStatement::DropSchema(DropSchema {
+                        if_exists: false,
+                        target: CatalogSchemaName {
+                            absolute_directory_path: "/".to_owned(),
+                            schema_name: "test".to_owned(),
+                            span: span(),
+                        },
+                    })],
+                }),
                 continuations: vec![],
                 span: span(),
             },
             span: span(),
-        })),
+        }),
         span: span(),
-    }
+    })
 }
 
-fn read_only_call_step() -> QueryClause {
-    QueryClause::Call(read_only_call_clause())
+fn unresolved_call_step() -> QueryClause {
+    QueryClause::Call(unresolved_call_clause())
 }
 
 fn catalog_write_call_step() -> QueryClause {
@@ -232,7 +243,7 @@ fn query_step_transaction_intent_covers_all_variants() {
         (having_step(), TransactionIntent::ReadOnly),
         (for_step(), TransactionIntent::ReadOnly),
         (page_step(), TransactionIntent::ReadOnly),
-        (read_only_call_step(), TransactionIntent::ReadOnly),
+        (unresolved_call_step(), TransactionIntent::Unknown),
         (catalog_write_call_step(), TransactionIntent::CatalogWrite),
         (use_graph_step(), TransactionIntent::ReadOnly),
         (from_subquery_step(), TransactionIntent::ReadOnly),
@@ -245,8 +256,8 @@ fn query_step_transaction_intent_covers_all_variants() {
 
 #[test]
 fn call_statement_transaction_intent_delegates_to_clause() {
-    let read_only_call = CallStatement {
-        call_clause: read_only_call_clause(),
+    let unresolved_call = CallStatement {
+        call_clause: unresolved_call_clause(),
         span: span(),
     };
     let write_call = CallStatement {
@@ -254,6 +265,7 @@ fn call_statement_transaction_intent_delegates_to_clause() {
         span: span(),
     };
 
-    assert_eq!(read_only_call.transaction_intent(), TransactionIntent::ReadOnly);
+    assert_eq!(unresolved_call.transaction_intent(), TransactionIntent::Unknown);
+    assert!(unresolved_call.transaction_intent().requires_write_tx());
     assert_eq!(write_call.transaction_intent(), TransactionIntent::CatalogWrite);
 }
