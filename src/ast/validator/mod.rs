@@ -49,10 +49,7 @@ pub fn validate_query_ast(ast: &QueryAST) -> Result<(), GqlError> {
     if let ProgramBody::Activity { activity, .. } = &ast.body {
         match activity {
             ProgramActivity::Session(session) => validate_session_activity(session),
-            ProgramActivity::Transaction(TransactionActivity::WithBody { body, .. }) => {
-                validate_procedure_body(body, &SemanticContext::default()).map(|_| ())
-            }
-            ProgramActivity::Transaction(_) => Ok(()),
+            ProgramActivity::Transaction(activity) => validate_transaction_activity(activity),
         }
     } else {
         Ok(())

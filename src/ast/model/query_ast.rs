@@ -106,7 +106,7 @@ pub struct SessionActivity {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SessionCommand {
     Set { clause: SessionSetClause, span: Span },
-    Reset { clause: Option<SessionResetClause>, span: Span },
+    Reset { clause: SessionResetClause, span: Span },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,8 +133,31 @@ impl TransactionActivity {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StartTransactionCommand {
-    pub mode: Option<TransactionMode>,
+    pub characteristics: Option<TransactionCharacteristics>,
     pub span: Span,
+}
+
+impl StartTransactionCommand {
+    /// The access mode of a validated command, if explicitly supplied.
+    pub fn access_mode(&self) -> Option<TransactionMode> {
+        let [TransactionCharacteristic::AccessMode { mode, .. }] =
+            self.characteristics.as_ref()?.items.as_slice()
+        else {
+            return None;
+        };
+        Some(*mode)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TransactionCharacteristics {
+    pub items: Vec<TransactionCharacteristic>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum TransactionCharacteristic {
+    AccessMode { mode: TransactionMode, span: Span },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

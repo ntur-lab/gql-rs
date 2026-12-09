@@ -8,43 +8,50 @@
               "Set": {
                 "clause": {
                   "Parameter": {
-                    "binding_table_initializer": null,
-                    "graph_initializer": {
-                      "span": {
-                        "end_col": 38,
-                        "end_line": 1,
-                        "start_col": 23,
-                        "start_line": 1
-                      },
-                      "value": {
-                        "Catalog": {
-                          "name": "social",
-                          "parent": [],
-                          "schema": {
-                            "Absolute": {
-                              "path": [
-                                "example"
-                              ]
-                            }
-                          },
+                    "declared_type": null,
+                    "initializer": {
+                      "Graph": {
+                        "expression": {
                           "span": {
                             "end_col": 38,
                             "end_line": 1,
                             "start_col": 23,
                             "start_line": 1
+                          },
+                          "value": {
+                            "Catalog": {
+                              "name": "social",
+                              "parent": [],
+                              "schema": {
+                                "Absolute": {
+                                  "path": [
+                                    "example"
+                                  ]
+                                }
+                              },
+                              "span": {
+                                "end_col": 38,
+                                "end_line": 1,
+                                "start_col": 23,
+                                "start_line": 1
+                              }
+                            }
                           }
-                        }
-                      }
-                    },
-                    "initializer": "=/example/social",
-                    "kind": {
-                      "Graph": {
+                        },
                         "property_graph_keyword": false
                       }
                     },
                     "parameter_name": {
                       "if_not_exists": false,
-                      "parameter_specification": "$g",
+                      "parameter": {
+                        "name": "g",
+                        "span": {
+                          "end_col": 20,
+                          "end_line": 1,
+                          "start_col": 18,
+                          "start_line": 1
+                        }
+                      },
                       "span": {
                         "end_col": 20,
                         "end_line": 1,
@@ -52,7 +59,12 @@
                         "start_line": 1
                       }
                     },
-                    "value_initializer": null
+                    "span": {
+                      "end_col": 38,
+                      "end_line": 1,
+                      "start_col": 12,
+                      "start_line": 1
+                    }
                   }
                 },
                 "span": {
@@ -67,43 +79,50 @@
               "Set": {
                 "clause": {
                   "Parameter": {
-                    "binding_table_initializer": {
-                      "span": {
-                        "end_col": 46,
-                        "end_line": 2,
-                        "start_col": 25,
-                        "start_line": 2
-                      },
-                      "value": {
-                        "Catalog": {
-                          "name": "result_table",
-                          "parent": [],
-                          "schema": {
-                            "Absolute": {
-                              "path": [
-                                "example"
-                              ]
-                            }
-                          },
+                    "declared_type": null,
+                    "initializer": {
+                      "BindingTable": {
+                        "binding_keyword": false,
+                        "expression": {
                           "span": {
                             "end_col": 46,
                             "end_line": 2,
                             "start_col": 25,
                             "start_line": 2
+                          },
+                          "value": {
+                            "Catalog": {
+                              "name": "result_table",
+                              "parent": [],
+                              "schema": {
+                                "Absolute": {
+                                  "path": [
+                                    "example"
+                                  ]
+                                }
+                              },
+                              "span": {
+                                "end_col": 46,
+                                "end_line": 2,
+                                "start_col": 25,
+                                "start_line": 2
+                              }
+                            }
                           }
                         }
                       }
                     },
-                    "graph_initializer": null,
-                    "initializer": "=/example/result_table",
-                    "kind": {
-                      "BindingTable": {
-                        "binding_keyword": false
-                      }
-                    },
                     "parameter_name": {
                       "if_not_exists": false,
-                      "parameter_specification": "$ref",
+                      "parameter": {
+                        "name": "ref",
+                        "span": {
+                          "end_col": 22,
+                          "end_line": 2,
+                          "start_col": 18,
+                          "start_line": 2
+                        }
+                      },
                       "span": {
                         "end_col": 22,
                         "end_line": 2,
@@ -111,7 +130,12 @@
                         "start_line": 2
                       }
                     },
-                    "value_initializer": null
+                    "span": {
+                      "end_col": 46,
+                      "end_line": 2,
+                      "start_col": 12,
+                      "start_line": 2
+                    }
                   }
                 },
                 "span": {
@@ -126,107 +150,119 @@
               "Set": {
                 "clause": {
                   "Parameter": {
-                    "binding_table_initializer": {
-                      "span": {
-                        "end_col": 50,
-                        "end_line": 3,
-                        "start_col": 23,
-                        "start_line": 3
-                      },
-                      "value": {
-                        "Query": {
-                          "Nested": {
-                            "body": {
-                              "at_schema": null,
-                              "definitions": [
-                                {
-                                  "Value": {
-                                    "declared_type": null,
-                                    "initializer": {
-                                      "Expression": {
-                                        "Literal": {
-                                          "Integer": 1
+                    "declared_type": null,
+                    "initializer": {
+                      "BindingTable": {
+                        "binding_keyword": false,
+                        "expression": {
+                          "span": {
+                            "end_col": 50,
+                            "end_line": 3,
+                            "start_col": 23,
+                            "start_line": 3
+                          },
+                          "value": {
+                            "Query": {
+                              "Nested": {
+                                "body": {
+                                  "at_schema": null,
+                                  "definitions": [
+                                    {
+                                      "Value": {
+                                        "declared_type": null,
+                                        "initializer": {
+                                          "Expression": {
+                                            "Literal": {
+                                              "Integer": 1
+                                            }
+                                          }
+                                        },
+                                        "initializer_span": {
+                                          "end_col": 36,
+                                          "end_line": 3,
+                                          "start_col": 35,
+                                          "start_line": 3
+                                        },
+                                        "name": "x",
+                                        "span": {
+                                          "end_col": 36,
+                                          "end_line": 3,
+                                          "start_col": 25,
+                                          "start_line": 3
                                         }
                                       }
-                                    },
-                                    "initializer_span": {
-                                      "end_col": 36,
-                                      "end_line": 3,
-                                      "start_col": 35,
-                                      "start_line": 3
-                                    },
-                                    "name": "x",
-                                    "span": {
-                                      "end_col": 36,
-                                      "end_line": 3,
-                                      "start_col": 25,
-                                      "start_line": 3
                                     }
-                                  }
-                                }
-                              ],
-                              "span": {
-                                "end_col": 48,
-                                "end_line": 3,
-                                "start_col": 25,
-                                "start_line": 3
-                              },
-                              "statements": {
-                                "continuations": [],
-                                "first": {
-                                  "Query": {
-                                    "Basic": {
-                                      "pipeline": [],
-                                      "result_statement": {
-                                        "Return": {
-                                          "group_clause": null,
-                                          "page_clause": null,
-                                          "return_clause": {
-                                            "distinct": "None",
-                                            "projection": {
-                                              "items": [
-                                                {
-                                                  "alias": null,
-                                                  "expression": {
-                                                    "Variable": {
-                                                      "name": "x",
+                                  ],
+                                  "span": {
+                                    "end_col": 48,
+                                    "end_line": 3,
+                                    "start_col": 25,
+                                    "start_line": 3
+                                  },
+                                  "statements": {
+                                    "continuations": [],
+                                    "first": {
+                                      "Query": {
+                                        "Basic": {
+                                          "pipeline": [],
+                                          "result_statement": {
+                                            "Return": {
+                                              "group_clause": null,
+                                              "page_clause": null,
+                                              "return_clause": {
+                                                "distinct": "None",
+                                                "projection": {
+                                                  "items": [
+                                                    {
+                                                      "alias": null,
+                                                      "expression": {
+                                                        "Variable": {
+                                                          "name": "x",
+                                                          "span": {
+                                                            "end_col": 45,
+                                                            "end_line": 3,
+                                                            "start_col": 44,
+                                                            "start_line": 3
+                                                          }
+                                                        }
+                                                      },
                                                       "span": {
                                                         "end_col": 45,
                                                         "end_line": 3,
                                                         "start_col": 44,
                                                         "start_line": 3
                                                       }
+                                                    },
+                                                    {
+                                                      "alias": null,
+                                                      "expression": {
+                                                        "Literal": {
+                                                          "Integer": 2
+                                                        }
+                                                      },
+                                                      "span": {
+                                                        "end_col": 48,
+                                                        "end_line": 3,
+                                                        "start_col": 47,
+                                                        "start_line": 3
+                                                      }
                                                     }
-                                                  },
-                                                  "span": {
-                                                    "end_col": 45,
-                                                    "end_line": 3,
-                                                    "start_col": 44,
-                                                    "start_line": 3
-                                                  }
+                                                  ],
+                                                  "kind": "items"
                                                 },
-                                                {
-                                                  "alias": null,
-                                                  "expression": {
-                                                    "Literal": {
-                                                      "Integer": 2
-                                                    }
-                                                  },
-                                                  "span": {
-                                                    "end_col": 48,
-                                                    "end_line": 3,
-                                                    "start_col": 47,
-                                                    "start_line": 3
-                                                  }
+                                                "span": {
+                                                  "end_col": 48,
+                                                  "end_line": 3,
+                                                  "start_col": 37,
+                                                  "start_line": 3
                                                 }
-                                              ],
-                                              "kind": "items"
-                                            },
-                                            "span": {
-                                              "end_col": 48,
-                                              "end_line": 3,
-                                              "start_col": 37,
-                                              "start_line": 3
+                                              },
+                                              "span": {
+                                                "end_col": 48,
+                                                "end_line": 3,
+                                                "start_col": 37,
+                                                "start_line": 3
+                                              }
                                             }
                                           },
                                           "span": {
@@ -236,45 +272,40 @@
                                             "start_line": 3
                                           }
                                         }
-                                      },
-                                      "span": {
-                                        "end_col": 48,
-                                        "end_line": 3,
-                                        "start_col": 37,
-                                        "start_line": 3
                                       }
+                                    },
+                                    "span": {
+                                      "end_col": 48,
+                                      "end_line": 3,
+                                      "start_col": 37,
+                                      "start_line": 3
                                     }
                                   }
                                 },
+                                "graph_expression": null,
                                 "span": {
-                                  "end_col": 48,
+                                  "end_col": 50,
                                   "end_line": 3,
-                                  "start_col": 37,
+                                  "start_col": 23,
                                   "start_line": 3
                                 }
                               }
-                            },
-                            "graph_expression": null,
-                            "span": {
-                              "end_col": 50,
-                              "end_line": 3,
-                              "start_col": 23,
-                              "start_line": 3
                             }
                           }
                         }
                       }
                     },
-                    "graph_initializer": null,
-                    "initializer": "={VALUEx=1RETURNx,2}",
-                    "kind": {
-                      "BindingTable": {
-                        "binding_keyword": false
-                      }
-                    },
                     "parameter_name": {
                       "if_not_exists": false,
-                      "parameter_specification": "$t",
+                      "parameter": {
+                        "name": "t",
+                        "span": {
+                          "end_col": 20,
+                          "end_line": 3,
+                          "start_col": 18,
+                          "start_line": 3
+                        }
+                      },
                       "span": {
                         "end_col": 20,
                         "end_line": 3,
@@ -282,7 +313,12 @@
                         "start_line": 3
                       }
                     },
-                    "value_initializer": null
+                    "span": {
+                      "end_col": 50,
+                      "end_line": 3,
+                      "start_col": 12,
+                      "start_line": 3
+                    }
                   }
                 },
                 "span": {

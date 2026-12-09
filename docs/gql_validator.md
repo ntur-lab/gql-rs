@@ -29,9 +29,16 @@ Both `gql_rs::analyze(query)` and `DefaultGQLQueryAnalyzer::exec(query)`invoke v
 The internal validation entry point is:
 - `validate_query_ast(ast)`
 
-The validator dispatches on the program activity. A standalone session close or
-transaction boundary carries no procedure body to validate. Session activities
-validate SET and RESET commands in source order, including a bare RESET.
+The validator dispatches on the program activity. Session activities validate
+SET and RESET in source order. Parameter initializers use a scope separate from
+procedure-local variables. Declared types are checked against known initializer
+types, including arity and known column types for table queries. External
+session parameter values retain unknown types until runtime.
+
+START characteristics are checked even on a standalone command. Repeated or
+conflicting access modes are reported at the later characteristic. An explicit
+`READ ONLY` mode rejects known writes in the body. Runtime resolution handles
+calls whose effects are unknown.
 
 Each procedure body starts a local semantic context. Initializers and query
 clauses are validated in source order. The context records each symbol's kind,

@@ -39,7 +39,7 @@ fn standalone_transaction_commands_preserve_their_modes_and_spans() {
         let (TransactionActivity::StartOnly(start), None) = transaction(&ast) else {
             panic!("expected standalone START");
         };
-        assert_eq!(std::mem::discriminant(start.mode.as_ref().unwrap()), std::mem::discriminant(&expected_mode));
+        assert_eq!(start.access_mode(), Some(expected_mode));
         assert_eq!(start.span, ast.span);
     }
 
@@ -82,4 +82,46 @@ fn test_write_transaction_activity_followed_by_close_preserves_both_nodes_and_in
         };
     assert_eq!(close.span.end_col, ast.span.end_col);
     assert_eq!(ast.transaction_intent(), TransactionIntent::DataWrite);
+}
+
+#[test]
+fn transaction_validation_rejects_conflicting_access_characteristics() {
+    let source = "START TRANSACTION READ ONLY, READ WRITE";
+    let ast = gql_rs::parse(source).expect("both characteristics should be preserved by the parser");
+    let (TransactionActivity::StartOnly(start), None) = transaction(&ast) else {
+        panic!("expected standalone START");
+    };
+    let [
+        TransactionCharacteristic::AccessMode { mode: TransactionMode::ReadOnly, span: first },
+        TransactionCharacteristic::AccessMode { mode: TransactionMode::ReadWrite, span: second },
+    ] = start.characteristics.as_ref().unwrap().items.as_slice() else {
+        panic!("expected both characteristics in source order");
+    };
+    assert_eq!(&source[first.start_col as usize..first.end_col as usize], "READ ONLY");
+    assert_eq!(&source[second.start_col as usize..second.end_col as usize], "READ WRITE");
+    let error = gql_rs::analyze(source).expect_err("conflicting characteristics must fail validation");
+    assert!(error.to_string().contains("Conflicting transaction access"), "{error}");
+    let error = analyze("START TRANSACTION READ WRITE, READ WRITE").expect_err("duplicate access mode");
+    assert!(error.to_string().contains("Duplicate transaction access"), "{error}");
+}
+
+#[test]
+fn declared_access_mode_stays_separate_from_body_intent() {
+    let unspecified = analyze("START TRANSACTION").unwrap();
+    assert!(matches!(transaction(&unspecified),
+        (TransactionActivity::StartOnly(StartTransactionCommand { characteristics: None, .. }), None)
+    ));
+    let read = analyze("START TRANSACTION READ WRITE RETURN 1 COMMIT").unwrap();
+    assert_eq!(read.transaction_intent(), TransactionIntent::ReadOnly);
+    for source in [
+        "START TRANSACTION READ ONLY INSERT (n) FINISH COMMIT",
+        "START TRANSACTION READ ONLY CREATE SCHEMA /sample COMMIT",
+    ] {
+        gql_rs::parse(source).expect(source);
+        let error = analyze(source).expect_err(source);
+        assert!(error.to_string().contains("READ ONLY transaction body contains a write"), "{error}");
+    }
+
+    let unresolved = analyze("START TRANSACTION READ ONLY CALL p() RETURN 1 COMMIT").unwrap();
+    assert_eq!(unresolved.transaction_intent(), TransactionIntent::Unknown);
 }

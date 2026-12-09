@@ -21,7 +21,7 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use super::*;
-use crate::ast::model::{BindingTableExpression, GraphExpression, ProcedureBody, Span};
+use crate::ast::model::{BindingTableExpression, GraphExpression, ProcedureBody, SchemaReference, Span};
 use serde::{Deserialize, Serialize};
 
 /// Top-level GQL statement categories represented by this AST.
@@ -393,8 +393,8 @@ pub enum PropertyTypeMarker {
 pub enum SessionSetClause {
     /// SESSION SET SCHEMA \<schema reference\>
     Schema {
-        /// Schema reference text.
-        schema_reference: String,
+        schema_reference: SchemaReference,
+        schema_span: Span,
     },
     /// SESSION SET \[PROPERTY\] GRAPH \<graph expression\>
     Graph {
@@ -405,8 +405,8 @@ pub enum SessionSetClause {
     },
     /// SESSION SET TIME ZONE \<value\>
     TimeZone {
-        /// Time zone value payload.
-        value: SessionTimeZoneValue,
+        value: String,
+        value_span: Span,
     },
     /// SESSION SET \<parameter clause\>
     Parameter(Box<SessionSetParameterClause>),
@@ -417,11 +417,14 @@ pub enum SessionSetClause {
 pub struct SessionResetClause {
     /// Reset target payload.
     pub target: SessionResetTarget,
+    pub span: Span,
 }
 
 /// Represents a SESSION RESET target.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SessionResetTarget {
+    /// SESSION RESET without a written target.
+    Unspecified,
     /// RESET \[ALL\] PARAMETERS|CHARACTERISTICS
     ParametersOrCharacteristics {
         /// True when ALL is present.
@@ -442,8 +445,7 @@ pub enum SessionResetTarget {
     Parameter {
         /// True when PARAMETER keyword is present.
         has_parameter_keyword: bool,
-        /// Parameter specification text.
-        parameter_specification: String,
+        parameter: SessionParameterReference,
     },
 }
 
@@ -459,35 +461,37 @@ pub enum SessionResetCollectionTarget {
 /// Represents a SESSION SET parameter clause payload.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionSetParameterClause {
-    /// Parameter clause kind.
-    pub kind: SessionSetParameterKind,
-    /// Parameter name and options.
     pub parameter_name: SessionSetParameterName,
-    /// Optional source text for diagnostics.
-    pub initializer: Option<String>,
-    /// Optional initializer parsed as graph expression.
-    pub graph_initializer: Option<GraphExpression>,
-    /// Optional initializer parsed as value expression.
-    pub value_initializer: Option<Expression>,
-    /// Optional initializer parsed as a binding-table expression.
-    pub binding_table_initializer: Option<BindingTableExpression>,
+    pub declared_type: Option<SessionParameterType>,
+    pub initializer: SessionParameterInitializer,
+    pub span: Span,
 }
 
-/// Represents SESSION SET parameter clause kinds.
+/// The declared type and the spelling of its optional marker.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum SessionSetParameterKind {
+pub struct SessionParameterType {
+    pub value_type: ValueType,
+    pub marker: Option<PropertyTypeMarker>,
+    pub span: Span,
+}
+
+/// Typed expression selected by the SESSION SET parameter clause.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum SessionParameterInitializer {
     /// \[PROPERTY\] GRAPH parameter clause.
     Graph {
         /// True when PROPERTY keyword is present.
         property_graph_keyword: bool,
+        expression: GraphExpression,
     },
     /// \[BINDING\] TABLE parameter clause.
     BindingTable {
         /// True when BINDING keyword is present.
         binding_keyword: bool,
+        expression: BindingTableExpression,
     },
     /// VALUE parameter clause.
-    Value,
+    Value { expression: Expression, span: Span },
 }
 
 /// Represents SESSION SET parameter name metadata.
@@ -495,21 +499,20 @@ pub enum SessionSetParameterKind {
 pub struct SessionSetParameterName {
     /// True when IF NOT EXISTS is present.
     pub if_not_exists: bool,
-    /// Parameter specification text.
-    pub parameter_specification: String,
+    pub parameter: SessionParameterReference,
     /// Source span for the parameter name.
     pub span: Span,
 }
 
-/// Represents a SESSION TIME ZONE value.
+/// A session parameter name without its leading dollar sign.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum SessionTimeZoneValue {
-    /// Time zone string literal.
-    Literal(String),
+pub struct SessionParameterReference {
+    pub name: String,
+    pub span: Span,
 }
 
 /// Represents supported transaction access modes.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TransactionMode {
     /// READ ONLY
     ReadOnly,

@@ -57,18 +57,18 @@ impl GQLAstBuilder {
                 span: Self::extract_span(&*command),
             })
         }).collect::<GqlResult<Vec<_>>>()?;
-        commands.extend(cst.sessionResetCommand_all().into_iter().map(|command| SessionCommand::Reset {
-            clause: Self::build_session_reset_clause(&command),
-            span: Self::extract_span(&*command),
-        }));
+        for command in cst.sessionResetCommand_all() {
+            commands.push(SessionCommand::Reset {
+                clause: Self::build_session_reset_clause(&command)?,
+                span: Self::extract_span(&*command),
+            });
+        }
         Ok(SessionActivity { commands, span: Self::extract_span(cst) })
     }
 
     fn build_transaction_activity(cst: &TransactionActivityContextAll) -> GqlResult<TransactionActivity> {
-        let start = cst.startTransactionCommand().map(|command| StartTransactionCommand {
-            mode: Self::build_transaction_mode_from_start_command(&command),
-            span: Self::extract_span(&*command),
-        });
+        let start = cst.startTransactionCommand().as_deref()
+            .map(Self::build_start_transaction_command).transpose()?;
         let end = cst.endTransactionCommand().map(|command| {
             if let Some(commit) = command.commitCommand() {
                 Ok(EndTransactionCommand::Commit { span: Self::extract_span(&*commit) })
@@ -94,6 +94,24 @@ impl GQLAstBuilder {
             (None, Some(end)) => Ok(TransactionActivity::EndOnly(end)),
             _ => Self::parse_error("CST has invalid transaction boundaries"),
         }
+    }
+
+    fn build_start_transaction_command(cst: &StartTransactionCommandContextAll) -> GqlResult<StartTransactionCommand> {
+        let characteristics = cst.transactionCharacteristics().map(|characteristics| {
+            let items = characteristics.transactionMode_all().iter().map(|item| {
+                let mode = Self::required(item.transactionAccessMode(), "transaction access mode")?;
+                let access = if mode.ONLY().is_some() {
+                    TransactionMode::ReadOnly
+                } else if mode.WRITE().is_some() {
+                    TransactionMode::ReadWrite
+                } else {
+                    return Self::parse_error("Invalid transaction access mode");
+                };
+                Ok(TransactionCharacteristic::AccessMode { mode: access, span: Self::extract_span(&*mode) })
+            }).collect::<GqlResult<Vec<_>>>()?;
+            Ok(TransactionCharacteristics { items, span: Self::extract_span(&*characteristics) })
+        }).transpose()?;
+        Ok(StartTransactionCommand { characteristics, span: Self::extract_span(cst) })
     }
 
     pub(super) fn build_procedure_body(cst: &ProcedureBodyContextAll) -> GqlResult<ProcedureBody> {
@@ -340,7 +358,7 @@ impl GQLAstBuilder {
         })
     }
 
-    fn build_schema_reference(cst: &SchemaReferenceContextAll) -> GqlResult<SchemaReference> {
+    pub(super) fn build_schema_reference(cst: &SchemaReferenceContextAll) -> GqlResult<SchemaReference> {
         if let Some(absolute) = cst.absoluteCatalogSchemaReference() {
             let directory = absolute.absoluteDirectoryPath().and_then(|path| path.simpleDirectoryPath());
             let mut path = Self::build_schema_directory(directory.as_deref());

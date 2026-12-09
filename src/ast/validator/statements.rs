@@ -224,80 +224,117 @@ pub(super) fn validate_graph_type_source_clause(clause: &GraphTypeSourceClause, 
     }
 }
 
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
+/// Validates session commands in a scope separate from procedure-local bindings.
 pub(super) fn validate_session_set_clause(clause: &SessionSetClause) -> Result<(), GqlError> {
+    let scope = SemanticContext::default();
     match clause {
-        SessionSetClause::Schema { schema_reference } => {
-            if schema_reference.trim().is_empty() {
-                return Err(validation_err(
-                    "SESSION SET SCHEMA reference cannot be empty".to_string(),
-                    None,
-                ));
+        SessionSetClause::Schema { schema_reference, schema_span } => validate_session_schema(schema_reference, schema_span),
+        SessionSetClause::Graph { graph_expression, .. } => validate_graph_expression(graph_expression, &scope),
+        SessionSetClause::TimeZone { value, value_span } => {
+            if value.trim().is_empty() {
+                return Err(validation_err("SESSION SET TIME ZONE value cannot be empty", Some(value_span)));
             }
+            Ok(())
         }
-        SessionSetClause::Graph { graph_expression, .. } => {
-            validate_graph_expression(graph_expression, &SemanticContext::default())?;
-        }
-        SessionSetClause::TimeZone { value } => match value {
-            SessionTimeZoneValue::Literal(text) if text.trim().is_empty() => {
-                return Err(validation_err(
-                    "SESSION SET TIME ZONE value cannot be empty".to_string(),
-                    None,
-                ));
-            }
-            SessionTimeZoneValue::Literal(_) => {}
-        },
-        SessionSetClause::Parameter(parameter) => {
-            let scope = SemanticContext::default();
-            if let Some(graph) = &parameter.graph_initializer {
-                validate_graph_expression(graph, &scope)?;
-            }
-            if let Some(table) = &parameter.binding_table_initializer {
-                validate_binding_table_expression(table, &scope, false)?;
-            }
-            if parameter.parameter_name.parameter_specification.trim().is_empty() {
-                return Err(validation_err(
-                    "SESSION SET parameter specification cannot be empty".to_string(),
-                    Some(&parameter.parameter_name.span.clone()),
-                ));
-            }
-
-            if parameter.graph_initializer.is_none()
-                && parameter.binding_table_initializer.is_none()
-                && let Some(initializer) = &parameter.initializer
-                && initializer.trim().is_empty()
-            {
-                return Err(validation_err(
-                    "SESSION SET parameter initializer cannot be empty when present".to_string(),
-                    Some(&parameter.parameter_name.span.clone()),
-                ));
-            }
-        }
+        SessionSetClause::Parameter(parameter) => validate_session_parameter(parameter, &scope),
     }
+}
 
+fn validate_session_schema(reference: &SchemaReference, span: &Span) -> Result<(), GqlError> {
+    let path = match reference {
+        SchemaReference::Absolute { path } => path,
+        SchemaReference::Relative { parent_levels, path } if *parent_levels > 0 => path,
+        SchemaReference::Relative { .. } => {
+            return Err(validation_err("Relative session schema must identify a parent", Some(span)));
+        }
+        SchemaReference::Parameter(name) => {
+            if !name.strip_prefix("$$").is_some_and(|name| !name.trim().is_empty()) {
+                return Err(validation_err("Invalid substituted session schema reference", Some(span)));
+            }
+            return Ok(());
+        }
+        SchemaReference::Current | SchemaReference::Home | SchemaReference::CurrentDirectory => return Ok(()),
+    };
+    if path.iter().any(|name| name.trim().is_empty()) {
+        return Err(validation_err("Session schema path component cannot be empty", Some(span)));
+    }
     Ok(())
 }
 
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_session_reset_clause(clause: &SessionResetClause) -> Result<(), GqlError> {
-    match &clause.target {
-        SessionResetTarget::ParametersOrCharacteristics { .. }
-        | SessionResetTarget::Schema
-        | SessionResetTarget::TimeZone => {}
-        SessionResetTarget::Graph { .. } => {}
-        SessionResetTarget::Parameter {
-            parameter_specification,
-            ..
-        } => {
-            if parameter_specification.trim().is_empty() {
-                return Err(validation_err(
-                    "SESSION RESET parameter specification cannot be empty".to_string(),
-                    None,
-                ));
+fn validate_session_parameter(parameter: &SessionSetParameterClause, scope: &SemanticContext) -> Result<(), GqlError> {
+    let name = &parameter.parameter_name.parameter;
+    validate_session_parameter_name(name)?;
+    let subject = format!("SESSION parameter '${}'", name.name);
+    let declared = parameter.declared_type.as_ref();
+    match &parameter.initializer {
+        SessionParameterInitializer::Value { expression, span } => {
+            scope.validate(expression)?;
+            if let Some(declared) = declared {
+                validate_initializer_type(&subject, expression, &declared.value_type, span, scope.names(), scope.types())?;
+            }
+        }
+        SessionParameterInitializer::Graph { expression, .. } => {
+            validate_graph_expression(expression, scope)?;
+            let fallback = ValueType::nullable(TypeSpec::Graph { graph_type_spec: None });
+            let expected = declared.map_or(&fallback, |declared| &declared.value_type);
+            if !matches!(&expected.base, TypeSpec::Graph { .. }) {
+                return Err(validation_err("SESSION graph parameter requires a graph type", declared.map(|ty| &ty.span)));
+            }
+            if let GraphExpressionValue::Object(object) = &expression.value {
+                validate_initializer_type(&subject, object.expression(), expected, &expression.span, scope.names(), scope.types())?;
+            }
+        }
+        SessionParameterInitializer::BindingTable { expression, .. } => {
+            let output = validate_binding_table_output(expression, scope, false)?;
+            let fallback = ValueType::nullable(TypeSpec::binding_table());
+            let expected = declared.map_or(&fallback, |declared| &declared.value_type);
+            let TypeSpec::BindingTable { fields } = &expected.base else {
+                return Err(validation_err("SESSION table parameter requires a table type", declared.map(|ty| &ty.span)));
+            };
+            if let BindingTableExpressionValue::Object(object) = &expression.value {
+                validate_initializer_type(&subject, object.expression(), expected, &expression.span, scope.names(), scope.types())?;
+            }
+            if let Some(fields) = fields
+                && let Some(columns) = output.and_then(|output| output.columns)
+            {
+                validate_session_table_columns(&subject, fields, &columns, &expression.span)?;
             }
         }
     }
+    Ok(())
+}
 
+fn validate_session_table_columns(subject: &str, fields: &[FieldType], columns: &[OutputColumn], span: &Span) -> Result<(), GqlError> {
+    if fields.len() != columns.len() {
+        return Err(validation_err(
+            format!("{subject} declares {} table fields but its initializer projects {} columns", fields.len(), columns.len()),
+            Some(span),
+        ));
+    }
+    for (index, (field, column)) in fields.iter().zip(columns).enumerate() {
+        if let Some(actual) = &column.symbol.data_type
+            && !is_assignable_type(actual, &field.value_type.base)
+        {
+            return Err(validation_err(
+                format!("{subject} table column {} expects {}, got {}", index + 1, type_name(&field.value_type.base), type_name(actual)),
+                Some(&column.symbol.span),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_session_reset_clause(clause: &SessionResetClause) -> Result<(), GqlError> {
+    if let SessionResetTarget::Parameter { parameter, .. } = &clause.target {
+        validate_session_parameter_name(parameter)?;
+    }
+    Ok(())
+}
+
+fn validate_session_parameter_name(parameter: &SessionParameterReference) -> Result<(), GqlError> {
+    if parameter.name.trim().is_empty() {
+        return Err(validation_err("Session parameter name cannot be empty", Some(&parameter.span)));
+    }
     Ok(())
 }
 

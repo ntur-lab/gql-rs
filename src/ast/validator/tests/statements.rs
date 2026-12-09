@@ -34,10 +34,10 @@ fn validate_catalog_test_statement(statement: &CatalogStatement) -> Result<(), c
 fn session_activity_enforces_nonempty_commands_and_set_before_reset() {
     use super::super::program::validate_session_activity;
     let set = SessionCommand::Set {
-        clause: SessionSetClause::Schema { schema_reference: "CURRENT_SCHEMA".to_string() },
+        clause: SessionSetClause::Schema { schema_reference: SchemaReference::Current, schema_span: span() },
         span: span(),
     };
-    let reset = SessionCommand::Reset { clause: None, span: span() };
+    let reset = SessionCommand::Reset { clause: reset(SessionResetTarget::Unspecified), span: span() };
     for (commands, valid) in [
         (vec![], false),
         (vec![set.clone(), reset.clone()], true),
@@ -50,75 +50,49 @@ fn session_activity_enforces_nonempty_commands_and_set_before_reset() {
 
 #[test]
 fn session_set_clause_validates_schema_timezone_graph_and_parameter() {
-    assert!(
-        validate_session_set_clause(&SessionSetClause::Schema {
-            schema_reference: " ".to_string(),
-        })
-            .is_err()
-    );
-    assert!(
-        validate_session_set_clause(&SessionSetClause::TimeZone {
-            value: SessionTimeZoneValue::Literal(" ".to_string()),
-        })
-            .is_err()
-    );
-    assert!(
-        validate_session_set_clause(&SessionSetClause::Graph {
-            property_graph_keyword: false,
-            graph_expression: graph_expression(GraphExpressionValue::NameOrVariable(String::new())),
-        })
-            .is_err()
-    );
+    assert!(validate_session_set_clause(&SessionSetClause::Schema {
+        schema_reference: SchemaReference::Absolute { path: vec![" ".to_owned()] },
+        schema_span: span(),
+    }).is_err());
+    assert!(validate_session_set_clause(&SessionSetClause::TimeZone { value: " ".to_owned(), value_span: span() }).is_err());
+    assert!(validate_session_set_clause(&SessionSetClause::Graph {
+        property_graph_keyword: false,
+        graph_expression: graph_expression(GraphExpressionValue::NameOrVariable(String::new())),
+    }).is_err());
 
-    let empty_name = SessionSetClause::Parameter(Box::new(SessionSetParameterClause {
-        kind: SessionSetParameterKind::Value,
+    let assignment = |name: &str, expression: Expression| SessionSetClause::Parameter(Box::new(SessionSetParameterClause {
         parameter_name: SessionSetParameterName {
             if_not_exists: false,
-            parameter_specification: " ".to_string(),
+            parameter: SessionParameterReference { name: name.to_owned(), span: span() },
             span: span(),
         },
-        initializer: Some("1".to_string()),
-        graph_initializer: None,
-        value_initializer: None,
-        binding_table_initializer: None,
-    }));
-    assert!(validate_session_set_clause(&empty_name).is_err());
-
-    let empty_initializer = SessionSetClause::Parameter(Box::new(SessionSetParameterClause {
-        kind: SessionSetParameterKind::Value,
-        parameter_name: SessionSetParameterName {
-            if_not_exists: false,
-            parameter_specification: "$value".to_string(),
+        declared_type: Some(SessionParameterType {
+            value_type: ValueType::nullable(TypeSpec::integer()),
+            marker: None,
             span: span(),
-        },
-        initializer: Some(" ".to_string()),
-        graph_initializer: None,
-        value_initializer: None,
-        binding_table_initializer: None,
+        }),
+        initializer: SessionParameterInitializer::Value { expression, span: span() },
+        span: span(),
     }));
-    assert!(validate_session_set_clause(&empty_initializer).is_err());
+    assert!(validate_session_set_clause(&assignment(" ", integer(1))).is_err());
+    assert!(validate_session_set_clause(&assignment("value", string("not an integer"))).is_err());
+    assert!(validate_session_set_clause(&assignment("value", integer(1))).is_ok());
 }
 
 #[test]
 fn session_reset_parameter_requires_a_name() {
-    let empty = reset(SessionResetTarget::Parameter {
+    let target = |name: &str| SessionResetTarget::Parameter {
         has_parameter_keyword: true,
-        parameter_specification: " ".to_string(),
-    });
-    assert!(validate_session_reset_clause(&empty).is_err());
-
-    let valid = reset(SessionResetTarget::Parameter {
-        has_parameter_keyword: true,
-        parameter_specification: "$value".to_string(),
-    });
-    assert!(validate_session_reset_clause(&valid).is_ok());
+        parameter: SessionParameterReference { name: name.to_owned(), span: span() },
+    };
+    assert!(validate_session_reset_clause(&reset(target(" "))).is_err());
+    assert!(validate_session_reset_clause(&reset(target("value"))).is_ok());
 
     for target in [
+        SessionResetTarget::Unspecified,
         SessionResetTarget::Schema,
         SessionResetTarget::TimeZone,
-        SessionResetTarget::Graph {
-            property_graph_keyword: false,
-        },
+        SessionResetTarget::Graph { property_graph_keyword: false },
     ] {
         assert!(validate_session_reset_clause(&reset(target)).is_ok());
     }

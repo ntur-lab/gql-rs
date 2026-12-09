@@ -97,7 +97,7 @@ test_session_statement!(
 
 #[test]
 fn test_session_activity_followed_by_close_preserves_source_order() {
-    use gql_rs::ast::{ProgramActivity, ProgramBody, SessionCommand};
+    use gql_rs::ast::{ProgramActivity, ProgramBody, SessionCommand, SessionResetClause, SessionResetTarget};
 
     let ast = gql_rs::analyze("SESSION SET SCHEMA CURRENT_SCHEMA SESSION RESET SESSION CLOSE").unwrap();
     let ProgramBody::Activity {
@@ -106,12 +106,92 @@ fn test_session_activity_followed_by_close_preserves_source_order() {
     } = &ast.body else {
         panic!("expected session activity followed by SESSION CLOSE");
     };
-    let [SessionCommand::Set { span: set_span, .. }, SessionCommand::Reset { span: reset_span, clause: None }] =
+    let [
+        SessionCommand::Set { span: set_span, .. },
+        SessionCommand::Reset {
+            span: reset_span,
+            clause: SessionResetClause { target: SessionResetTarget::Unspecified, .. },
+        },
+    ] =
         activity.commands.as_slice() else {
             panic!("expected ordered SET and bare RESET");
         };
     assert!(set_span.end_col < reset_span.start_col);
     assert!(reset_span.end_col < close.span.start_col);
+}
+
+#[test]
+fn session_parameters_and_reset_targets_keep_their_structure() {
+    use gql_rs::ast::*;
+
+    let ast = gql_rs::analyze(include_str!("../fixtures/ast/session/typed_commands_and_resets.gql")).unwrap();
+    let ProgramBody::Activity { activity: ProgramActivity::Session(activity), session_close: Some(_) } = &ast.body else {
+        panic!("expected session activity");
+    };
+    let [schema, zone, graph, table, value, resets @ ..] = activity.commands.as_slice() else {
+        panic!("expected five set commands");
+    };
+    assert!(matches!(schema, SessionCommand::Set { clause: SessionSetClause::Schema {
+        schema_reference: SchemaReference::Absolute { path },
+        ..
+    }, .. } if path == &["example", "social"]));
+    assert!(matches!(zone, SessionCommand::Set { clause: SessionSetClause::TimeZone { value, .. }, .. } if value == "Europe/Rome"));
+
+    fn parameter(command: &SessionCommand) -> &SessionSetParameterClause {
+        let SessionCommand::Set { clause: SessionSetClause::Parameter(parameter), .. } = command else {
+            panic!("expected a session parameter");
+        };
+        parameter
+    }
+    let graph = parameter(graph);
+    assert!(graph.parameter_name.if_not_exists);
+    assert_eq!(graph.parameter_name.parameter.name, "g");
+    assert!(matches!(&graph.initializer, SessionParameterInitializer::Graph {
+        property_graph_keyword: true,
+        expression: GraphExpression { value: GraphExpressionValue::Current { property: true }, .. },
+    }));
+    let table = parameter(table);
+    assert!(matches!(&table.declared_type, Some(SessionParameterType { marker: Some(PropertyTypeMarker::DoubleColon), .. })));
+    assert!(matches!(&table.initializer, SessionParameterInitializer::BindingTable { binding_keyword: true, .. }));
+    let value = parameter(value);
+    assert!(matches!(&value.declared_type, Some(SessionParameterType {
+        value_type: ValueType { not_null: true, .. }, marker: Some(PropertyTypeMarker::Typed), ..
+    })));
+    assert!(matches!(&value.initializer, SessionParameterInitializer::Value { expression: Expression::Binary(_), .. }));
+
+    let targets: Vec<_> = resets.iter().map(|command| {
+        let SessionCommand::Reset { clause, .. } = command else { panic!("expected reset") };
+        &clause.target
+    }).collect();
+    assert!(matches!(targets.as_slice(), [
+        SessionResetTarget::Unspecified,
+        SessionResetTarget::ParametersOrCharacteristics { all: false, target: SessionResetCollectionTarget::Parameters },
+        SessionResetTarget::ParametersOrCharacteristics { all: true, target: SessionResetCollectionTarget::Parameters },
+        SessionResetTarget::ParametersOrCharacteristics { all: false, target: SessionResetCollectionTarget::Characteristics },
+        SessionResetTarget::ParametersOrCharacteristics { all: true, target: SessionResetCollectionTarget::Characteristics },
+        SessionResetTarget::Schema,
+        SessionResetTarget::Graph { property_graph_keyword: true },
+        SessionResetTarget::TimeZone,
+        SessionResetTarget::Parameter { has_parameter_keyword: true, parameter: first },
+        SessionResetTarget::Parameter { has_parameter_keyword: false, parameter: last },
+    ] if first.name == "v" && last.name == "t"));
+}
+
+#[test]
+fn session_initializer_validation_checks_known_types_and_scope() {
+    for (source, message) in [
+        ("SESSION SET VALUE $v :: INTEGER = 'text'", "cannot be initialized"),
+        ("SESSION SET VALUE $v :: INTEGER NOT NULL = NULL", "cannot be initialized with NULL"),
+        ("SESSION SET VALUE $v = missing", "Unknown variable"),
+        ("SESSION SET GRAPH $g = VARIABLE 1", "cannot be initialized"),
+        ("SESSION SET TABLE $t :: TABLE { score INTEGER } = { RETURN 'text' AS score }", "table column 1 expects"),
+        ("SESSION SET TABLE $t :: TABLE { score INTEGER } = { RETURN 1, 2 }", "projects 2 columns"),
+    ] {
+        gql_rs::parse(source).expect(source);
+        let error = gql_rs::analyze(source).expect_err(source);
+        assert!(error.to_string().contains(message), "{source}: {error}");
+    }
+    gql_rs::analyze("SESSION SET VALUE $v :: INTEGER = $external").unwrap();
 }
 
 test_graph_type_specification!(

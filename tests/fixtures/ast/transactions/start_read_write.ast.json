@@ -4,7 +4,27 @@
       "activity": {
         "Transaction": {
           "StartOnly": {
-            "mode": "ReadWrite",
+            "characteristics": {
+              "items": [
+                {
+                  "AccessMode": {
+                    "mode": "ReadWrite",
+                    "span": {
+                      "end_col": 28,
+                      "end_line": 1,
+                      "start_col": 18,
+                      "start_line": 1
+                    }
+                  }
+                }
+              ],
+              "span": {
+                "end_col": 28,
+                "end_line": 1,
+                "start_col": 18,
+                "start_line": 1
+              }
+            },
             "span": {
               "end_col": 28,
               "end_line": 1,

@@ -38,13 +38,55 @@ pub(super) fn validate_session_activity(activity: &SessionActivity) -> Result<()
             }
             SessionCommand::Reset { clause, .. } => {
                 saw_reset = true;
-                if let Some(clause) = clause {
-                    validate_session_reset_clause(clause)?;
-                }
+                validate_session_reset_clause(clause)?;
             }
         }
     }
     Ok(())
+}
+
+pub(super) fn validate_transaction_activity(activity: &TransactionActivity) -> Result<(), GqlError> {
+    match activity {
+        TransactionActivity::StartOnly(start) => validate_transaction_characteristics(start).map(|_| ()),
+        TransactionActivity::EndOnly(_) => Ok(()),
+        TransactionActivity::WithBody { start, body, .. } => {
+            let access = match start {
+                Some(start) => validate_transaction_characteristics(start)?,
+                None => None,
+            };
+            validate_procedure_body(body, &SemanticContext::default())?;
+            if let Some((TransactionMode::ReadOnly, span)) = access
+                && body.transaction_intent().has_known_write()
+            {
+                return Err(validation_err("READ ONLY transaction body contains a write", Some(span)));
+            }
+            Ok(())
+        }
+    }
+}
+
+fn validate_transaction_characteristics(start: &StartTransactionCommand) -> Result<Option<(TransactionMode, &Span)>, GqlError> {
+    let Some(characteristics) = &start.characteristics else {
+        return Ok(None);
+    };
+    if characteristics.items.is_empty() {
+        return Err(validation_err("Transaction characteristics cannot be empty", Some(&characteristics.span)));
+    }
+
+    let mut access_mode = None;
+    for item in &characteristics.items {
+        let TransactionCharacteristic::AccessMode { mode, span } = item;
+        if let Some((previous, _)) = access_mode {
+            let message = if previous == *mode {
+                "Duplicate transaction access mode"
+            } else {
+                "Conflicting transaction access modes"
+            };
+            return Err(validation_err(message, Some(span)));
+        }
+        access_mode = Some((*mode, span));
+    }
+    Ok(access_mode)
 }
 
 pub(super) fn validate_procedure_body(
@@ -185,11 +227,19 @@ pub(super) fn validate_binding_table_expression(
     scope: &SemanticContext,
     require_binding: bool,
 ) -> Result<(), GqlError> {
+    validate_binding_table_output(table, scope, require_binding).map(|_| ())
+}
+
+pub(super) fn validate_binding_table_output(
+    table: &BindingTableExpression,
+    scope: &SemanticContext,
+    require_binding: bool,
+) -> Result<Option<QueryOutput>, GqlError> {
     match &table.value {
         BindingTableExpressionValue::Object(object) => scope.validate(object.expression()),
         BindingTableExpressionValue::Query(query) => {
             require_read_only_query(query, &table.span)?;
-            validate_query(query, &mut scope.clone())
+            return validate_query_output(query, &mut scope.clone()).map(Some);
         }
         BindingTableExpressionValue::Catalog(reference) => validate_object_reference(reference),
         BindingTableExpressionValue::DelimitedName(name) | BindingTableExpressionValue::Parameter(name) => {
@@ -198,7 +248,8 @@ pub(super) fn validate_binding_table_expression(
         BindingTableExpressionValue::NameOrVariable(name) => {
             validate_object_name_or_binding(name, &table.span, scope, require_binding)
         }
-    }
+    }?;
+    Ok(None)
 }
 
 pub(super) fn validate_object_reference(reference: &CatalogObjectReference) -> Result<(), GqlError> {

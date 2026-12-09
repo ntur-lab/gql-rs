@@ -641,7 +641,7 @@
               "start_line": 1
             },
             "start": {
-              "mode": null,
+              "characteristics": null,
               "span": {
                 "end_col": 17,
                 "end_line": 1,

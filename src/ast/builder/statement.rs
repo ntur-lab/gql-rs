@@ -147,12 +147,14 @@ impl GQLAstBuilder {
         }))
     }
 
-    /// Builds a typed SESSION SET clause from the CST branch.
+    /// Builds session commands without relying on text for their meaning.
     pub(super) fn build_session_set_clause(cst: &SessionSetCommandContextAll) -> GqlResult<SessionSetClause> {
-
         if let Some(schema) = cst.sessionSetSchemaClause() {
-            let schema_reference = schema.schemaReference().map(|x| x.get_text()).unwrap_or_default();
-            return Ok(SessionSetClause::Schema { schema_reference });
+            let reference = Self::required(schema.schemaReference(), "session schema reference")?;
+            return Ok(SessionSetClause::Schema {
+                schema_reference: Self::build_schema_reference(&reference)?,
+                schema_span: Self::extract_span(&*reference),
+            });
         }
 
         if let Some(graph) = cst.sessionSetGraphClause() {
@@ -163,107 +165,117 @@ impl GQLAstBuilder {
             });
         }
 
-        if let Some(time_zone) = cst.sessionSetTimeZoneClause() {
-            let value = time_zone.setTimeZoneValue().map(|x| x.get_text()).unwrap_or_default();
+        if let Some(zone) = cst.sessionSetTimeZoneClause() {
+            let literal = Self::required(
+                zone.setTimeZoneValue().and_then(|value| value.timeZoneString())
+                    .and_then(|zone| zone.characterStringLiteral()),
+                "session time zone literal",
+            )?;
             return Ok(SessionSetClause::TimeZone {
-                value: SessionTimeZoneValue::Literal(value),
+                value: Self::decode_character_string_literal(&literal)?,
+                value_span: Self::extract_span(&*literal),
             });
         }
 
-        if let Some(parameter) = cst.sessionSetParameterClause() {
-            return Ok(SessionSetClause::Parameter(Box::new(Self::build_session_set_parameter_clause(&parameter)?)));
-        }
-
-        Self::parse_error("CST not valid: missing SESSION SET clause")
+        let parameter = Self::required(cst.sessionSetParameterClause(), "session parameter clause")?;
+        Ok(SessionSetClause::Parameter(Box::new(Self::build_session_set_parameter_clause(&parameter)?)))
     }
 
-    /// Builds a SessionSetParameterClause from a SessionSetParameterClauseContext, determining the specific kind of parameter being set (graph, binding table, value) based on the presence of specific CST patterns and extracting the relevant components to construct the corresponding AST nodes. It performs validation to ensure that the expected structure of the CST is present for each parameter type and returns a default clause if no specific parameter type is identified.
     fn build_session_set_parameter_clause(cst: &SessionSetParameterClauseContextAll) -> GqlResult<SessionSetParameterClause> {
-        let span = Self::extract_span(cst);
-
-        if let Some(graph_param) = cst.sessionSetGraphParameterClause() {
-            let typed = Self::required(graph_param.optTypedGraphInitializer(), "session graph initializer")?;
-            let initializer = Self::required(typed.graphInitializer(), "session graph initializer value")?;
-            let graph = Self::required(initializer.graphExpression(), "session graph initializer expression")?;
-            return Ok(SessionSetParameterClause {
-                kind: SessionSetParameterKind::Graph {
-                    property_graph_keyword: graph_param.PROPERTY().is_some(),
+        let (name, declared_type, initializer) = if let Some(graph) = cst.sessionSetGraphParameterClause() {
+            let typed = Self::required(graph.optTypedGraphInitializer(), "session graph initializer")?;
+            let initializer = Self::required(
+                typed.graphInitializer().and_then(|initializer| initializer.graphExpression()),
+                "session graph expression",
+            )?;
+            let declared_type = typed.graphReferenceValueType().map(|value_type| {
+                Ok(Self::build_session_parameter_type(
+                    Self::build_graph_reference_type(&value_type)?, Self::extract_span(&*value_type), typed.typed().as_deref(),
+                ))
+            }).transpose()?;
+            (
+                graph.sessionSetParameterName(),
+                declared_type,
+                SessionParameterInitializer::Graph {
+                    property_graph_keyword: graph.PROPERTY().is_some(),
+                    expression: Self::build_graph_expression(&initializer)?,
                 },
-                parameter_name: graph_param
-                    .sessionSetParameterName()
-                    .map(|name| Self::build_session_set_parameter_name(&name))
-                    .unwrap_or(SessionSetParameterName {
-                        if_not_exists: false,
-                        parameter_specification: String::new(),
-                        span: span.clone(),
-                    }),
-                initializer: Some(typed.get_text()),
-                graph_initializer: Some(Self::build_graph_expression(&graph)?),
-                value_initializer: None,
-                binding_table_initializer: None,
-            });
-        }
-
-        if let Some(table_param) = cst.sessionSetBindingTableParameterClause() {
-            let typed = Self::required(table_param.optTypedBindingTableInitializer(), "session table initializer")?;
-            let initializer = Self::required(typed.bindingTableInitializer(), "session table initializer value")?;
-            let table = Self::required(initializer.bindingTableExpression(), "session table initializer expression")?;
-            return Ok(SessionSetParameterClause {
-                kind: SessionSetParameterKind::BindingTable {
-                    binding_keyword: table_param.BINDING().is_some(),
+            )
+        } else if let Some(table) = cst.sessionSetBindingTableParameterClause() {
+            let typed = Self::required(table.optTypedBindingTableInitializer(), "session table initializer")?;
+            let initializer = Self::required(
+                typed.bindingTableInitializer().and_then(|initializer| initializer.bindingTableExpression()),
+                "session binding table expression",
+            )?;
+            let declared_type = typed.bindingTableReferenceValueType().map(|value_type| {
+                Ok(Self::build_session_parameter_type(
+                    Self::build_binding_table_reference_type(&value_type)?, Self::extract_span(&*value_type), typed.typed().as_deref(),
+                ))
+            }).transpose()?;
+            (
+                table.sessionSetParameterName(),
+                declared_type,
+                SessionParameterInitializer::BindingTable {
+                    binding_keyword: table.BINDING().is_some(),
+                    expression: Self::build_binding_table_expression(&initializer)?,
                 },
-                parameter_name: table_param
-                    .sessionSetParameterName()
-                    .map(|name| Self::build_session_set_parameter_name(&name))
-                    .unwrap_or(SessionSetParameterName {
-                        if_not_exists: false,
-                        parameter_specification: String::new(),
-                        span: span.clone(),
-                    }),
-                initializer: Some(typed.get_text()),
-                graph_initializer: None,
-                value_initializer: None,
-                binding_table_initializer: Some(Self::build_binding_table_expression(&table)?),
-            });
-        }
+            )
+        } else {
+            let value = Self::required(cst.sessionSetValueParameterClause(), "session value parameter clause")?;
+            let typed = Self::required(value.optTypedValueInitializer(), "session value initializer")?;
+            let initializer = Self::required(
+                typed.valueInitializer().and_then(|initializer| initializer.valueExpression()),
+                "session value expression",
+            )?;
+            let declared_type = typed.valueType().map(|value_type| {
+                Ok(Self::build_session_parameter_type(
+                    Self::build_value_type(&value_type)?, Self::extract_span(&*value_type), typed.typed().as_deref(),
+                ))
+            }).transpose()?;
+            (
+                value.sessionSetParameterName(),
+                declared_type,
+                SessionParameterInitializer::Value {
+                    expression: Self::build_expression_from_context(&initializer)?,
+                    span: Self::extract_span(&*initializer),
+                },
+            )
+        };
 
-        if let Some(value_param) = cst.sessionSetValueParameterClause() {
-            return Ok(SessionSetParameterClause {
-                kind: SessionSetParameterKind::Value,
-                parameter_name: value_param
-                    .sessionSetParameterName()
-                    .map(|name| Self::build_session_set_parameter_name(&name))
-                    .unwrap_or(SessionSetParameterName {
-                        if_not_exists: false,
-                        parameter_specification: String::new(),
-                        span: span.clone(),
-                    }),
-                initializer: value_param.optTypedValueInitializer().map(|init| init.get_text()),
-                graph_initializer: None,
-                value_initializer: None,
-                binding_table_initializer: None,
-            });
-        }
-
-        Self::parse_error("CST not valid: missing SESSION SET parameter kind")
+        let name = Self::required(name, "session parameter name")?;
+        let parameter = Self::required(name.sessionParameterSpecification(), "session parameter reference")?;
+        Ok(SessionSetParameterClause {
+            parameter_name: SessionSetParameterName {
+                if_not_exists: name.IF().is_some(),
+                parameter: Self::build_session_parameter_reference(&parameter)?,
+                span: Self::extract_span(&*name),
+            },
+            declared_type,
+            initializer,
+            span: Self::extract_span(cst),
+        })
     }
 
-    /// Builds a SessionSetParameterName from a SessionSetParameterNameContext, extracting the parameter specification and IF NOT EXISTS flag from the CST to construct the corresponding AST node. It performs validation to ensure that the expected structure of the CST is present and returns a default parameter name if no specific information is identified.
-    fn build_session_set_parameter_name(cst: &SessionSetParameterNameContextAll) -> SessionSetParameterName {
-        let span = Self::extract_span(cst);
-
-        SessionSetParameterName {
-            if_not_exists: cst.IF().is_some() && cst.NOT().is_some() && cst.EXISTS().is_some(),
-            parameter_specification: cst
-                .sessionParameterSpecification()
-                .map(|spec| spec.get_text())
-                .unwrap_or_default(),
-            span: span.clone(),
-        }
+    fn build_session_parameter_type(value_type: ValueType, mut span: Span, marker: Option<&TypedContextAll>) -> SessionParameterType {
+        let marker = marker.map(|marker| {
+            let marker_span = Self::extract_span(marker);
+            span.start_line = marker_span.start_line;
+            span.start_col = marker_span.start_col;
+            if marker.DOUBLE_COLON().is_some() { PropertyTypeMarker::DoubleColon } else { PropertyTypeMarker::Typed }
+        });
+        SessionParameterType { value_type, marker, span }
     }
 
-    pub(super) fn build_session_reset_clause(cst: &SessionResetCommandContextAll) -> Option<SessionResetClause> {
-        let args = cst.sessionResetArguments()?;
+    fn build_session_parameter_reference(cst: &SessionParameterSpecificationContextAll) -> GqlResult<SessionParameterReference> {
+        let token = cst.get_text();
+        let name = token.strip_prefix('$').ok_or_else(|| Self::parse_err("Invalid session parameter reference".into()))?;
+        Ok(SessionParameterReference { name: Self::identifier_text(name), span: Self::extract_span(cst) })
+    }
+
+    pub(super) fn build_session_reset_clause(cst: &SessionResetCommandContextAll) -> GqlResult<SessionResetClause> {
+        let Some(args) = cst.sessionResetArguments() else {
+            return Ok(SessionResetClause { target: SessionResetTarget::Unspecified, span: Self::extract_span(cst) });
+        };
 
         let target = if args.PARAMETERS().is_some() || args.CHARACTERISTICS().is_some() {
             SessionResetTarget::ParametersOrCharacteristics {
@@ -277,40 +289,18 @@ impl GQLAstBuilder {
         } else if args.SCHEMA().is_some() {
             SessionResetTarget::Schema
         } else if args.GRAPH().is_some() {
-            SessionResetTarget::Graph {
-                property_graph_keyword: args.PROPERTY().is_some(),
-            }
-        } else if args.TIME().is_some() && args.ZONE().is_some() {
+            SessionResetTarget::Graph { property_graph_keyword: args.PROPERTY().is_some() }
+        } else if args.TIME().is_some() {
             SessionResetTarget::TimeZone
         } else {
+            let parameter = Self::required(args.sessionParameterSpecification(), "reset parameter reference")?;
             SessionResetTarget::Parameter {
                 has_parameter_keyword: args.PARAMETER().is_some(),
-                parameter_specification: args
-                    .sessionParameterSpecification()
-                    .map(|spec| spec.get_text())
-                    .unwrap_or_default(),
+                parameter: Self::build_session_parameter_reference(&parameter)?,
             }
         };
 
-        Some(SessionResetClause { target })
-    }
-
-    /// Builds a TransactionMode from a StartTransactionCommandContext by examining the transaction characteristics specified in the CST and determining if a transaction mode (read-only, read-write) is explicitly defined. It checks for the presence of specific CST patterns that correspond to each transaction mode and returns the appropriate TransactionMode variant if a match is found, or None if no explicit transaction mode is defined.
-    pub(super) fn build_transaction_mode_from_start_command(cst: &StartTransactionCommandContextAll) -> Option<TransactionMode> {
-        let characteristics = cst.transactionCharacteristics()?;
-
-        for mode in characteristics.transactionMode_all() {
-            if let Some(access_mode) = mode.transactionAccessMode() {
-                if access_mode.READ().is_some() && access_mode.ONLY().is_some() {
-                    return Some(TransactionMode::ReadOnly);
-                }
-                if access_mode.READ().is_some() && access_mode.WRITE().is_some() {
-                    return Some(TransactionMode::ReadWrite);
-                }
-            }
-        }
-
-        None
+        Ok(SessionResetClause { target, span: Self::extract_span(&*args) })
     }
 
     /// Build a Query-like Statement from a LinearDataModifyingStatementContext, handling specific cases where certain data modifying statements are represented as queries in the AST for compatibility reasons. It checks for the presence of specific CST patterns that correspond to these special cases and constructs the corresponding Query AST nodes if a match is found, returning None if the LinearDataModifyingStatement does not match any of the special cases.

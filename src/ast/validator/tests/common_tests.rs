@@ -311,7 +311,7 @@ pub(crate) fn object(parent: Option<&str>, name: &str) -> CatalogObjectName {
 }
 
 pub(crate) fn reset(target: SessionResetTarget) -> SessionResetClause {
-    SessionResetClause { target }
+    SessionResetClause { target, span: span() }
 }
 
 pub(crate) fn yield_item(column_name: &str, alias: Option<&str>) -> YieldItem {

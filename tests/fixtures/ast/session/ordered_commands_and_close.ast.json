@@ -8,7 +8,13 @@
               "Set": {
                 "clause": {
                   "Schema": {
-                    "schema_reference": "CURRENT_SCHEMA"
+                    "schema_reference": "Current",
+                    "schema_span": {
+                      "end_col": 33,
+                      "end_line": 1,
+                      "start_col": 19,
+                      "start_line": 1
+                    }
                   }
                 },
                 "span": {
@@ -22,6 +28,12 @@
             {
               "Reset": {
                 "clause": {
+                  "span": {
+                    "end_col": 19,
+                    "end_line": 2,
+                    "start_col": 14,
+                    "start_line": 2
+                  },
                   "target": {
                     "Graph": {
                       "property_graph_keyword": false
@@ -38,7 +50,15 @@
             },
             {
               "Reset": {
-                "clause": null,
+                "clause": {
+                  "span": {
+                    "end_col": 13,
+                    "end_line": 3,
+                    "start_col": 0,
+                    "start_line": 3
+                  },
+                  "target": "Unspecified"
+                },
                 "span": {
                   "end_col": 13,
                   "end_line": 3,

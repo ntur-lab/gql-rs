@@ -36,6 +36,25 @@ inline calls.
 A `StatementBlock` has one initial statement and a list of explicit `NextContinuation`
 nodes. Each continuation carries its own optional `YIELD`, target statement, and span.
 
+### Session commands and transaction characteristics
+
+`SessionActivity.commands` keeps commands in source order. A bare
+`SESSION RESET` has target `SessionResetTarget::Unspecified`. Explicit
+`PARAMETERS` and `CHARACTERISTICS` preserve whether `ALL` was written.
+Specific parameter resets preserve whether `PARAMETER` was written.
+
+A `SessionSetParameterClause` has a parameter name, an optional declared type,
+and one typed initializer variant for graph, binding table, or value. The
+declared type retains its marker (`TYPED` or `::`) and nullability.
+`SESSION SET SCHEMA` uses `SchemaReference`, and time zones hold the decoded
+literal value and its span.
+
+`StartTransactionCommand.characteristics` replaces its previous `mode`
+field. It preserves every written characteristic and span. Use
+`start.access_mode()` to read the access mode of a validated command. The
+declared mode and the body's derived `transaction_intent()` serve separate
+purposes.
+
 ### Migrating from 0.0.x
 
 - The signatures of `parse` and `analyze` still return `QueryAST`.
