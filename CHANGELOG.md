@@ -38,6 +38,10 @@ published in the repository's GitHub Discussions.
   payloads for arguments, captures, bodies, and results. Session parameters
   carry typed initializers, reset targets are preserved, and transaction starts
   expose ordered characteristics.
+- **Breaking (Rust AST and JSON).** `MatchClause` is an enum.
+  `MatchClause::Required` holds one graph pattern and `MatchClause::Optional`
+  holds the ordered matches of an `OPTIONAL` block. A plain `OPTIONAL MATCH`
+  is an `Optional` with one `Required` match inside.
 - **Breaking (behavior).** Catalog statements that the builder cannot represent
   return a parse error instead of `CatalogStatement::Raw`.
 - Aligned the repository’s contribution and governance documents with NTUR LAB’s policies, including the Code of Conduct, `CONTRIBUTING.md`, and the Contributor License Agreement (CLA).
@@ -49,9 +53,9 @@ published in the repository's GitHub Discussions.
 
 ### Fixed
 
-- **Optional match blocks (breaking Rust AST and JSON).** An `OPTIONAL` block
-  preserves its ordered matches as one optional unit. A plain `OPTIONAL MATCH`
-  uses the same structure with one required match inside.
+- **Optional match blocks.** `OPTIONAL { MATCH ... MATCH ... }` is no longer
+  flattened into separate optional matches. The block stays one optional unit:
+  if any of its matches fails, every binding introduced in the block is null.
 - **Quantified groups.** A quantifier after a parenthesized group, as in
   `(a) (-[r]->(b)){1,3}`, applies to the whole group instead of being moved onto
   its edge. `(a)-[r]->{1,3}(b)` still quantifies the edge only.
