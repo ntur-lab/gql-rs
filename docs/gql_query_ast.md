@@ -38,6 +38,27 @@ nodes. Each continuation carries its own optional `YIELD`, target statement, and
 For a program with one unadorned statement, `ast.single_statement()` provides
 direct access to it.
 
+Every program without session commands is a `TransactionActivity`, even when it
+does not start a transaction explicitly. A plain query is a
+`TransactionActivity::WithBody` with `start: None` and `end: None`: the
+transaction is the implicit one in which the query runs.
+
+Example: `MATCH (n:Person) RETURN n.name AS name NEXT RETURN count(name) AS total`
+
+```text
+ProgramBody::Activity
+└── activity: Transaction(WithBody { start: None, end: None })
+    └── body: ProcedureBody
+        └── statements: StatementBlock
+            ├── first: Statement::Query(Basic(QueryClauses))
+            │   ├── pipeline: [Match]
+            │   └── result_statement: Return [n.name AS name]
+            └── continuations: [NextContinuation]
+                └── statement: Statement::Query(Basic(QueryClauses))
+                    ├── pipeline: []
+                    └── result_statement: Return [COUNT(name) AS total]
+```
+
 ## Session and transaction commands
 
 `SessionActivity.commands` keeps commands in source order. A bare
@@ -51,11 +72,33 @@ declared type retains its marker (`TYPED` or `::`) and nullability.
 `SESSION SET SCHEMA` uses `SchemaReference`, and time zones hold the decoded
 literal value and its span.
 
+Example: `SESSION SET VALUE $limit = 10`
+
+```text
+ProgramBody::Activity
+└── activity: Session(SessionActivity)
+    └── commands: [Set]
+        └── clause: Parameter(SessionSetParameterClause)
+            ├── parameter_name: limit
+            └── initializer: Value(Literal::Integer(10))
+```
+
 `StartTransactionCommand.characteristics` preserves every written
 characteristic and span. Use
 `start.access_mode()` to read the access mode of a validated command. The
 declared mode and the body's derived `transaction_intent()` serve separate
 purposes.
+
+Example: `START TRANSACTION READ ONLY MATCH (n) RETURN n COMMIT`
+
+```text
+ProgramBody::Activity
+└── activity: Transaction(WithBody)
+    ├── start: StartTransactionCommand
+    │   └── characteristics: [AccessMode(ReadOnly)]
+    ├── body: ProcedureBody (MATCH (n) RETURN n)
+    └── end: Commit
+```
 
 ## Catalog/DDL Area
 
@@ -118,6 +161,16 @@ produces `Match` and `Insert` entries in the serialized statement's
 `Query.Basic.pipeline` array. Read an explicit `RETURN` or `FINISH` from
 `result_statement`, which is `null` in JSON when omitted.
 
+Example: `MATCH (a:Person) INSERT (a)-[:KNOWS]->(:Person {name: 'Ann'}) RETURN a`
+
+```text
+Statement::Query(Basic(QueryClauses))
+├── pipeline
+│   ├── Match   (a:Person)
+│   └── Insert  (a)-[:KNOWS]->(:Person {name: 'Ann'})
+└── result_statement: Return [a]
+```
+
 `Query::Nested` carries a nested query's procedure body, and
 `Statement::Nested` carries a nested data procedure. Source `NEXT` appears in
 `StatementBlock.continuations`.
@@ -166,6 +219,17 @@ starts with no caller bindings, and `CALL (x)` imports only `x` with its type.
 Inline calls expose the body's projected output. The current grammar provides
 an explicit `YIELD` clause only for named calls.
 
+Example: `MATCH (p:Person) CALL (p) { MATCH (p)-[:KNOWS]->(f) RETURN count(f) AS friends } RETURN p, friends`
+
+```text
+pipeline
+├── Match  (p:Person)
+└── Call(CallClause::Inline(InlineProcedureCall))
+    ├── captures: [p]
+    └── body: ProcedureBody
+        └── MATCH (p)-[:KNOWS]->(f) RETURN count(f) AS friends
+```
+
 A named call requires runtime resolution of its signature and effects.
 `TransactionIntent::Unknown` identifies that uncertainty when no write is
 already known. Its `requires_write_tx()` is conservative until the caller can
@@ -198,6 +262,17 @@ negation and quantification.
   `FILTER` or a separate `SELECT` predicate still has its own representation.
 - Traverse grouped and quantified nodes recursively. A quantifier after a group
   belongs to the group operand, whose edges keep their own quantifiers.
+  The two forms below are different patterns:
+
+  ```text
+  (a)-[r:KNOWS]->{1,3}(b)        Edge { id: r, quantifier: Range { min: 1, max: 3 } }
+                                 the quantifier repeats the edge only
+
+  (a) (-[r:KNOWS]->(b)){1,3}     Quantified(QuantifiedPath {
+                                   operand: Group(-[r:KNOWS]->(b)),
+                                   quantifier: Range { min: 1, max: 3 } })
+                                 the quantifier repeats the whole group, node included
+  ```
 - `PathQuantifier::AtLeast(0)` represents `*` and `{0,}`. Finite quantifiers
   retain their explicit bounds.
 - Read simplified paths from `PatternElement::Simplified`. A multihop

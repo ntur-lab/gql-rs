@@ -77,7 +77,7 @@ as string-literal arguments are listed among the arguments (`NORMALIZE`'s normal
 | `OCTET_LENGTH` | Byte string | OCTET_LENGTH | 1 | byte string | — | INTEGER | Complete |
 | `LEFT` | Character or byte string | LEFT | 2 | string or byte string, non-negative integer | — | STRING or BYTES (as argument 1) | Complete |
 | `RIGHT` | Character or byte string | RIGHT | 2 | string or byte string, non-negative integer | — | STRING or BYTES (as argument 1) | Complete |
-| `TRIM` | Character or byte string | TRIM | 1–3 | String form takes [spec] [char] source. List form takes a list and a non-negative integer. | — | STRING/BYTES, or the list type | Partial — some forms share the same argument shape |
+| `TRIM` | Character or byte string | TRIM | 1–3 | String form takes [spec] [char] source. List form takes a list and a non-negative integer. | — | STRING/BYTES, or the list type | Partial — `TRIM(spec FROM source)` and `TRIM('x' FROM source)` share one argument shape |
 | `SIZE` | List | SIZE | 1 | list, string, path or binding table | — | INTEGER | Complete |
 | `CARDINALITY` | List | CARDINALITY | 1 | list, string, path or binding table | — | INTEGER | Complete |
 | `ELEMENTS` | Path | ELEMENTS | 1 | path | — | LIST<ANY> | Complete |

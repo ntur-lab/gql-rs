@@ -5,7 +5,10 @@ All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0]
+## [0.1.0] - 2026-12-10
+
+This release changes the Rust AST and its JSON form. A migration guide from 0.0.x is
+published in the repository's GitHub Discussions.
 
 ### Added
 
@@ -35,7 +38,22 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   payloads for arguments, captures, bodies, and results. Session parameters
   carry typed initializers, reset targets are preserved, and transaction starts
   expose ordered characteristics.
+- **Breaking (behavior).** Catalog statements that the builder cannot represent
+  return a parse error instead of `CatalogStatement::Raw`.
 - Aligned the repository’s contribution and governance documents with NTUR LAB’s policies, including the Code of Conduct, `CONTRIBUTING.md`, and the Contributor License Agreement (CLA).
+
+### Removed
+
+- **Breaking (Rust AST and JSON).** `CatalogStatement::Raw`, the text fallback for
+  unmapped catalog statements.
+
+### Fixed
+
+- **Quantified groups.** A quantifier after a parenthesized group, as in
+  `(a) (-[r]->(b)){1,3}`, applies to the whole group instead of being moved onto
+  its edge. `(a)-[r]->{1,3}(b)` still quantifies the edge only.
+- **`NEXT YIELD`.** A `YIELD` column that the previous statement does not return
+  is rejected when that statement's output is known.
 
 ## [0.0.6] - 2026-12-02
 

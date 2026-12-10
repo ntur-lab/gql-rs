@@ -23,6 +23,8 @@
 - **Typed Rust AST.** Preserves complete programs, structured graph patterns, and the order of read and mutation clauses in a single pipeline.
 - **Semantic validation.** Checks variable scope, type compatibility, built-in function signatures, and graph-pattern constraints.
 - **Diagnostics and serialization.** AST nodes and errors carry source spans. The public AST and diagnostic types support Serde.
+- **Stateless and stateful APIs.** One-shot analysis with `parse()` and `analyze()`, or `DefaultGQLQueryAnalyzer` to keep the last successful query and its AST.
+- **Compatibility.** Verified against all 558 scenarios of the GQL Technology Compatibility Kit (TCK).
 
 ## Installation
 
