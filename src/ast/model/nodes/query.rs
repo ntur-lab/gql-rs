@@ -21,14 +21,16 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use super::*;
-use crate::ast::model::Span;
+use crate::ast::model::{CatalogObjectReference, GraphExpression, ProcedureBody, Span};
 use serde::{Deserialize, Serialize};
 
 /// Represents a GQL query statement.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Query {
-    /// Basic single-pipeline query.
-    Basic(BasicQuery),
+    /// Single ordered data-access pipeline.
+    Basic(QueryClauses),
+    /// Query in a nested procedure scope.
+    Nested(NestedQuery),
     /// Set operation between two queries.
     SetOperation(SetOperation),
 }
@@ -38,24 +40,33 @@ impl Query {
     pub fn transaction_intent(&self) -> TransactionIntent {
         match self {
             Query::Basic(basic) => basic.transaction_intent(),
+            Query::Nested(nested) => nested.graph_expression.as_ref()
+                .map_or(TransactionIntent::ReadOnly, GraphExpression::transaction_intent)
+                .merge(nested.body.transaction_intent()),
             Query::SetOperation(set_op) => set_op.transaction_intent(),
         }
     }
 }
 
-/// Represents a basic query,
-/// consisting of a sequence of query steps followed by a terminal result statement.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BasicQuery {
-    /// Ordered query pipeline steps.
-    pub pipeline: Vec<QueryStep>,
-    /// Terminal result-producing statement.
-    pub result_statement: PrimitiveResultStatement,
+pub struct NestedQuery {
+    pub body: Box<ProcedureBody>,
+    pub graph_expression: Option<GraphExpression>,
+    pub span: Span,
+}
+
+/// Ordered read and mutation clauses, with an optional terminal result.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueryClauses {
+    /// Clauses in source order.
+    pub pipeline: Vec<QueryClause>,
+    /// Explicit terminal result, when present.
+    pub result_statement: Option<PrimitiveResultStatement>,
     /// Source range covered by this AST node.
     pub span: Span,
 }
 
-impl BasicQuery {
+impl QueryClauses {
     /// Aggregates transaction requirements from all pipeline/query parts.
     pub fn transaction_intent(&self) -> TransactionIntent {
         let mut intent = TransactionIntent::ReadOnly;
@@ -67,13 +78,15 @@ impl BasicQuery {
             }
         }
 
-        intent.merge(self.result_statement.transaction_intent())
+        intent.merge(self.result_statement.as_ref().map_or(
+            TransactionIntent::ReadOnly, PrimitiveResultStatement::transaction_intent,
+        ))
     }
 }
 
-/// Represents a step in the execution pipeline of a GQL query.
+/// A clause in an ordered GQL data-access pipeline.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum QueryStep {
+pub enum QueryClause {
     /// MATCH step.
     Match(MatchClause),
     /// LET step.
@@ -89,24 +102,35 @@ pub enum QueryStep {
     /// CALL step.
     Call(CallClause),
     /// USE GRAPH step.
-    UseGraph(GraphExpressionClause),
+    UseGraph(GraphExpression),
     /// Nested subquery step.
     FromSubquery(Box<Query>),
+    Insert(InsertStatement),
+    Set(SetStatement),
+    Remove(RemoveStatement),
+    Delete(DeleteStatement),
+    /// CALL parsed in a data-modifying grammar alternative.
+    DataModifyingCall(CallClause),
 }
 
-impl QueryStep {
+impl QueryClause {
     /// Returns the transaction requirement introduced by this query step.
     pub fn transaction_intent(&self) -> TransactionIntent {
         match self {
-            QueryStep::Match(_) => TransactionIntent::ReadOnly,
-            QueryStep::Let(_) => TransactionIntent::ReadOnly,
-            QueryStep::Filter(_) => TransactionIntent::ReadOnly,
-            QueryStep::Having(_) => TransactionIntent::ReadOnly,
-            QueryStep::For(_) => TransactionIntent::ReadOnly,
-            QueryStep::Page(_) => TransactionIntent::ReadOnly,
-            QueryStep::Call(call) => call.transaction_intent(),
-            QueryStep::UseGraph(_) => TransactionIntent::ReadOnly,
-            QueryStep::FromSubquery(query) => query.transaction_intent(),
+            QueryClause::Insert(statement) => statement.transaction_intent(),
+            QueryClause::Set(statement) => statement.transaction_intent(),
+            QueryClause::Remove(statement) => statement.transaction_intent(),
+            QueryClause::Delete(statement) => statement.transaction_intent(),
+            QueryClause::DataModifyingCall(call) => TransactionIntent::DataWrite.merge(call.transaction_intent()),
+            QueryClause::Match(clause) => clause.transaction_intent(),
+            QueryClause::Let(statement) => statement.transaction_intent(),
+            QueryClause::Filter(filter) => filter.condition.transaction_intent(),
+            QueryClause::Having(filter) => filter.condition.transaction_intent(),
+            QueryClause::For(clause) => clause.expression.transaction_intent(),
+            QueryClause::Page(clause) => clause.transaction_intent(),
+            QueryClause::Call(call) => call.transaction_intent(),
+            QueryClause::UseGraph(graph) => graph.transaction_intent(),
+            QueryClause::FromSubquery(query) => query.transaction_intent(),
         }
     }
 }
@@ -137,7 +161,17 @@ impl PrimitiveResultStatement {
     pub fn transaction_intent(&self) -> TransactionIntent {
         match self {
             PrimitiveResultStatement::Finish { .. } => TransactionIntent::ReadOnly,
-            PrimitiveResultStatement::Return { .. } => TransactionIntent::ReadOnly,
+            PrimitiveResultStatement::Return { return_clause, page_clause, .. } => {
+                let projection = match &return_clause.projection {
+                    ReturnProjection::Wildcard => TransactionIntent::ReadOnly,
+                    ReturnProjection::Items(items) => TransactionIntent::combine(items.iter().map(|item| {
+                        item.expression.transaction_intent()
+                    })),
+                };
+                projection.merge(page_clause.as_deref().map_or(
+                    TransactionIntent::ReadOnly, OrderByAndPageStatement::transaction_intent,
+                ))
+            }
         }
     }
 }
@@ -151,6 +185,12 @@ pub struct OrderByAndPageStatement {
     pub limit_clause: Option<LimitClause>,
     /// Source range covered by this AST node.
     pub span: Span,
+}
+
+impl OrderByAndPageStatement {
+    fn transaction_intent(&self) -> TransactionIntent {
+        self.order_clause.as_ref().map_or(TransactionIntent::ReadOnly, OrderClause::transaction_intent)
+    }
 }
 
 /// Represents a CALL statement in a data/query pipeline.
@@ -169,32 +209,64 @@ impl CallStatement {
     }
 }
 
-/// Represents a CALL clause in a GQL query.
+/// Procedure call payload shared by query, mutation, and catalog statements.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CallClause {
-    /// Called procedure name.
-    pub procedure_name: String,
-    /// Procedure arguments.
-    pub arguments: Vec<Expression>,
+pub enum CallClause {
+    Named(NamedProcedureCall),
+    Inline(InlineProcedureCall),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NamedProcedureCall {
+    pub reference: ProcedureReference,
+    pub arguments: Vec<ProcedureArgument>,
     /// Optional YIELD clause.
     pub yield_items: Option<YieldClause>,
-    /// True when OPTIONAL keyword is present.
     pub is_optional: bool,
-    /// Optional legacy/debug payload for inline CALL body text.
-    /// The authoritative semantic representation is inline_procedure_statement.
-    pub inline_procedure_body: Option<String>,
-    /// Structured inline procedure statement, as defined by nestedProcedureSpecification.
-    pub inline_procedure_statement: Option<Box<Statement>>,
-    /// Source range covered by this AST node.
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ProcedureReference {
+    Catalog(CatalogObjectReference),
+    Parameter { name: String, span: Span },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProcedureArgument {
+    pub expression: Expression,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InlineProcedureCall {
+    /// Omitted for inherited scope. An empty capture list excludes all caller bindings.
+    pub captures: Option<ProcedureCaptureScope>,
+    pub body: Box<ProcedureBody>,
+    pub is_optional: bool,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProcedureCaptureScope {
+    pub bindings: Vec<ProcedureCapture>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProcedureCapture {
+    pub name: String,
     pub span: Span,
 }
 
 impl CallClause {
-    /// Inline procedure body can force write mode when it contains mutations.
+    /// Derives known effects from the inline body or named-call arguments.
     pub fn transaction_intent(&self) -> TransactionIntent {
-        match &self.inline_procedure_statement {
-            Some(statement) => statement.transaction_intent(),
-            None => TransactionIntent::ReadOnly,
+        match self {
+            Self::Inline(call) => call.body.transaction_intent(),
+            Self::Named(call) => TransactionIntent::Unknown.merge(TransactionIntent::combine(
+                call.arguments.iter().map(|argument| argument.expression.transaction_intent()),
+            )),
         }
     }
 }
@@ -222,7 +294,9 @@ pub struct SetOperation {
 impl SetOperation {
     /// A set operation requires the strongest mode across both branches.
     pub fn transaction_intent(&self) -> TransactionIntent {
-        self.left.transaction_intent().merge(self.right.transaction_intent())
+        self.left.transaction_intent().merge(self.right.transaction_intent()).merge(
+            self.order_clause.as_ref().map_or(TransactionIntent::ReadOnly, OrderClause::transaction_intent),
+        )
     }
 }
 
@@ -258,6 +332,12 @@ pub struct LetStatement {
     pub variable_definitions: Vec<VariableDefinition>,
     /// Source range covered by this AST node.
     pub span: Span,
+}
+
+impl LetStatement {
+    pub(crate) fn transaction_intent(&self) -> TransactionIntent {
+        TransactionIntent::combine(self.variable_definitions.iter().map(|definition| definition.expression.transaction_intent()))
+    }
 }
 
 /// Represents a variable definition in a LET statement.

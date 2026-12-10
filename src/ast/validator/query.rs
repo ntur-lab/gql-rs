@@ -23,25 +23,31 @@
 use super::*;
 
 /// Function to validate a query, ensuring that all components of the query are structurally and semantically correct according to the rules of the query language. This function recursively validates each part of the query, including MATCH clauses, LET statements, FILTER conditions, HAVING conditions, FOR clauses, pagination clauses, CALL clauses, and subqueries. It also manages the scope of declared variables to ensure that all references are valid and that there are no naming conflicts.
-pub(super) fn validate_basic_query(basic: &BasicQuery, declared_variables: &mut HashSet<String>) -> Result<HashSet<String>, GqlError> {
+pub(super) fn validate_query_clauses(basic: &QueryClauses, scope: &mut SemanticContext) -> Result<QueryOutput, GqlError> {
     for step in &basic.pipeline {
         match step {
-            QueryStep::Match(match_clause) => {
-                validate_match_clause(match_clause, declared_variables)?;
+            QueryClause::Insert(insert) => validate_insert_statement(insert, scope)?,
+            QueryClause::Set(set) => validate_set_items(&set.items, scope)?,
+            QueryClause::Remove(remove) => validate_remove_items(&remove.remove_clause, scope)?,
+            QueryClause::Delete(delete) => {
+                for expression in &delete.delete_clause.expressions {
+                    scope.validate(expression)?;
+                }
             }
-            QueryStep::Let(let_stmt) => {
-                validate_let_statement(let_stmt, declared_variables)?;
+            QueryClause::Match(match_clause) => {
+                validate_match_clause(match_clause, scope)?;
             }
-            QueryStep::Filter(filter_clause) => {
-                validate_expression(&filter_clause.condition, declared_variables)?;
-                validate_predicate_condition_type(&filter_clause.condition, declared_variables, "WHERE/FILTER")?;
+            QueryClause::Let(let_stmt) => {
+                validate_let_statement(let_stmt, scope)?;
+            }
+            QueryClause::Filter(filter_clause) => {
+                validate_condition(&filter_clause.condition, scope, "WHERE/FILTER", &filter_clause.span)?;
                 check_no_aggregates_in_where(&filter_clause.condition)?;
             }
-            QueryStep::Having(having_clause) => {
-                validate_expression(&having_clause.condition, declared_variables)?;
-                validate_predicate_condition_type(&having_clause.condition, declared_variables, "HAVING")?;
+            QueryClause::Having(having_clause) => {
+                validate_condition(&having_clause.condition, scope, "HAVING", &having_clause.span)?;
             }
-            QueryStep::For(for_clause) => {
+            QueryClause::For(for_clause) => {
                 let var_name = for_clause.variable.trim();
                 if var_name.is_empty() {
                     return Err(validation_err(
@@ -49,8 +55,12 @@ pub(super) fn validate_basic_query(basic: &BasicQuery, declared_variables: &mut 
                         Some(&for_clause.span.clone()),
                     ));
                 }
-                validate_expression(&for_clause.expression, declared_variables)?;
-                declared_variables.insert(var_name.to_string());
+                scope.validate(&for_clause.expression)?;
+                let item = match scope.infer(&for_clause.expression) {
+                    Some(TypeSpec::List { element_type, .. }) => Symbol::declared(&element_type, &for_clause.span),
+                    _ => Symbol::new(None, None, &for_clause.span),
+                };
+                scope.bind(var_name, item);
 
                 if let Some(ordinality_or_offset_var) = &for_clause.ordinality_or_offset_variable {
                     let ord_var = ordinality_or_offset_var.trim();
@@ -60,52 +70,55 @@ pub(super) fn validate_basic_query(basic: &BasicQuery, declared_variables: &mut 
                             Some(&for_clause.span.clone()),
                         ));
                     }
-                    declared_variables.insert(ord_var.to_string());
+                    if ord_var == var_name {
+                        return Err(validation_err("FOR ordinality/offset duplicates its iteration variable", Some(&for_clause.span)));
+                    }
+                    scope.bind(ord_var, Symbol::new(Some(TypeSpec::integer()), Some(false), &for_clause.span));
                 }
             }
-            QueryStep::Page(page_stmt) => {
+            QueryClause::Page(page_stmt) => {
                 if let Some(order_clause) = &page_stmt.order_clause {
-                    validate_order_clause(order_clause, declared_variables, None)?;
+                    validate_typed_order_clause(order_clause, scope)?;
                 }
                 if let Some(limit_clause) = &page_stmt.limit_clause {
                     validate_limit_clause(limit_clause)?;
                 }
             }
-            QueryStep::Call(call_clause) => {
-                validate_call_clause(call_clause, declared_variables)?;
+            QueryClause::Call(call_clause) | QueryClause::DataModifyingCall(call_clause) => {
+                validate_call_clause(call_clause, scope)?;
             }
-            QueryStep::UseGraph(graph_expr) => {
-                validate_graph_expression_clause(graph_expr)?;
+            QueryClause::UseGraph(graph_expr) => {
+                validate_graph_expression(graph_expr, scope)?;
             }
-            QueryStep::FromSubquery(from_query) => {
-                let mut nested_scope = declared_variables.clone();
-                for output_name in validate_query_output(from_query, &mut nested_scope)? {
-                    declared_variables.insert(output_name);
-                }
+            QueryClause::FromSubquery(from_query) => {
+                require_read_only_query(from_query, &basic.span)?;
+                let mut nested_scope = scope.clone();
+                let output = validate_query_output(from_query, &mut nested_scope)?;
+                scope.import(&output.bindings);
             }
         }
     }
 
     match &basic.result_statement {
-        PrimitiveResultStatement::Finish { span: _ } => {}
-        PrimitiveResultStatement::Return {
+        None | Some(PrimitiveResultStatement::Finish { .. }) => {}
+        Some(PrimitiveResultStatement::Return {
             return_clause,
             group_clause,
             page_clause,
             span: _,
-        } => {
+        }) => {
             let mut return_aliases = HashSet::new();
 
-            validate_return_clause_with_aliases(return_clause, declared_variables, &mut return_aliases)?;
+            validate_typed_return_clause_with_aliases(return_clause, scope, &mut return_aliases)?;
 
             if let Some(group) = group_clause {
-                validate_group_clause(group, declared_variables, &return_aliases)?;
+                validate_group_clause(group, scope.names(), &return_aliases)?;
                 validate_non_aggregated_return_variables_in_group_by(return_clause, group)?;
                 if matches!(return_clause.projection, ReturnProjection::Wildcard) {
                     let grouped: HashSet<&str> = group.keys.as_ref().into_iter().flatten()
                         .map(|key| match key { GroupKey::BindingVariable { name, .. } => name.trim() })
                         .collect();
-                    let mut variables: Vec<&String> = declared_variables.iter().collect();
+                    let mut variables: Vec<&String> = scope.names().iter().collect();
                     variables.sort();
                     for variable in variables {
                         if !grouped.contains(variable.as_str()) {
@@ -120,7 +133,9 @@ pub(super) fn validate_basic_query(basic: &BasicQuery, declared_variables: &mut 
 
             if let Some(page) = page_clause {
                 if let Some(order_clause) = &page.order_clause {
-                    validate_order_clause(order_clause, declared_variables, Some(&return_aliases))?;
+                    let mut order_scope = scope.clone();
+                    order_scope.import(&project_return(return_clause, scope).bindings);
+                    validate_typed_order_clause(order_clause, &order_scope)?;
                 }
                 if let Some(limit_clause) = &page.limit_clause {
                     validate_limit_clause(limit_clause)?;
@@ -129,164 +144,36 @@ pub(super) fn validate_basic_query(basic: &BasicQuery, declared_variables: &mut 
         }
     }
 
-    let names = match &basic.result_statement {
-        PrimitiveResultStatement::Return { return_clause, .. }
-        if matches!(return_clause.projection, ReturnProjection::Wildcard) => declared_variables.clone(),
-        _ => collect_projected_output_names_from_result(&basic.result_statement),
+    Ok(match &basic.result_statement {
+        Some(PrimitiveResultStatement::Return { return_clause, .. }) => project_return(return_clause, scope),
+        Some(PrimitiveResultStatement::Finish { .. }) => QueryOutput::finished(),
+        None => QueryOutput::empty(),
+    })
+}
+
+
+fn project_return(return_clause: &ReturnClause, scope: &SemanticContext) -> QueryOutput {
+    let ReturnProjection::Items(items) = &return_clause.projection else {
+        return QueryOutput::projected(scope.iter().map(|(name, symbol)| OutputColumn {
+            names: vec![name.to_owned()],
+            symbol: symbol.clone(),
+            explicit_alias: false,
+        }).collect());
     };
-    Ok(names)
+
+    QueryOutput::projected(items.iter().map(|item| {
+        let symbol = scope.expression_symbol(&item.expression, &item.span);
+        let names = match &item.alias {
+            Some(alias) => vec![alias.trim().to_owned()],
+            None => derive_output_names_from_expression(&item.expression),
+        };
+        OutputColumn { names, symbol, explicit_alias: item.alias.is_some() }
+    }).collect())
 }
 
 /// Function to validate a MATCH clause, ensuring that all patterns and their components are structurally and semantically correct. This includes checking that path patterns are well-formed, that any variables used are properly declared and do not conflict with each other, and that any mode-specific constraints on patterns are respected. The function also manages the scope of declared variables to ensure that they are available for subsequent query steps.
-pub(super) fn validate_match_clause(
-    clause: &MatchClause,
-    declared_variables: &mut HashSet<String>,
-) -> Result<(), GqlError> {
-    for pattern in &clause.match_clause.patterns {
-        let term_slices = path_pattern_term_slices(pattern);
-        if term_slices.is_empty() {
-            return Err(validation_err(
-                "Path pattern cannot be empty".to_string(),
-                Some(&pattern.span.clone()),
-            ));
-        }
-
-        if let Some(path_variable) = &pattern.variable {
-            let trimmed = path_variable.trim();
-            if trimmed.is_empty() {
-                return Err(validation_err(
-                    "Path variable cannot be empty".to_string(),
-                    Some(&pattern.span.clone()),
-                ));
-            } else {
-                declared_variables.insert(trimmed.to_string());
-            }
-        }
-
-        validate_path_mode_search_compatibility(pattern)?;
-        validate_path_mode_cycle_constraints(pattern)?;
-
-        for term_elements in term_slices {
-            if term_elements.is_empty() {
-                return Err(validation_err(
-                    "Path pattern cannot be empty".to_string(),
-                    Some(&pattern.span.clone()),
-                ));
-            }
-
-            for (idx, element) in term_elements.iter().enumerate() {
-                match element {
-                    PatternElement::Node(node) => validate_node(node, declared_variables)?,
-                    PatternElement::Edge(edge) => {
-                        if idx == 0 && term_elements.len() > 1 {
-                            return Err(validation_err(
-                                "Path pattern cannot start with an edge".to_string(),
-                                Some(&pattern.span.clone()),
-                            ));
-                        }
-                        validate_edge(edge, declared_variables, pattern.path_mode.as_ref())?;
-                    }
-                }
-            }
-
-            if term_elements.len() > 1 && !matches!(term_elements.last(), Some(PatternElement::Node(_))) {
-                return Err(validation_err(
-                    "Path pattern must end with a node".to_string(),
-                    Some(&pattern.span.clone()),
-                ));
-            }
-        }
-    }
-
-    if let Some(where_clause) = &clause.where_clause {
-        validate_expression(&where_clause.condition, declared_variables)?;
-        validate_predicate_condition_type(&where_clause.condition, declared_variables, "OPTIONAL MATCH WHERE")?;
-        check_no_aggregates_in_where(&where_clause.condition)?;
-    }
-    Ok(())
-}
-
-/// Helper function to extract slices of pattern elements for each alternative in a path pattern, or a single slice if there is no alternation. This allows validation logic to uniformly process each linear sequence of pattern elements regardless of whether the original pattern was defined with alternatives or not.
-pub(super) fn path_pattern_term_slices(pattern: &PathPattern) -> Vec<&[PatternElement]> {
-    if let Some(alternation) = &pattern.alternation {
-        return alternation
-            .alternatives
-            .iter()
-            .map(|elements| elements.as_slice())
-            .collect();
-    }
-
-    vec![pattern.elements.as_slice()]
-}
-
-/// Function to validate that the specified path search strategy is compatible with the path mode used in a pattern. For example, certain shortest path search strategies may not be valid when used with a WALK path mode, and this function checks for such incompatibilities and returns appropriate validation errors if they are detected.
-pub(super) fn validate_path_mode_search_compatibility(pattern: &PathPattern) -> Result<(), GqlError> {
-    let Some(path_search) = &pattern.path_search else {
-        return Ok(());
-    };
-    let Some(path_mode) = &pattern.path_mode else {
-        return Ok(());
-    };
-
-    let is_shortest_search = matches!(
-        path_search,
-        PathSearch::Shortest
-            | PathSearch::AllShortest
-            | PathSearch::AnyShortest
-            | PathSearch::CountedShortestPaths { .. }
-            | PathSearch::CountedShortestGroups { .. }
-    );
-
-    if is_shortest_search && matches!(path_mode, PathMode::Walk) {
-        return Err(validation_err(
-            "Path mode WALK is not compatible with SHORTEST path search".to_string(),
-            Some(&pattern.span.clone()),
-        ));
-    }
-
-    Ok(())
-}
-
-/// Function to validate that path patterns with SIMPLE or ACYCLIC modes do not contain immediate self-loops, which would violate the constraints of those modes. This function iterates through the pattern elements and checks for any occurrences of a node being connected to itself via an edge, and returns a validation error if such a case is found.
-pub(super) fn validate_path_mode_cycle_constraints(pattern: &PathPattern) -> Result<(), GqlError> {
-    let Some(path_mode) = &pattern.path_mode else {
-        return Ok(());
-    };
-
-    if !matches!(path_mode, PathMode::Simple | PathMode::Acyclic) {
-        return Ok(());
-    }
-
-    for term_elements in path_pattern_term_slices(pattern) {
-        for triple in term_elements.windows(3) {
-            let (PatternElement::Node(left_node), PatternElement::Edge(_), PatternElement::Node(right_node)) =
-                (&triple[0], &triple[1], &triple[2])
-            else {
-                continue;
-            };
-
-            let (Some(left_id), Some(right_id)) = (&left_node.id, &right_node.id) else {
-                continue;
-            };
-
-            let left_trimmed = left_id.trim();
-            let right_trimmed = right_id.trim();
-            if !left_trimmed.is_empty() && left_trimmed == right_trimmed {
-                return Err(validation_err(
-                    format!(
-                        "Path mode {:?} does not allow immediate self-loop on node '{}'",
-                        path_mode, left_trimmed
-                    ),
-                    Some(&pattern.span.clone()),
-                ));
-            }
-        }
-    }
-
-    Ok(())
-}
-
 /// Helper function to extract projected names from a terminal RETURN result statement.
+#[cfg(test)]
 pub(super) fn collect_projected_output_names_from_result(result: &PrimitiveResultStatement) -> HashSet<String> {
     let mut names = HashSet::new();
 
@@ -315,6 +202,12 @@ pub(super) fn collect_projected_output_names_from_result(result: &PrimitiveResul
 
 /// Helper function to derive a stable output name from a projection expression when possible.
 pub(super) fn derive_output_names_from_expression(expression: &Expression) -> Vec<String> {
+    if let Some(name) = expression.object_name_or_variable() {
+        return vec![name.to_owned()];
+    }
+    if let Some(operand) = expression.object_operand() {
+        return derive_output_names_from_expression(operand);
+    }
     match expression {
         Expression::Variable { name, span: _ } => {
             let trimmed = name.trim();
@@ -345,39 +238,10 @@ pub(super) fn derive_output_names_from_expression(expression: &Expression) -> Ve
     }
 }
 
-/// Function to validate node pattern content and register node variables into scope.
-pub(super) fn validate_node(node: &Node, declared_variables: &mut HashSet<String>) -> Result<(), GqlError> {
-    if let Some(id) = &node.id {
-        let trimmed = id.trim();
-        if trimmed.is_empty() {
-            return Err(validation_err(
-                "Node variable cannot be empty".to_string(),
-                Some(&node.span.clone()),
-            ));
-        } else {
-            declared_variables.insert(trimmed.to_string());
-        }
-    }
-
-    if let Some(labels) = &node.labels {
-        validate_expression(labels, declared_variables)?;
-    }
-
-    if let Some(properties) = &node.properties {
-        validate_property_map(properties, declared_variables)?;
-    }
-
-    if let Some(where_clause) = &node.where_clause {
-        validate_expression(where_clause, declared_variables)?;
-        validate_predicate_condition_type(where_clause, declared_variables, "Node WHERE clause")?;
-        check_no_aggregates_in_where(where_clause)?;
-    }
-    Ok(())
-}
 /// Function to validate LET definitions and updates variable scope incrementally.
 pub(super) fn validate_let_statement(
     let_statement: &LetStatement,
-    declared_variables: &mut HashSet<String>,
+    scope: &mut SemanticContext,
 ) -> Result<(), GqlError> {
     if let_statement.variable_definitions.is_empty() {
         return Err(validation_err(
@@ -405,107 +269,27 @@ pub(super) fn validate_let_statement(
             ));
         }
 
-        validate_expression(&def.expression, declared_variables)?;
-        validate_declared_variable_type(def, declared_variables, &HashMap::new())?;
-        declared_variables.insert(name.to_string());
+        validate_let_definition(def, scope)?;
     }
 
     Ok(())
 }
 
-/// Function to validate edge pattern content and register edge variables into scope.
-pub(super) fn validate_edge(
-    edge: &Edge,
-    declared_variables: &mut HashSet<String>,
-    path_mode: Option<&PathMode>,
-) -> Result<(), GqlError> {
-    validate_edge_quantifier(edge, path_mode)?;
-
-    if let Some(id) = &edge.id {
-        let trimmed = id.trim();
-        if trimmed.is_empty() {
-            return Err(validation_err(
-                "Edge variable cannot be empty".to_string(),
-                Some(&edge.span.clone()),
-            ));
-        } else {
-            declared_variables.insert(trimmed.to_string());
-        }
-    }
-
-    if let Some(labels) = &edge.labels {
-        validate_expression(labels, declared_variables)?;
-    }
-
-    if let Some(properties) = &edge.properties {
-        validate_property_map(properties, declared_variables)?;
-    }
-
-    if let Some(where_clause) = &edge.where_clause {
-        validate_expression(where_clause, declared_variables)?;
-        validate_predicate_condition_type(where_clause, declared_variables, "Edge WHERE clause")?;
-        check_no_aggregates_in_where(where_clause)?;
-    }
-    Ok(())
-}
-
-/// Function to validate edge quantifier bounds and mode-specific restrictions.
-pub(super) fn validate_edge_quantifier(edge: &Edge, path_mode: Option<&PathMode>) -> Result<(), GqlError> {
-    let Some(quantifier) = &edge.quantifier else {
-        return Ok(());
+pub(super) fn validate_let_definition(definition: &VariableDefinition, scope: &mut SemanticContext) -> Result<(), GqlError> {
+    scope.validate(&definition.expression)?;
+    validate_declared_variable_type(definition, scope.names(), scope.types())?;
+    let symbol = match &definition.declared_type {
+        Some(data_type) => Symbol::declared(data_type, &definition.span),
+        None => scope.expression_symbol(&definition.expression, &definition.span),
     };
-
-    if let PathQuantifier::Range { min, max } = quantifier
-        && min > max
-    {
-        return Err(validation_err(
-            format!(
-                "Invalid path quantifier range: lower bound {} is greater than upper bound {}",
-                min, max
-            ),
-            Some(&edge.span.clone()),
-        ));
-    }
-
-    if matches!(path_mode, Some(PathMode::Simple | PathMode::Acyclic)) {
-        let is_open = match quantifier {
-            PathQuantifier::AtLeast(_) => true,
-            PathQuantifier::Range { max, .. } => *max == u32::MAX,
-            _ => false,
-        };
-
-        if is_open {
-            return Err(validation_err(
-                "SIMPLE/ACYCLIC path modes do not allow open quantifiers (*, +, or unbounded ranges)".to_string(),
-                Some(&edge.span.clone()),
-            ));
-        }
-    }
-
-    Ok(())
-}
-
-/// Function to validate key/value pairs of a property map expression.
-pub(super) fn validate_property_map(
-    property_map: &PropertyMap,
-    declared_variables: &HashSet<String>,
-) -> Result<(), GqlError> {
-    for prop in &property_map.properties {
-        if prop.key.trim().is_empty() {
-            return Err(validation_err(
-                "Property key cannot be empty".to_string(),
-                Some(&prop.span.clone()),
-            ));
-        }
-        validate_expression(&prop.value, declared_variables)?;
-    }
+    scope.bind(definition.variable_name.trim(), symbol);
     Ok(())
 }
 
 /// Function to validate RETURN items and enforce alias uniqueness rules.
-pub(super) fn validate_return_clause_with_aliases(
+fn validate_typed_return_clause_with_aliases(
     return_clause: &ReturnClause,
-    declared_variables: &HashSet<String>,
+    scope: &SemanticContext,
     return_aliases: &mut HashSet<String>,
 ) -> Result<(), GqlError> {
     let ReturnProjection::Items(items) = &return_clause.projection else {
@@ -520,7 +304,7 @@ pub(super) fn validate_return_clause_with_aliases(
     }
 
     for item in items {
-        validate_expression(&item.expression, declared_variables)?;
+        scope.validate(&item.expression)?;
 
         if let Some(alias) = &item.alias {
             let trimmed = alias.trim();
@@ -538,6 +322,16 @@ pub(super) fn validate_return_clause_with_aliases(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn validate_return_clause_with_aliases(
+    clause: &ReturnClause,
+    names: &HashSet<String>,
+    aliases: &mut HashSet<String>,
+) -> Result<(), GqlError> {
+    let scope = SemanticContext::from_expression_scope(names, &HashMap::new());
+    validate_typed_return_clause_with_aliases(clause, &scope, aliases)
 }
 
 /// Function to validate GROUP BY clause shape and referenced grouping keys.
@@ -695,6 +489,13 @@ pub(super) fn collect_non_aggregated_variable_refs(
             collect_non_aggregated_variable_refs(&inline_let.evaluation_expression, inside_function, refs);
         }
         Expression::Subquery(_) => {}
+        Expression::Graph(_) | Expression::BindingTable(_) => {
+            if let Some(operand) = expression.object_operand() {
+                collect_non_aggregated_variable_refs(operand, inside_function, refs);
+            } else if !inside_function && let Some(name) = expression.object_name_or_variable() {
+                refs.insert(name.to_owned());
+            }
+        }
         Expression::Literal(_) => {}
         Expression::PathConstructor(elements) => {
             for expr in elements {
@@ -715,10 +516,9 @@ pub(super) fn collect_non_aggregated_variable_refs(
 }
 
 /// Function to validate ORDER BY items against declared variables and return aliases.
-pub(super) fn validate_order_clause(
+pub(super) fn validate_typed_order_clause(
     order_clause: &OrderClause,
-    declared_variables: &HashSet<String>,
-    return_aliases: Option<&HashSet<String>>,
+    scope: &SemanticContext,
 ) -> Result<(), GqlError> {
     if order_clause.items.is_empty() {
         return Err(validation_err(
@@ -728,26 +528,15 @@ pub(super) fn validate_order_clause(
     }
 
     for item in &order_clause.items {
-        if let Expression::Variable { name, span: _ } = &item.expression {
-            let var_name = name.trim();
-            if declared_variables.contains(var_name)
-                || return_aliases
-                .map(|aliases| aliases.contains(var_name))
-                .unwrap_or(false)
-            {
-                continue;
-            }
-        }
-
-        validate_expression(&item.expression, declared_variables)?;
-
-        let inferred = HashMap::new();
-        if let Some(order_type) = infer_expression_type(&item.expression, &inferred, Some(declared_variables)) {
+        scope.validate(&item.expression)?;
+        if let Some(order_type) = scope.infer(&item.expression) {
             let sortable = is_numeric_type(&order_type)
                 || is_string_like_type(&order_type)
                 || is_temporal_like_type(&order_type)
                 || is_boolean_type(&order_type)
-                || matches!(order_type, TypeSpec::Any);
+                || matches!(order_type, TypeSpec::Any)
+                || (matches!(&item.expression, Expression::Variable { .. })
+                    && matches!(order_type, TypeSpec::Node { .. } | TypeSpec::Edge { .. } | TypeSpec::Path));
             if !sortable {
                 return Err(validation_err(
                     format!("ORDER BY expression has non-sortable type {}", type_name(&order_type)),
@@ -760,6 +549,19 @@ pub(super) fn validate_order_clause(
 }
 
 /// Function to validate LIMIT/OFFSET presence and internal page values.
+
+#[cfg(test)]
+pub(super) fn validate_order_clause(
+    clause: &OrderClause,
+    names: &HashSet<String>,
+    aliases: Option<&HashSet<String>>,
+) -> Result<(), GqlError> {
+    let mut scope = SemanticContext::from_expression_scope(names, &HashMap::new());
+    for name in aliases.into_iter().flatten() {
+        scope.bind(name, Symbol::new(None, None, &clause.span));
+    }
+    validate_typed_order_clause(clause, &scope)
+}
 pub(super) fn validate_limit_clause(limit_clause: &LimitClause) -> Result<(), GqlError> {
     if limit_clause.count.is_none() && limit_clause.offset.is_none() {
         return Err(validation_err(
@@ -824,23 +626,22 @@ fn simple_case_when_value_type(
 }
 
 /// Function to validate CASE branches and optional ELSE expressions.
-pub(super) fn validate_case_expression(
+pub(super) fn validate_typed_case_expression(
     case_expression: &CaseExpression,
-    declared_variables: &HashSet<String>,
+    scope: &SemanticContext,
 ) -> Result<(), GqlError> {
-    let inferred = HashMap::new();
 
     match &case_expression.case_type {
         CaseType::Simple(simple_case) => {
-            validate_expression(&simple_case.test_expression, declared_variables)?;
-            let test_type = infer_expression_type(&simple_case.test_expression, &inferred, Some(declared_variables));
+            scope.validate(&simple_case.test_expression)?;
+            let test_type = scope.infer(&simple_case.test_expression);
 
             for branch in &simple_case.when_branches {
                 for when_value in &branch.when_values {
-                    validate_expression(when_value, declared_variables)?;
+                    scope.validate(when_value)?;
                     if let (Some(t), Some(w)) = (
                         test_type.clone(),
-                        simple_case_when_value_type(when_value, &inferred, declared_variables),
+                        simple_case_when_value_type(when_value, scope.types(), scope.names()),
                     ) && !are_comparison_types_compatible(&t, &w)
                     {
                         return Err(validation_err(
@@ -853,22 +654,21 @@ pub(super) fn validate_case_expression(
                         ));
                     }
                 }
-                validate_expression(&branch.then_expression, declared_variables)?;
+                scope.validate(&branch.then_expression)?;
             }
 
             if let Some(else_expr) = &simple_case.else_expression {
-                validate_expression(else_expr, declared_variables)?;
+                scope.validate(else_expr)?;
             }
         }
         CaseType::Searched(searched_case) => {
             for branch in &searched_case.when_branches {
-                validate_expression(&branch.condition, declared_variables)?;
-                validate_predicate_condition_type(&branch.condition, declared_variables, "CASE searched WHEN")?;
-                validate_expression(&branch.then_expression, declared_variables)?;
+                validate_condition(&branch.condition, scope, "CASE searched WHEN", &branch.span)?;
+                scope.validate(&branch.then_expression)?;
             }
 
             if let Some(else_expr) = &searched_case.else_expression {
-                validate_expression(else_expr, declared_variables)?;
+                scope.validate(else_expr)?;
             }
         }
     }
@@ -877,13 +677,14 @@ pub(super) fn validate_case_expression(
 }
 
 /// Function to validate that a predicate condition expression evaluates to a BOOLEAN type or compatible type, and to provide context-specific error messages if the condition is invalid. This function is used to ensure that conditions in WHERE/FILTER and HAVING clauses are semantically correct and will not lead to runtime errors due to type incompatibilities.
-pub(super) fn validate_predicate_condition_type(
+fn validate_predicate_type(
     expression: &Expression,
     declared_variables: &HashSet<String>,
+    inferred: &HashMap<String, TypeSpec>,
     context_name: &str,
+    span: Option<&Span>,
 ) -> Result<(), GqlError> {
-    let inferred = HashMap::new();
-    let Some(cond_type) = infer_expression_type(expression, &inferred, Some(declared_variables)) else {
+    let Some(cond_type) = infer_expression_type(expression, inferred, Some(declared_variables)) else {
         return Ok(());
     };
 
@@ -894,11 +695,26 @@ pub(super) fn validate_predicate_condition_type(
                 context_name,
                 type_name(&cond_type)
             ),
-            None,
+            span,
         ));
     }
 
     Ok(())
+}
+
+pub(super) fn validate_condition(expression: &Expression, scope: &SemanticContext, name: &str, span: &Span) -> Result<(), GqlError> {
+    scope.validate(expression)?;
+    validate_predicate_type(expression, scope.names(), scope.types(), name, Some(span))
+}
+
+#[cfg(test)]
+pub(super) fn validate_case_expression(expression: &CaseExpression, names: &HashSet<String>) -> Result<(), GqlError> {
+    validate_typed_case_expression(expression, &SemanticContext::from_expression_scope(names, &HashMap::new()))
+}
+
+#[cfg(test)]
+pub(super) fn validate_predicate_condition_type(expression: &Expression, names: &HashSet<String>, context: &str) -> Result<(), GqlError> {
+    validate_predicate_type(expression, names, &HashMap::new(), context, None)
 }
 
 /// Helper function to collect non-aggregated variable references from CASE expression trees.

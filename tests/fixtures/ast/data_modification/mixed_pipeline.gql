@@ -1,0 +1,4 @@
+MATCH (n:Person)
+SET n.active = TRUE
+REMOVE n.oldProperty
+DELETE n

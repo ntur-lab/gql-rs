@@ -27,6 +27,8 @@ use serde::{Deserialize, Serialize};
 pub enum TransactionIntent {
     /// Statement can safely run in read-only mode.
     ReadOnly,
+    /// A named procedure's effects require runtime resolution.
+    Unknown,
     /// Statement modifies graph data.
     DataWrite,
     /// Statement modifies catalog/schema metadata.
@@ -36,6 +38,10 @@ pub enum TransactionIntent {
 }
 
 impl TransactionIntent {
+    pub(crate) fn combine(intents: impl IntoIterator<Item = Self>) -> Self {
+        intents.into_iter().fold(Self::ReadOnly, Self::merge)
+    }
+
     /// Combines two intents, preserving the strongest requirement.
     pub fn merge(self, other: Self) -> Self {
         match (self, other) {
@@ -43,12 +49,17 @@ impl TransactionIntent {
             (Self::DataWrite, Self::CatalogWrite) | (Self::CatalogWrite, Self::DataWrite) => Self::DataAndCatalogWrite,
             (Self::DataWrite, _) | (_, Self::DataWrite) => Self::DataWrite,
             (Self::CatalogWrite, _) | (_, Self::CatalogWrite) => Self::CatalogWrite,
+            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
             (Self::ReadOnly, Self::ReadOnly) => Self::ReadOnly,
         }
     }
 
-    /// Returns true when the statement needs a write-capable storage transaction.
+    /// Conservatively requests write access until unknown effects can be resolved.
     pub fn requires_write_tx(self) -> bool {
         !matches!(self, Self::ReadOnly)
+    }
+
+    pub(crate) fn has_known_write(self) -> bool {
+        matches!(self, Self::DataWrite | Self::CatalogWrite | Self::DataAndCatalogWrite)
     }
 }

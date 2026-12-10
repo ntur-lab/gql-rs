@@ -1,0 +1,655 @@
+{
+  "body": {
+    "Activity": {
+      "activity": {
+        "Session": {
+          "commands": [
+            {
+              "Set": {
+                "clause": {
+                  "Schema": {
+                    "schema_reference": {
+                      "Absolute": {
+                        "path": [
+                          "example",
+                          "social"
+                        ]
+                      }
+                    },
+                    "schema_span": {
+                      "end_col": 34,
+                      "end_line": 1,
+                      "start_col": 19,
+                      "start_line": 1
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 34,
+                  "end_line": 1,
+                  "start_col": 0,
+                  "start_line": 1
+                }
+              }
+            },
+            {
+              "Set": {
+                "clause": {
+                  "TimeZone": {
+                    "value": "Europe/Rome",
+                    "value_span": {
+                      "end_col": 35,
+                      "end_line": 2,
+                      "start_col": 22,
+                      "start_line": 2
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 35,
+                  "end_line": 2,
+                  "start_col": 0,
+                  "start_line": 2
+                }
+              }
+            },
+            {
+              "Set": {
+                "clause": {
+                  "Parameter": {
+                    "declared_type": {
+                      "marker": "Typed",
+                      "span": {
+                        "end_col": 68,
+                        "end_line": 3,
+                        "start_col": 44,
+                        "start_line": 3
+                      },
+                      "value_type": {
+                        "base": {
+                          "Graph": {
+                            "graph_type_spec": null
+                          }
+                        },
+                        "not_null": false
+                      }
+                    },
+                    "initializer": {
+                      "Graph": {
+                        "expression": {
+                          "span": {
+                            "end_col": 93,
+                            "end_line": 3,
+                            "start_col": 71,
+                            "start_line": 3
+                          },
+                          "value": {
+                            "Current": {
+                              "property": true
+                            }
+                          }
+                        },
+                        "property_graph_keyword": true
+                      }
+                    },
+                    "parameter_name": {
+                      "if_not_exists": true,
+                      "parameter": {
+                        "name": "g",
+                        "span": {
+                          "end_col": 43,
+                          "end_line": 3,
+                          "start_col": 41,
+                          "start_line": 3
+                        }
+                      },
+                      "span": {
+                        "end_col": 43,
+                        "end_line": 3,
+                        "start_col": 27,
+                        "start_line": 3
+                      }
+                    },
+                    "span": {
+                      "end_col": 93,
+                      "end_line": 3,
+                      "start_col": 12,
+                      "start_line": 3
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 93,
+                  "end_line": 3,
+                  "start_col": 0,
+                  "start_line": 3
+                }
+              }
+            },
+            {
+              "Set": {
+                "clause": {
+                  "Parameter": {
+                    "declared_type": {
+                      "marker": "DoubleColon",
+                      "span": {
+                        "end_col": 55,
+                        "end_line": 4,
+                        "start_col": 29,
+                        "start_line": 4
+                      },
+                      "value_type": {
+                        "base": {
+                          "BindingTable": {
+                            "fields": [
+                              {
+                                "name": "score",
+                                "value_type": {
+                                  "base": {
+                                    "Integer": {
+                                      "signed": true,
+                                      "size": {
+                                        "Regular": {
+                                          "precision": null
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "not_null": false
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        "not_null": false
+                      }
+                    },
+                    "initializer": {
+                      "BindingTable": {
+                        "binding_keyword": true,
+                        "expression": {
+                          "span": {
+                            "end_col": 79,
+                            "end_line": 4,
+                            "start_col": 58,
+                            "start_line": 4
+                          },
+                          "value": {
+                            "Query": {
+                              "Nested": {
+                                "body": {
+                                  "at_schema": null,
+                                  "definitions": [],
+                                  "span": {
+                                    "end_col": 77,
+                                    "end_line": 4,
+                                    "start_col": 60,
+                                    "start_line": 4
+                                  },
+                                  "statements": {
+                                    "continuations": [],
+                                    "first": {
+                                      "Query": {
+                                        "Basic": {
+                                          "pipeline": [],
+                                          "result_statement": {
+                                            "Return": {
+                                              "group_clause": null,
+                                              "page_clause": null,
+                                              "return_clause": {
+                                                "distinct": "None",
+                                                "projection": {
+                                                  "items": [
+                                                    {
+                                                      "alias": "score",
+                                                      "expression": {
+                                                        "Literal": {
+                                                          "Integer": 1
+                                                        }
+                                                      },
+                                                      "span": {
+                                                        "end_col": 77,
+                                                        "end_line": 4,
+                                                        "start_col": 67,
+                                                        "start_line": 4
+                                                      }
+                                                    }
+                                                  ],
+                                                  "kind": "items"
+                                                },
+                                                "span": {
+                                                  "end_col": 77,
+                                                  "end_line": 4,
+                                                  "start_col": 60,
+                                                  "start_line": 4
+                                                }
+                                              },
+                                              "span": {
+                                                "end_col": 77,
+                                                "end_line": 4,
+                                                "start_col": 60,
+                                                "start_line": 4
+                                              }
+                                            }
+                                          },
+                                          "span": {
+                                            "end_col": 77,
+                                            "end_line": 4,
+                                            "start_col": 60,
+                                            "start_line": 4
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "span": {
+                                      "end_col": 77,
+                                      "end_line": 4,
+                                      "start_col": 60,
+                                      "start_line": 4
+                                    }
+                                  }
+                                },
+                                "graph_expression": null,
+                                "span": {
+                                  "end_col": 79,
+                                  "end_line": 4,
+                                  "start_col": 58,
+                                  "start_line": 4
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "parameter_name": {
+                      "if_not_exists": false,
+                      "parameter": {
+                        "name": "t",
+                        "span": {
+                          "end_col": 28,
+                          "end_line": 4,
+                          "start_col": 26,
+                          "start_line": 4
+                        }
+                      },
+                      "span": {
+                        "end_col": 28,
+                        "end_line": 4,
+                        "start_col": 26,
+                        "start_line": 4
+                      }
+                    },
+                    "span": {
+                      "end_col": 79,
+                      "end_line": 4,
+                      "start_col": 12,
+                      "start_line": 4
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 79,
+                  "end_line": 4,
+                  "start_col": 0,
+                  "start_line": 4
+                }
+              }
+            },
+            {
+              "Set": {
+                "clause": {
+                  "Parameter": {
+                    "declared_type": {
+                      "marker": "Typed",
+                      "span": {
+                        "end_col": 43,
+                        "end_line": 5,
+                        "start_col": 21,
+                        "start_line": 5
+                      },
+                      "value_type": {
+                        "base": {
+                          "Integer": {
+                            "signed": true,
+                            "size": {
+                              "Regular": {
+                                "precision": null
+                              }
+                            }
+                          }
+                        },
+                        "not_null": true
+                      }
+                    },
+                    "initializer": {
+                      "Value": {
+                        "expression": {
+                          "Binary": {
+                            "left": {
+                              "Literal": {
+                                "Integer": 1
+                              }
+                            },
+                            "operator": "Plus",
+                            "right": {
+                              "Literal": {
+                                "Integer": 2
+                              }
+                            },
+                            "span": {
+                              "end_col": 51,
+                              "end_line": 5,
+                              "start_col": 46,
+                              "start_line": 5
+                            }
+                          }
+                        },
+                        "span": {
+                          "end_col": 51,
+                          "end_line": 5,
+                          "start_col": 46,
+                          "start_line": 5
+                        }
+                      }
+                    },
+                    "parameter_name": {
+                      "if_not_exists": false,
+                      "parameter": {
+                        "name": "v",
+                        "span": {
+                          "end_col": 20,
+                          "end_line": 5,
+                          "start_col": 18,
+                          "start_line": 5
+                        }
+                      },
+                      "span": {
+                        "end_col": 20,
+                        "end_line": 5,
+                        "start_col": 18,
+                        "start_line": 5
+                      }
+                    },
+                    "span": {
+                      "end_col": 51,
+                      "end_line": 5,
+                      "start_col": 12,
+                      "start_line": 5
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 51,
+                  "end_line": 5,
+                  "start_col": 0,
+                  "start_line": 5
+                }
+              }
+            },
+            {
+              "Reset": {
+                "clause": {
+                  "span": {
+                    "end_col": 13,
+                    "end_line": 6,
+                    "start_col": 0,
+                    "start_line": 6
+                  },
+                  "target": "Unspecified"
+                },
+                "span": {
+                  "end_col": 13,
+                  "end_line": 6,
+                  "start_col": 0,
+                  "start_line": 6
+                }
+              }
+            },
+            {
+              "Reset": {
+                "clause": {
+                  "span": {
+                    "end_col": 24,
+                    "end_line": 7,
+                    "start_col": 14,
+                    "start_line": 7
+                  },
+                  "target": {
+                    "ParametersOrCharacteristics": {
+                      "all": false,
+                      "target": "Parameters"
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 24,
+                  "end_line": 7,
+                  "start_col": 0,
+                  "start_line": 7
+                }
+              }
+            },
+            {
+              "Reset": {
+                "clause": {
+                  "span": {
+                    "end_col": 28,
+                    "end_line": 8,
+                    "start_col": 14,
+                    "start_line": 8
+                  },
+                  "target": {
+                    "ParametersOrCharacteristics": {
+                      "all": true,
+                      "target": "Parameters"
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 28,
+                  "end_line": 8,
+                  "start_col": 0,
+                  "start_line": 8
+                }
+              }
+            },
+            {
+              "Reset": {
+                "clause": {
+                  "span": {
+                    "end_col": 29,
+                    "end_line": 9,
+                    "start_col": 14,
+                    "start_line": 9
+                  },
+                  "target": {
+                    "ParametersOrCharacteristics": {
+                      "all": false,
+                      "target": "Characteristics"
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 29,
+                  "end_line": 9,
+                  "start_col": 0,
+                  "start_line": 9
+                }
+              }
+            },
+            {
+              "Reset": {
+                "clause": {
+                  "span": {
+                    "end_col": 33,
+                    "end_line": 10,
+                    "start_col": 14,
+                    "start_line": 10
+                  },
+                  "target": {
+                    "ParametersOrCharacteristics": {
+                      "all": true,
+                      "target": "Characteristics"
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 33,
+                  "end_line": 10,
+                  "start_col": 0,
+                  "start_line": 10
+                }
+              }
+            },
+            {
+              "Reset": {
+                "clause": {
+                  "span": {
+                    "end_col": 20,
+                    "end_line": 11,
+                    "start_col": 14,
+                    "start_line": 11
+                  },
+                  "target": "Schema"
+                },
+                "span": {
+                  "end_col": 20,
+                  "end_line": 11,
+                  "start_col": 0,
+                  "start_line": 11
+                }
+              }
+            },
+            {
+              "Reset": {
+                "clause": {
+                  "span": {
+                    "end_col": 28,
+                    "end_line": 12,
+                    "start_col": 14,
+                    "start_line": 12
+                  },
+                  "target": {
+                    "Graph": {
+                      "property_graph_keyword": true
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 28,
+                  "end_line": 12,
+                  "start_col": 0,
+                  "start_line": 12
+                }
+              }
+            },
+            {
+              "Reset": {
+                "clause": {
+                  "span": {
+                    "end_col": 23,
+                    "end_line": 13,
+                    "start_col": 14,
+                    "start_line": 13
+                  },
+                  "target": "TimeZone"
+                },
+                "span": {
+                  "end_col": 23,
+                  "end_line": 13,
+                  "start_col": 0,
+                  "start_line": 13
+                }
+              }
+            },
+            {
+              "Reset": {
+                "clause": {
+                  "span": {
+                    "end_col": 26,
+                    "end_line": 14,
+                    "start_col": 14,
+                    "start_line": 14
+                  },
+                  "target": {
+                    "Parameter": {
+                      "has_parameter_keyword": true,
+                      "parameter": {
+                        "name": "v",
+                        "span": {
+                          "end_col": 26,
+                          "end_line": 14,
+                          "start_col": 24,
+                          "start_line": 14
+                        }
+                      }
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 26,
+                  "end_line": 14,
+                  "start_col": 0,
+                  "start_line": 14
+                }
+              }
+            },
+            {
+              "Reset": {
+                "clause": {
+                  "span": {
+                    "end_col": 16,
+                    "end_line": 15,
+                    "start_col": 14,
+                    "start_line": 15
+                  },
+                  "target": {
+                    "Parameter": {
+                      "has_parameter_keyword": false,
+                      "parameter": {
+                        "name": "t",
+                        "span": {
+                          "end_col": 16,
+                          "end_line": 15,
+                          "start_col": 14,
+                          "start_line": 15
+                        }
+                      }
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 16,
+                  "end_line": 15,
+                  "start_col": 0,
+                  "start_line": 15
+                }
+              }
+            }
+          ],
+          "span": {
+            "end_col": 16,
+            "end_line": 15,
+            "start_col": 0,
+            "start_line": 1
+          }
+        }
+      },
+      "session_close": {
+        "span": {
+          "end_col": 13,
+          "end_line": 16,
+          "start_col": 0,
+          "start_line": 16
+        }
+      }
+    }
+  },
+  "span": {
+    "end_col": 13,
+    "end_line": 16,
+    "start_col": 0,
+    "start_line": 1
+  }
+}

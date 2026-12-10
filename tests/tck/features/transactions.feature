@@ -57,12 +57,12 @@ Feature: Transactions
       """
     Then analysis succeeds
 
-  Scenario: Start transaction multiple modes
+  Scenario: Start transaction rejects conflicting access modes
     When the GQL query is analyzed:
       """
       START TRANSACTION READ ONLY, READ WRITE
       """
-    Then analysis succeeds
+    Then analysis fails
 
   Scenario: Start transaction with body
     When the GQL query is analyzed:

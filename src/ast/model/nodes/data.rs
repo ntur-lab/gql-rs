@@ -24,45 +24,11 @@ use super::*;
 use crate::ast::model::Span;
 use serde::{Deserialize, Serialize};
 
-/// Represents the different types of data manipulation statements.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum DataStatement {
-    /// INSERT statement.
-    Insert(InsertStatement),
-    /// SET statement.
-    Set(SetStatement),
-    /// MATCH ... SET statement.
-    MatchSet(MatchSetStatement),
-    /// REMOVE statement.
-    Remove(RemoveStatement),
-    /// MATCH ... REMOVE statement.
-    MatchRemove(MatchRemoveStatement),
-    /// DELETE statement.
-    Delete(DeleteStatement),
-    /// MATCH ... DELETE statement.
-    MatchDelete(MatchDeleteStatement),
-    /// CALL statement.
-    Call(CallStatement),
-}
-
 /// Represents an INSERT statement.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InsertStatement {
     /// Path patterns to insert.
     pub patterns: Vec<PathPattern>,
-    /// Source range covered by this AST node.
-    pub span: Span,
-}
-
-/// Represents a MATCH-SET statement.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MatchSetStatement {
-    /// MATCH clauses that select target bindings.
-    pub match_clauses: Vec<MatchClause>,
-    /// Optional WHERE condition.
-    pub where_clause: Option<WhereClause>,
-    /// SET items to apply.
-    pub items: Vec<SetItem>,
     /// Source range covered by this AST node.
     pub span: Span,
 }
@@ -108,19 +74,6 @@ pub enum SetItem {
     },
 }
 
-/// Represents a MATCH-REMOVE statement.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MatchRemoveStatement {
-    /// MATCH clause selecting target bindings.
-    pub match_clause: MatchClause,
-    /// Optional WHERE condition.
-    pub where_clause: Option<WhereClause>,
-    /// REMOVE items to apply.
-    pub remove_clause: Vec<RemoveItem>,
-    /// Source range covered by this AST node.
-    pub span: Span,
-}
-
 /// Represents a REMOVE statement.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoveStatement {
@@ -158,19 +111,6 @@ pub enum RemoveItem {
     },
 }
 
-/// Represents a MATCH-DELETE statement.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MatchDeleteStatement {
-    /// MATCH clause selecting target bindings.
-    pub match_clause: MatchClause,
-    /// Optional WHERE condition.
-    pub where_clause: Option<WhereClause>,
-    /// DELETE payload.
-    pub delete_clause: DeleteClause,
-    /// Source range covered by this AST node.
-    pub span: Span,
-}
-
 /// Represents the modifier applied to a DELETE statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DeleteMode {
@@ -202,32 +142,39 @@ pub struct DeleteStatement {
     pub span: Span,
 }
 
-/// Represents a NEXT statement.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NextStatement {
-    /// Left/source statement in the chain.
-    pub source_statement: Box<Statement>,
-    /// Right/target statement in the chain.
-    pub target_statement: Box<Statement>,
-    /// Optional YIELD clause.
-    pub yield_clause: Option<YieldClause>,
-    /// Next chained step, if present.
-    pub next: Option<Box<NextStatement>>,
-    /// Source range covered by this AST node.
-    pub span: Span,
+impl InsertStatement {
+    pub(super) fn transaction_intent(&self) -> TransactionIntent {
+        TransactionIntent::DataWrite.merge(TransactionIntent::combine(
+            self.patterns.iter().map(PathPattern::transaction_intent),
+        ))
+    }
 }
 
-impl NextStatement {
-    /// NEXT chains inherit the strongest transaction requirement across segments.
-    pub fn transaction_intent(&self) -> TransactionIntent {
-        let mut intent = self.source_statement.transaction_intent();
-        intent = intent.merge(self.target_statement.transaction_intent());
+impl SetStatement {
+    pub(super) fn transaction_intent(&self) -> TransactionIntent {
+        TransactionIntent::DataWrite.merge(TransactionIntent::combine(self.items.iter().map(|item| match item {
+            SetItem::Property { value, .. } | SetItem::Variable { value, .. } => value.transaction_intent(),
+            SetItem::Label { labels, .. } => labels.transaction_intent(),
+        })))
+    }
+}
 
-        if let Some(next) = &self.next {
-            intent = intent.merge(next.transaction_intent());
-        }
+impl RemoveStatement {
+    pub(super) fn transaction_intent(&self) -> TransactionIntent {
+        TransactionIntent::DataWrite.merge(TransactionIntent::combine(self.remove_clause.iter().filter_map(|item| {
+            match item {
+                RemoveItem::Label { labels, .. } => Some(labels.transaction_intent()),
+                _ => None,
+            }
+        })))
+    }
+}
 
-        intent
+impl DeleteStatement {
+    pub(super) fn transaction_intent(&self) -> TransactionIntent {
+        TransactionIntent::DataWrite.merge(TransactionIntent::combine(
+            self.delete_clause.expressions.iter().map(Expression::transaction_intent),
+        ))
     }
 }
 
@@ -245,29 +192,44 @@ pub struct YieldClause {
 pub struct YieldItem {
     /// Source column name.
     pub column_name: String,
+    /// Source range of the column name.
+    pub column_span: Span,
     /// Optional alias.
     pub alias: Option<String>,
+    /// Source range of the alias name.
+    pub alias_span: Option<Span>,
     /// Source range covered by this AST node.
     pub span: Span,
 }
 
-/// Represents a MATCH clause.
+/// A required match or a block evaluated as a single optional match.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MatchClause {
-    /// True for OPTIONAL MATCH.
-    pub optional: bool,
-    /// Match payload.
-    pub match_clause: MatchClauseItem,
-    /// WHERE condition of an OPTIONAL MATCH.
-    ///
-    /// It belongs to the optional pattern: matches that fail it are discarded
-    /// before deciding whether the incoming row is kept with NULL bindings.
-    /// The WHERE of a mandatory MATCH is emitted as a separate FILTER step
-    /// instead, so this is always `None` when `optional` is false.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub where_clause: Option<WhereClause>,
-    /// Source range covered by this AST node.
-    pub span: Span,
+pub enum MatchClause {
+    Required {
+        pattern: MatchClauseItem,
+        span: Span,
+    },
+    /// Plain OPTIONAL MATCH is a block with one required match.
+    Optional {
+        matches: Vec<MatchClause>,
+        span: Span,
+    },
+}
+
+impl MatchClause {
+    pub(crate) fn transaction_intent(&self) -> TransactionIntent {
+        match self {
+            Self::Required { pattern, .. } => {
+                TransactionIntent::combine(pattern.patterns.iter().map(PathPattern::transaction_intent))
+                    .merge(pattern.where_clause.as_ref().map_or(TransactionIntent::ReadOnly, |predicate| {
+                        predicate.condition.transaction_intent()
+                    }))
+            }
+            Self::Optional { matches, .. } => {
+                TransactionIntent::combine(matches.iter().map(Self::transaction_intent))
+            }
+        }
+    }
 }
 
 /// Represents a pattern in a MATCH clause.
@@ -275,7 +237,41 @@ pub struct MatchClause {
 pub struct MatchClauseItem {
     /// Path patterns to match.
     pub patterns: Vec<PathPattern>,
+    /// Explicit graph match mode, if supplied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub match_mode: Option<GraphMatchMode>,
+    /// Pattern-wide KEEP prefix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<KeepClause>,
+    /// Predicate evaluated before exporting graph pattern bindings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub where_clause: Option<WhereClause>,
+    /// Explicit list of bindings produced by this graph pattern.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yield_items: Option<Vec<GraphPatternYieldItem>>,
     /// Source range covered by this AST node.
+    pub span: Span,
+}
+
+/// Records which element bindings may be reused by a graph match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GraphMatchMode {
+    RepeatableElements,
+    DifferentEdges,
+}
+
+/// A KEEP clause applies a path prefix at graph-pattern level.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KeepClause {
+    pub path_mode: Option<PathMode>,
+    pub path_search: Option<PathSearch>,
+    pub span: Span,
+}
+
+/// An element or path binding selected by graph-pattern YIELD.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GraphPatternYieldItem {
+    pub variable: String,
     pub span: Span,
 }
 
@@ -348,6 +344,12 @@ pub struct OrderClause {
     pub items: Vec<OrderItem>,
     /// Source range covered by this AST node.
     pub span: Span,
+}
+
+impl OrderClause {
+    pub(crate) fn transaction_intent(&self) -> TransactionIntent {
+        TransactionIntent::combine(self.items.iter().map(|item| item.expression.transaction_intent()))
+    }
 }
 
 /// Represents an individual order item in an ORDER BY clause.

@@ -23,111 +23,74 @@
 use super::*;
 
 /// Function to validate a Query AST node, ensuring that all components of the query are semantically correct according to the GQL specification. This includes validating the structure of the query, checking for correct usage of variables, ensuring that clauses are consistent with each other, and enforcing any specific rules related to the types of queries (e.g., basic vs set operation). The function takes a mutable reference to a set of declared variables to track variable usage across the query and its subqueries.
-pub(super) fn validate_query(query: &Query, declared_variables: &mut HashSet<String>) -> Result<(), GqlError> {
+pub(super) fn validate_query(query: &Query, declared_variables: &mut SemanticContext) -> Result<(), GqlError> {
     validate_query_output(query, declared_variables).map(|_| ())
+}
+
+pub(super) fn require_read_only_query(query: &Query, span: &Span) -> Result<(), GqlError> {
+    if query.transaction_intent().has_known_write() {
+        return Err(validation_err("This query context requires a read-only query", Some(span)));
+    }
+    Ok(())
 }
 
 /// Validates a query and returns only the bindings exposed by its result.
 pub(super) fn validate_query_output(
     query: &Query,
-    declared_variables: &mut HashSet<String>,
-) -> Result<HashSet<String>, GqlError> {
+    declared_variables: &mut SemanticContext,
+) -> Result<QueryOutput, GqlError> {
     match query {
-        Query::Basic(basic) => validate_basic_query(basic, declared_variables),
+        Query::Basic(basic) => validate_query_clauses(basic, declared_variables),
+        Query::Nested(nested) => {
+            require_read_only_query(query, &nested.span)?;
+            if !nested.body.statements.iter().all(Statement::is_query_without_known_writes) {
+                return Err(validation_err("Nested query must contain query statements", Some(&nested.span)));
+            }
+            if let Some(graph) = &nested.graph_expression {
+                validate_graph_expression(graph, declared_variables)?;
+            }
+            validate_procedure_body(&nested.body, declared_variables)
+        }
         Query::SetOperation(set_op) => validate_set_operation_query(set_op, declared_variables),
     }
 }
 
 /// Function to validate a Statement AST node, ensuring that all components of the statement are semantically correct according to the GQL specification.
-pub(super) fn validate_statement(statement: &Statement, declared_variables: &mut HashSet<String>) -> Result<(), GqlError> {
+pub(super) fn validate_statement(statement: &Statement, declared_variables: &mut SemanticContext) -> Result<(), GqlError> {
     match statement {
         Statement::Query(query) => validate_query(query, declared_variables),
-        Statement::Data(data) => validate_data_statement(data, declared_variables),
-        Statement::Focused(focused) => validate_statement(&focused.statement, declared_variables),
-        Statement::Next(next_stmt) => validate_next_statement(next_stmt, declared_variables),
+        Statement::Focused(focused) => {
+            validate_graph_expression(&focused.graph_expression, declared_variables)?;
+            validate_statement(&focused.statement, declared_variables)
+        }
+        Statement::Nested(body) => validate_procedure_body(body, declared_variables).map(|_| ()),
         Statement::Let(let_stmt) => validate_let_statement(let_stmt, declared_variables),
-        Statement::Session(session) => validate_session_statement(session),
-        Statement::Transaction(transaction) => validate_transaction_statement(transaction),
-        Statement::Catalog(catalog_block) => validate_catalog_statement_block(catalog_block),
+        Statement::Catalog(catalog_block) => validate_catalog_statement_block(catalog_block, declared_variables).map(|_| ()),
     }
-}
-
-/// Function to validate a SESSION statement, ensuring that the command kind is consistent with the presence of set/reset clauses and that each clause is semantically correct according to the GQL specification. This includes checking for empty values, ensuring that parameters are properly specified, and validating any graph expressions used in the clauses.
-pub(super) fn validate_session_statement(session: &SessionStatement) -> Result<(), GqlError> {
-    let has_set = !session.set_clauses.is_empty();
-    let has_reset = !session.reset_clauses.is_empty();
-
-    match session.kind {
-        SessionCommandKind::Set if !has_set || has_reset => {
-            return Err(validation_err(
-                "Session kind SET requires only set_clauses".to_string(),
-                None,
-            ));
-        }
-        SessionCommandKind::Reset if !has_reset => {
-            return Err(validation_err(
-                "Session kind RESET requires reset_clauses".to_string(),
-                None,
-            ));
-        }
-        SessionCommandKind::Close if has_set || has_reset => {
-            return Err(validation_err(
-                "Session kind CLOSE cannot have set/reset payload".to_string(),
-                None,
-            ));
-        }
-        SessionCommandKind::Activity if !(has_set || has_reset) => {
-            return Err(validation_err(
-                "Session kind ACTIVITY requires at least one clause".to_string(),
-                None,
-            ));
-        }
-        _ => {}
-    }
-
-    for clause in &session.set_clauses {
-        validate_session_set_clause(clause)?;
-    }
-    for clause in &session.reset_clauses {
-        validate_session_reset_clause(clause)?;
-    }
-
-    Ok(())
 }
 
 /// Function to validate Catalog statements, ensuring that each statement in the block is semantically correct according to the GQL specification. This includes validating schema and graph names, checking for consistency in CREATE GRAPH clauses, and ensuring that raw Catalog statements are not empty.
-pub(super) fn validate_catalog_statement_block(block: &CatalogStatementBlock) -> Result<(), GqlError> {
+pub(super) fn validate_catalog_statement_block(
+    block: &CatalogStatementBlock,
+    declared_variables: &mut SemanticContext,
+) -> Result<QueryOutput, GqlError> {
     if block.statements.is_empty() {
         return Err(validation_err("Catalog block cannot be empty".to_string(), None));
     }
 
+    let mut output = QueryOutput::empty();
     for statement in &block.statements {
-        validate_catalog_statement(statement)?;
+        output = validate_catalog_statement(statement, declared_variables)?;
     }
 
-    Ok(())
-}
-
-/// Function to validate a Transaction statement, ensuring that the command kind is consistent with the presence of a transaction mode and that only START transactions can carry a mode. This function enforces the rule that COMMIT, ROLLBACK, and ACTIVITY transaction commands cannot have an associated transaction mode, while START commands can optionally include a mode specification.
-pub(super) fn validate_transaction_statement(transaction: &TransactionStatement) -> Result<(), GqlError> {
-    match transaction.kind {
-        TransactionCommandKind::Start => {}
-        TransactionCommandKind::Commit | TransactionCommandKind::Rollback | TransactionCommandKind::Activity
-            if transaction.mode.is_some() =>
-        {
-            return Err(validation_err(
-                "Only START transaction can carry a transaction mode".to_string(),
-                None,
-            ));
-        }
-        _ => {}
-    }
-
-    Ok(())
+    Ok(output)
 }
 
 /// Function to validate a Catalog statement, ensuring that the specific type of Catalog statement is semantically correct according to the GQL specification. This includes validating schema and graph names, checking for consistency in CREATE GRAPH clauses, and ensuring that raw Catalog statements are not empty. Each type of Catalog statement has its own set of validation rules that are enforced by this function.
-pub(super) fn validate_catalog_statement(statement: &CatalogStatement) -> Result<(), GqlError> {
+pub(super) fn validate_catalog_statement(
+    statement: &CatalogStatement,
+    declared_variables: &mut SemanticContext,
+) -> Result<QueryOutput, GqlError> {
     match statement {
         CatalogStatement::CreateSchema(stmt) => {
             validate_catalog_schema_name(&stmt.target)?;
@@ -144,9 +107,9 @@ pub(super) fn validate_catalog_statement(statement: &CatalogStatement) -> Result
             }
 
             validate_catalog_object_name(&stmt.target)?;
-            validate_create_graph_type_clause(&stmt.graph_type_clause)?;
+            validate_create_graph_type_clause(&stmt.graph_type_clause, declared_variables)?;
             if let Some(source) = &stmt.graph_source {
-                validate_graph_expression_clause(&source.graph_expression)?;
+                validate_graph_expression(&source.graph_expression, declared_variables)?;
             }
         }
         CatalogStatement::DropGraph(stmt) => {
@@ -161,26 +124,17 @@ pub(super) fn validate_catalog_statement(statement: &CatalogStatement) -> Result
             }
 
             validate_catalog_object_name(&stmt.target)?;
-            validate_graph_type_source_clause(&stmt.source)?;
+            validate_graph_type_source_clause(&stmt.source, declared_variables)?;
         }
         CatalogStatement::DropGraphType(stmt) => {
             validate_catalog_object_name(&stmt.target)?;
         }
-        CatalogStatement::Raw(stmt) => {
-            if stmt.text.trim().is_empty() {
-                return Err(validation_err(
-                    "Raw Catalog statement cannot be empty".to_string(),
-                    Some(&stmt.span.clone()),
-                ));
-            }
-        }
         CatalogStatement::Call(stmt) => {
-            let mut declared_variables = HashSet::new();
-            validate_call_clause(&stmt.call_clause, &mut declared_variables)?;
+            return validate_call_clause(&stmt.call_clause, declared_variables);
         }
     }
 
-    Ok(())
+    Ok(QueryOutput::empty())
 }
 
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
@@ -224,11 +178,11 @@ pub(super) fn validate_catalog_object_name(name: &CatalogObjectName) -> Result<(
 }
 
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_create_graph_type_clause(clause: &CreateGraphTypeClause) -> Result<(), GqlError> {
+pub(super) fn validate_create_graph_type_clause(clause: &CreateGraphTypeClause, scope: &SemanticContext) -> Result<(), GqlError> {
     match clause {
         CreateGraphTypeClause::Open(_) => Ok(()),
         CreateGraphTypeClause::Of(of_clause) => match of_clause {
-            OfGraphTypeClause::LikeGraph { graph_expression } => validate_graph_expression_clause(graph_expression),
+            OfGraphTypeClause::LikeGraph { graph_expression } => validate_graph_expression(graph_expression, scope),
             OfGraphTypeClause::TypedReference {
                 graph_type_reference, ..
             } => {
@@ -249,7 +203,7 @@ pub(super) fn validate_create_graph_type_clause(clause: &CreateGraphTypeClause) 
 }
 
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_graph_type_source_clause(clause: &GraphTypeSourceClause) -> Result<(), GqlError> {
+pub(super) fn validate_graph_type_source_clause(clause: &GraphTypeSourceClause, scope: &SemanticContext) -> Result<(), GqlError> {
     match clause {
         GraphTypeSourceClause::CopyOf {
             graph_type_reference, ..
@@ -262,7 +216,7 @@ pub(super) fn validate_graph_type_source_clause(clause: &GraphTypeSourceClause) 
             }
             Ok(())
         }
-        GraphTypeSourceClause::LikeGraph { graph_expression } => validate_graph_expression_clause(graph_expression),
+        GraphTypeSourceClause::LikeGraph { graph_expression } => validate_graph_expression(graph_expression, scope),
         GraphTypeSourceClause::NestedSpecification {
             nested_graph_type_specification,
             ..
@@ -270,261 +224,286 @@ pub(super) fn validate_graph_type_source_clause(clause: &GraphTypeSourceClause) 
     }
 }
 
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
+/// Validates session commands in a scope separate from procedure-local bindings.
 pub(super) fn validate_session_set_clause(clause: &SessionSetClause) -> Result<(), GqlError> {
+    let scope = SemanticContext::default();
     match clause {
-        SessionSetClause::Schema { schema_reference } => {
-            if schema_reference.trim().is_empty() {
-                return Err(validation_err(
-                    "SESSION SET SCHEMA reference cannot be empty".to_string(),
-                    None,
-                ));
+        SessionSetClause::Schema { schema_reference, schema_span } => validate_session_schema(schema_reference, schema_span),
+        SessionSetClause::Graph { graph_expression, .. } => validate_graph_expression(graph_expression, &scope),
+        SessionSetClause::TimeZone { value, value_span } => {
+            if value.trim().is_empty() {
+                return Err(validation_err("SESSION SET TIME ZONE value cannot be empty", Some(value_span)));
             }
+            Ok(())
         }
-        SessionSetClause::Graph { graph_expression, .. } => {
-            validate_graph_expression_clause(graph_expression)?;
-        }
-        SessionSetClause::TimeZone { value } => match value {
-            SessionTimeZoneValue::Literal(text) if text.trim().is_empty() => {
-                return Err(validation_err(
-                    "SESSION SET TIME ZONE value cannot be empty".to_string(),
-                    None,
-                ));
-            }
-            SessionTimeZoneValue::Literal(_) => {}
-        },
-        SessionSetClause::Parameter(parameter) => {
-            if parameter.parameter_name.parameter_specification.trim().is_empty() {
-                return Err(validation_err(
-                    "SESSION SET parameter specification cannot be empty".to_string(),
-                    Some(&parameter.parameter_name.span.clone()),
-                ));
-            }
+        SessionSetClause::Parameter(parameter) => validate_session_parameter(parameter, &scope),
+    }
+}
 
-            if let Some(initializer) = &parameter.initializer
-                && initializer.trim().is_empty()
+fn validate_session_schema(reference: &SchemaReference, span: &Span) -> Result<(), GqlError> {
+    let path = match reference {
+        SchemaReference::Absolute { path } => path,
+        SchemaReference::Relative { parent_levels, path } if *parent_levels > 0 => path,
+        SchemaReference::Relative { .. } => {
+            return Err(validation_err("Relative session schema must identify a parent", Some(span)));
+        }
+        SchemaReference::Parameter(name) => {
+            if !name.strip_prefix("$$").is_some_and(|name| !name.trim().is_empty()) {
+                return Err(validation_err("Invalid substituted session schema reference", Some(span)));
+            }
+            return Ok(());
+        }
+        SchemaReference::Current | SchemaReference::Home | SchemaReference::CurrentDirectory => return Ok(()),
+    };
+    if path.iter().any(|name| name.trim().is_empty()) {
+        return Err(validation_err("Session schema path component cannot be empty", Some(span)));
+    }
+    Ok(())
+}
+
+fn validate_session_parameter(parameter: &SessionSetParameterClause, scope: &SemanticContext) -> Result<(), GqlError> {
+    let name = &parameter.parameter_name.parameter;
+    validate_session_parameter_name(name)?;
+    let subject = format!("SESSION parameter '${}'", name.name);
+    let declared = parameter.declared_type.as_ref();
+    match &parameter.initializer {
+        SessionParameterInitializer::Value { expression, span } => {
+            scope.validate(expression)?;
+            if let Some(declared) = declared {
+                validate_initializer_type(&subject, expression, &declared.value_type, span, scope.names(), scope.types())?;
+            }
+        }
+        SessionParameterInitializer::Graph { expression, .. } => {
+            validate_graph_expression(expression, scope)?;
+            let fallback = ValueType::nullable(TypeSpec::Graph { graph_type_spec: None });
+            let expected = declared.map_or(&fallback, |declared| &declared.value_type);
+            if !matches!(&expected.base, TypeSpec::Graph { .. }) {
+                return Err(validation_err("SESSION graph parameter requires a graph type", declared.map(|ty| &ty.span)));
+            }
+            if let GraphExpressionValue::Object(object) = &expression.value {
+                validate_initializer_type(&subject, object.expression(), expected, &expression.span, scope.names(), scope.types())?;
+            }
+        }
+        SessionParameterInitializer::BindingTable { expression, .. } => {
+            let output = validate_binding_table_output(expression, scope, false)?;
+            let fallback = ValueType::nullable(TypeSpec::binding_table());
+            let expected = declared.map_or(&fallback, |declared| &declared.value_type);
+            let TypeSpec::BindingTable { fields } = &expected.base else {
+                return Err(validation_err("SESSION table parameter requires a table type", declared.map(|ty| &ty.span)));
+            };
+            if let BindingTableExpressionValue::Object(object) = &expression.value {
+                validate_initializer_type(&subject, object.expression(), expected, &expression.span, scope.names(), scope.types())?;
+            }
+            if let Some(fields) = fields
+                && let Some(columns) = output.and_then(|output| output.columns)
             {
-                return Err(validation_err(
-                    "SESSION SET parameter initializer cannot be empty when present".to_string(),
-                    Some(&parameter.parameter_name.span.clone()),
-                ));
+                validate_session_table_columns(&subject, fields, &columns, &expression.span)?;
             }
         }
     }
-
     Ok(())
 }
 
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
+fn validate_session_table_columns(subject: &str, fields: &[FieldType], columns: &[OutputColumn], span: &Span) -> Result<(), GqlError> {
+    if fields.len() != columns.len() {
+        return Err(validation_err(
+            format!("{subject} declares {} table fields but its initializer projects {} columns", fields.len(), columns.len()),
+            Some(span),
+        ));
+    }
+    for (index, (field, column)) in fields.iter().zip(columns).enumerate() {
+        if let Some(actual) = &column.symbol.data_type
+            && !is_assignable_type(actual, &field.value_type.base)
+        {
+            return Err(validation_err(
+                format!("{subject} table column {} expects {}, got {}", index + 1, type_name(&field.value_type.base), type_name(actual)),
+                Some(&column.symbol.span),
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn validate_session_reset_clause(clause: &SessionResetClause) -> Result<(), GqlError> {
-    match &clause.target {
-        SessionResetTarget::ParametersOrCharacteristics { .. }
-        | SessionResetTarget::Schema
-        | SessionResetTarget::TimeZone => {}
-        SessionResetTarget::Graph { .. } => {}
-        SessionResetTarget::Parameter {
-            parameter_specification,
-            ..
-        } => {
-            if parameter_specification.trim().is_empty() {
-                return Err(validation_err(
-                    "SESSION RESET parameter specification cannot be empty".to_string(),
-                    None,
-                ));
-            }
-        }
+    if let SessionResetTarget::Parameter { parameter, .. } = &clause.target {
+        validate_session_parameter_name(parameter)?;
     }
-
     Ok(())
 }
 
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
+fn validate_session_parameter_name(parameter: &SessionParameterReference) -> Result<(), GqlError> {
+    if parameter.name.trim().is_empty() {
+        return Err(validation_err("Session parameter name cannot be empty", Some(&parameter.span)));
+    }
+    Ok(())
+}
+
+/// Checks declarations before resolving edge endpoints against local node aliases.
 pub(super) fn validate_nested_graph_type_specification(
     specification: &NestedGraphTypeSpecification,
 ) -> Result<(), GqlError> {
     if specification.element_type_specifications.is_empty() {
-        return Err(validation_err(
-            "Nested graph type specification cannot be empty".to_string(),
-            None,
-        ));
+        return Err(validation_err("Nested graph type specification cannot be empty", Some(&specification.span)));
     }
 
+    let mut node_names = HashSet::new();
+    let mut node_keys = HashSet::new();
+    let mut anonymous_nodes = Vec::new();
+    let mut aliases = HashMap::new();
     for element in &specification.element_type_specifications {
-        match element {
-            ElementTypeSpecification::Node(node) => {
-                if node.text.trim().is_empty() {
-                    return Err(validation_err(
-                        "Node type specification cannot be empty".to_string(),
-                        None,
-                    ));
-                }
-                if let Some(property_types) = &node.property_types {
-                    validate_property_types_specification(property_types)?;
-                }
+        if let ElementTypeSpecification::Node(node) = element {
+            if let Some(name) = node.type_name.as_deref() {
+                register_catalog_name(&mut node_names, name, "node type", &node.span)?;
             }
-            ElementTypeSpecification::Edge(edge) => {
-                if edge.text.trim().is_empty() {
-                    return Err(validation_err(
-                        "Edge type specification cannot be empty".to_string(),
-                        None,
-                    ));
+            validate_element_filler(node.filler.as_ref())?;
+            let key = catalog_key_labels(node.filler.as_ref(), node.type_name.as_deref());
+            if !key.is_empty() && !node_keys.insert(key.clone()) {
+                return Err(validation_err("Duplicate node type key label set", Some(&node.span)));
+            }
+            if key.is_empty() && node.local_alias.is_none() && node.type_name.is_none() {
+                let properties = endpoint_properties(node.filler.as_ref());
+                if anonymous_nodes.contains(&properties) {
+                    return Err(validation_err("Duplicate anonymous node type", Some(&node.span)));
                 }
-                if let Some(property_types) = &edge.property_types {
-                    validate_property_types_specification(property_types)?;
+                anonymous_nodes.push(properties);
+            }
+            if let Some(alias) = node.local_alias.as_deref() {
+                if alias.trim().is_empty() {
+                    return Err(validation_err("Local node type alias cannot be empty", Some(&node.span)));
+                }
+                let identity = if key.is_empty() { EndpointIdentity::Alias(alias) } else { EndpointIdentity::Labels(key) };
+                if aliases.insert(alias, identity).is_some() {
+                    return Err(validation_err(format!("Duplicate local node type alias '{alias}'"), Some(&node.span)));
                 }
             }
         }
     }
 
+    let mut edge_names = HashSet::new();
+    let mut edge_families: HashMap<_, Vec<EdgeEndpoints<'_>>> = HashMap::new();
+    for element in &specification.element_type_specifications {
+        let ElementTypeSpecification::Edge(edge) = element else { continue };
+        if let Some(name) = edge.type_name.as_deref() {
+            register_catalog_name(&mut edge_names, name, "edge type", &edge.span)?;
+        }
+        let kind = edge.direction.kind();
+        if edge.declared_kind.is_some_and(|declared| declared != kind) {
+            return Err(validation_err("Declared edge kind conflicts with endpoint direction", Some(&edge.span)));
+        }
+        validate_element_filler(edge.filler.as_ref())?;
+        let source = resolve_catalog_endpoint(&edge.source, &aliases)?;
+        let destination = resolve_catalog_endpoint(&edge.destination, &aliases)?;
+        let key = catalog_key_labels(edge.filler.as_ref(), edge.type_name.as_deref());
+        let endpoints = edge_families.entry(key).or_default();
+        let duplicate = endpoints.iter().any(|existing| {
+            existing.kind == kind && (
+                (existing.source == source && existing.destination == destination)
+                    || (kind == EdgeTypeKind::Undirected
+                        && existing.source == destination && existing.destination == source)
+            )
+        });
+        if duplicate {
+            return Err(validation_err("Duplicate endpoints for an edge type key label set", Some(&edge.span)));
+        }
+        endpoints.push(EdgeEndpoints { kind, source, destination });
+    }
     Ok(())
 }
 
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_property_types_specification(specification: &PropertyTypesSpecification) -> Result<(), GqlError> {
-    for property in &specification.properties {
-        if property.name.trim().is_empty() {
-            return Err(validation_err(
-                "Property type name cannot be empty".to_string(),
-                Some(&property.span.clone()),
-            ));
-        }
-
-        if property.value_type.trim().is_empty() {
-            return Err(validation_err(
-                "Property value type cannot be empty".to_string(),
-                Some(&property.span.clone()),
-            ));
-        }
-    }
-
-    Ok(())
+#[derive(Clone, PartialEq)]
+enum EndpointIdentity<'a> {
+    Alias(&'a str),
+    Labels(Vec<&'a str>),
+    Inline(Vec<(&'a str, &'a ValueType)>),
 }
 
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_graph_expression_clause(graph_expr: &GraphExpressionClause) -> Result<(), GqlError> {
-    let trimmed = graph_expr.text.trim();
-    if trimmed.is_empty() {
-        return Err(validation_err(
-            "Graph expression text cannot be empty".to_string(),
-            Some(&graph_expr.span.clone()),
-        ));
-    }
-
-    if matches!(graph_expr.kind, GraphExpressionKind::CurrentGraph) {
-        let upper = trimmed.to_ascii_uppercase();
-        if !upper.contains("CURRENT_GRAPH") && !upper.contains("CURRENTPROPERTYGRAPH") {
-            return Err(validation_err(
-                "CurrentGraph kind requires CURRENT_GRAPH/CURRENT PROPERTY GRAPH text".to_string(),
-                Some(&graph_expr.span.clone()),
-            ));
-        }
-    }
-
-    let upper = trimmed.to_ascii_uppercase();
-    if !matches!(graph_expr.kind, GraphExpressionKind::CurrentGraph)
-        && (upper.contains("CURRENT_GRAPH") || upper.contains("CURRENTPROPERTYGRAPH"))
-    {
-        return Err(validation_err(
-            "Graph expression kind is inconsistent with CURRENT_GRAPH semantics".to_string(),
-            Some(&graph_expr.span.clone()),
-        ));
-    }
-
-    match graph_expr.kind {
-        GraphExpressionKind::GraphReference => {
-            if contains_structural_delimiters(trimmed) {
-                return Err(validation_err(
-                    "GraphReference cannot contain object-expression delimiters".to_string(),
-                    Some(&graph_expr.span.clone()),
-                ));
-            }
-            if upper.starts_with("VARIABLE ") {
-                return Err(validation_err(
-                    "GraphReference cannot start with VARIABLE keyword".to_string(),
-                    Some(&graph_expr.span.clone()),
-                ));
-            }
-        }
-        GraphExpressionKind::ObjectNameOrBindingVariable => {
-            if contains_structural_delimiters(trimmed) {
-                return Err(validation_err(
-                    "ObjectNameOrBindingVariable cannot contain object-expression delimiters".to_string(),
-                    Some(&graph_expr.span.clone()),
-                ));
-            }
-        }
-        GraphExpressionKind::ObjectExpressionPrimary | GraphExpressionKind::CurrentGraph => {}
-    }
-
-    Ok(())
+struct EdgeEndpoints<'a> {
+    kind: EdgeTypeKind,
+    source: EndpointIdentity<'a>,
+    destination: EndpointIdentity<'a>,
 }
 
-/// Helper function to check if a string contains any structural delimiters that would indicate it cannot be a simple graph reference. This is used in validating graph expression clauses to ensure that certain kinds of graph expressions do not contain characters that would make them invalid as simple references.
-pub(super) fn contains_structural_delimiters(text: &str) -> bool {
-    text.contains('(')
-        || text.contains(')')
-        || text.contains('{')
-        || text.contains('}')
-        || text.contains('[')
-        || text.contains(']')
-}
-
-/// Whether a query projects its result with RETURN, as opposed to FINISH or an implicit end
-/// (`MATCH (n) NEXT ...`). A set operation projects when its operands do.
-fn ends_with_return(query: &Query) -> bool {
-    match query {
-        Query::Basic(basic) => matches!(basic.result_statement, PrimitiveResultStatement::Return { .. }),
-        Query::SetOperation(set_op) => ends_with_return(&set_op.left) || ends_with_return(&set_op.right),
-    }
-}
-
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_next_statement(
-    next_stmt: &NextStatement,
-    declared_variables: &mut HashSet<String>,
-) -> Result<(), GqlError> {
-    // NEXT passes on the result of its source statement. When the source query ends with
-    // RETURN, the statement after NEXT sees exactly the named columns it returned, aliases
-    // included (`RETURN n AS x NEXT RETURN count(x)`), and no longer the variables it did not
-    // return, even when no column has a name (`RETURN count(n) NEXT RETURN n` is rejected).
-    // A source without a projection (`MATCH (n) NEXT RETURN n`) passes on its bindings.
-    match next_stmt.source_statement.as_ref() {
-        Statement::Query(query) => {
-            let outputs = validate_query_output(query, declared_variables)?;
-            if ends_with_return(query) {
-                *declared_variables = outputs;
-            }
-        }
-        source => validate_statement(source, declared_variables)?,
-    }
-
-    if let Some(yield_clause) = &next_stmt.yield_clause {
-        validate_yield_clause(yield_clause)?;
-
-        for item in &yield_clause.items {
-            let var_to_insert = if let Some(alias) = &item.alias {
-                alias.as_str()
+fn resolve_catalog_endpoint<'a>(
+    endpoint: &'a EdgeTypeEndpoint,
+    aliases: &HashMap<&str, EndpointIdentity<'a>>,
+) -> Result<EndpointIdentity<'a>, GqlError> {
+    match endpoint {
+        EdgeTypeEndpoint::Alias { name, span } => aliases.get(name.as_str()).cloned().ok_or_else(|| {
+            validation_err(format!("Unknown endpoint node type alias '{name}'"), Some(span))
+        }),
+        EdgeTypeEndpoint::Inline { filler, .. } => {
+            validate_element_filler(filler.as_ref())?;
+            let labels = catalog_key_labels(filler.as_ref(), None);
+            Ok(if labels.is_empty() {
+                EndpointIdentity::Inline(endpoint_properties(filler.as_ref()))
             } else {
-                item.column_name.as_str()
-            };
+                EndpointIdentity::Labels(labels)
+            })
+        }
+    }
+}
 
-            let trimmed_var = var_to_insert.trim();
-            if !trimmed_var.is_empty() {
-                declared_variables.insert(trimmed_var.to_string());
+fn catalog_key_labels<'a>(filler: Option<&'a ElementTypeFiller>, name: Option<&'a str>) -> Vec<&'a str> {
+    let explicit_keys = filler.and_then(|filler| filler.key_labels.as_ref());
+    let mut keys = if let Some(keys) = explicit_keys {
+        keys.items.iter().map(|label| label.name.as_str()).collect::<Vec<_>>()
+    } else if let Some(name) = name {
+        vec![name]
+    } else {
+        filler.and_then(|filler| filler.labels.as_ref()).into_iter()
+            .flat_map(|labels| &labels.items).map(|label| label.name.as_str()).collect()
+    };
+    keys.sort_unstable();
+    keys
+}
+
+fn endpoint_properties(filler: Option<&ElementTypeFiller>) -> Vec<(&str, &ValueType)> {
+    let mut properties: Vec<_> = filler.and_then(|filler| filler.property_types.as_ref())
+        .into_iter().flat_map(|spec| &spec.properties)
+        .map(|property| (property.name.as_str(), &property.value_type)).collect();
+    properties.sort_unstable_by_key(|(name, _)| *name);
+    properties
+}
+
+fn validate_element_filler(filler: Option<&ElementTypeFiller>) -> Result<(), GqlError> {
+    let Some(filler) = filler else { return Ok(()) };
+    for (set, kind) in [(&filler.key_labels, "key label"), (&filler.labels, "label")] {
+        if let Some(set) = set {
+            let mut labels = HashSet::new();
+            for label in &set.items {
+                register_catalog_name(&mut labels, &label.name, kind, &label.span)?;
             }
         }
     }
-
-    validate_statement(&next_stmt.target_statement, declared_variables)?;
-
-    if let Some(next) = &next_stmt.next {
-        validate_next_statement(next, declared_variables)?;
+    if let Some(properties) = &filler.property_types {
+        validate_property_types_specification(properties)?;
     }
-
     Ok(())
 }
 
-/// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
+pub(super) fn validate_property_types_specification(specification: &PropertyTypesSpecification) -> Result<(), GqlError> {
+    let mut names = HashSet::new();
+    for property in &specification.properties {
+        register_catalog_name(&mut names, &property.name, "property type", &property.span)?;
+    }
+    Ok(())
+}
+
+fn register_catalog_name<'a>(
+    names: &mut HashSet<&'a str>,
+    name: &'a str,
+    kind: &str,
+    span: &Span,
+) -> Result<(), GqlError> {
+    if name.trim().is_empty() {
+        return Err(validation_err(format!("Catalog {kind} name cannot be empty"), Some(span)));
+    }
+    if !names.insert(name) {
+        return Err(validation_err(format!("Duplicate {kind} '{name}'"), Some(span)));
+    }
+    Ok(())
+}
+
 pub(super) fn validate_yield_clause(yield_clause: &YieldClause) -> Result<(), GqlError> {
     if yield_clause.items.is_empty() {
         return Err(validation_err(
@@ -533,39 +512,26 @@ pub(super) fn validate_yield_clause(yield_clause: &YieldClause) -> Result<(), Gq
         ));
     }
 
-    let mut aliases = HashSet::new();
     let mut output_names = HashSet::new();
     for item in &yield_clause.items {
         if item.column_name.trim().is_empty() {
             return Err(validation_err(
                 "YIELD item name cannot be empty".to_string(),
-                Some(&yield_clause.span.clone()),
+                Some(&item.column_span),
             ));
         }
 
-        let output_name = item.alias.as_deref().unwrap_or(&item.column_name).trim().to_string();
+        let output_name = item.alias.as_deref().unwrap_or(&item.column_name).trim();
+        let output_span = item.alias_span.as_ref().unwrap_or(&item.column_span);
 
-        if !output_names.insert(output_name.clone()) {
+        if output_name.is_empty() {
             return Err(validation_err(
-                format!("Duplicate YIELD output name: {}", output_name),
-                Some(&yield_clause.span.clone()),
+                "YIELD alias cannot be empty",
+                Some(output_span),
             ));
         }
-
-        if let Some(alias) = &item.alias {
-            let a = alias.trim();
-            if a.is_empty() {
-                return Err(validation_err(
-                    "YIELD alias cannot be empty".to_string(),
-                    Some(&yield_clause.span.clone()),
-                ));
-            }
-            if !aliases.insert(a.to_string()) {
-                return Err(validation_err(
-                    format!("Duplicate YIELD alias: {}", a),
-                    Some(&yield_clause.span.clone()),
-                ));
-            }
+        if !output_names.insert(output_name) {
+            return Err(validation_err(format!("Duplicate YIELD output name: {output_name}"), Some(output_span)));
         }
     }
 

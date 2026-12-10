@@ -23,20 +23,20 @@ semantic checks implemented by the validator.
 |------------------------|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Lexing and parsing     | Covered      | ANTLR-based parsing from GQL source to a concrete syntax tree.                                                                                                                                        |
 | Typed AST construction | Partial      | Major query, data, pattern, session, transaction, and catalog structures are modeled. Some grammar alternatives remain unmapped.                                                                      |
-| Query pipelines        | Covered      | `MATCH`, `LET`, `FILTER`, `FOR`, `CALL`, graph selection, subqueries, result statements, ordering, grouping, and pagination.                                                                          |
+| Query pipelines        | Covered      | Read and mutation clauses share a source-ordered pipeline with an optional `RETURN` or `FINISH`. Validation propagates known binding types across clauses.                                            |
 | Query composition      | Covered      | Chained statements, `NEXT`, and the tested focused and nested query forms.                                                                                                                            |
 | Set operations         | Covered      | `UNION`, `INTERSECT`, and `EXCEPT`, including inferable result compatibility checks.                                                                                                                  |
-| Graph patterns         | Covered      | Node and edge patterns, directions, labels, properties, path modes, searches, quantifiers, and tested simplified path forms.                                                                          |
-| Expressions            | Partial      | Literals (including typed temporal, byte string and exact decimal literals), variables, properties, predicates, operators, arrays, maps, `CASE`, casts, path constructors, and every grammar built-in function (see [builtin_functions.md](builtin_functions.md)). Nested property references and catalog graph/table references fail explicitly until 0.1.0. |
+| Graph patterns         | Covered      | Match modes, `KEEP`, `YIELD`, grouped subpaths, quantified operands, and ordinary and simplified alternatives. Static checks cover scope, group types, and path constraints. [Graph-pattern validation](gql_validator.md#query-validation) |
+| Expressions            | Partial      | Typed graph, binding-table and object expressions, literals, properties, predicates, operators, collections, `CASE`, casts, path constructors, and built-in functions. Property references require a binding variable as the base. [Built-in functions and expression limits](builtin_functions.md) |
 | Value types            | Covered      | Every `valueType` alternative of the grammar is built structurally into `ValueType` / `TypeSpec`: nullability, signed and unsigned integer sizes, precision and scale, string lengths, record and binding-table fields, open and closed node/edge/graph references, `NULL`/`NOTHING`, unions and lists. Invalid type parameters fail with `INVALID_TYPE_PARAMETER`. |
 | Type validation        | Partial      | Deterministic incompatibilities are rejected when types can be inferred. Ambiguous values fall back to the conservative `Any` behavior.                                                               |
-| Data modification      | Covered      | Tested `INSERT`, `SET`, `REMOVE`, and `DELETE` forms, including match-qualified variants.                                                                                                             |
-| Catalog and DDL        | Partial      | Common schema, graph, and graph-type statements have typed nodes. Other accepted catalog constructs may use `CatalogStatement::Raw`.                                                                  |
-| Session commands       | Covered      | Tested `SET`, `RESET`, `CLOSE`, and binding-related forms.                                                                                                                                            |
-| Transactions           | Covered      | Tested start, commit, rollback, and transaction access modes.                                                                                                                                         |
-| Procedure calls        | Partial      | Named calls, arguments, `YIELD`, inline calls, and tested query-pipeline forms are supported; not every grammar alternative is mapped.                                                                |
+| Data modification      | Covered      | `INSERT`, `SET`, `REMOVE`, and `DELETE` can follow reads and reuse their bindings.                                                                                                                    |
+| Catalog and DDL        | Partial      | Schema, graph and graph-type statements have typed nodes, including inline node and edge declarations.                                                                                                |
+| Session commands       | Covered      | Ordered `SET` and `RESET` commands, typed parameter initializers, explicit reset targets, bare resets, and `SESSION CLOSE`.                                                                           |
+| Transactions           | Covered      | Explicit start, commit and rollback commands, ordered start characteristics, and checks for access-mode conflicts.                                                                                    |
+| Procedure calls        | Partial      | Named calls preserve arguments and `YIELD`. Inline calls preserve captures and a full procedure body. Named signatures and effects require runtime resolution.                                        |
 | AST serialization      | Covered      | Public AST nodes support Serde serialization and deserialization.                                                                                                                                     |
-| Transaction intent     | Covered      | Statements are classified as read-only, data-writing, catalog-writing, or both.                                                                                                                       |
+| Transaction intent     | Covered      | Reports read-only, data-write, catalog-write, or combined write intent. Unresolved named calls can produce an unknown classification.                                                                 |
 | Query execution        | Not provided | The crate does not execute GQL or connect to a graph database.                                                                                                                                        |
 
 ## Analysis APIs and diagnostics
@@ -44,7 +44,7 @@ semantic checks implemented by the validator.
 - `parse(query)` builds a typed AST without semantic validation.
 - `analyze(query)` builds and validates an AST without retaining analyzer state.
 - `DefaultGQLQueryAnalyzer::exec(query)` additionally retains the query and an AST copy after success.
-- Lexer and parser diagnostics are propagated through `GqlError::Parse`with structured point spans.
+- Lexer and parser diagnostics are propagated through `GqlError::Parse` with structured point spans.
 - Errors without known positions use `ErrorContext.span = None`.
 - `GqlError` and `ErrorContext` support Serde serialization and deserialization.
 
@@ -56,9 +56,8 @@ See the [query analyzer guide](query_analyzer.md) for usage and limitations.
 ### Grammar acceptance and typed AST coverage differ
 
 The grammar can recognize syntax for which the builder does not yet provide a
-dedicated typed representation. Depending on the construct, analysis either
-returns a structured error or preserves an accepted catalog statement as
-`CatalogStatement::Raw`.
+dedicated typed representation. The builder returns a structured error when
+it cannot produce a complete AST.
 
 ### Semantic validation is intentionally conservative
 

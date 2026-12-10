@@ -24,10 +24,9 @@
 //!
 //! # Structure
 //!
-//! A [`QueryAST`] contains one root [`Statement`]. The model is divided into:
+//! A [`QueryAST`] represents a complete GQL program through [`ProgramBody`]. The model is divided into:
 //!
-//! - queries and query pipelines: [`Query`], [`BasicQuery`], [`QueryStep`];
-//! - data modification: [`DataStatement`];
+//! - queries and query pipelines: [`Query`], [`QueryClauses`], [`QueryClause`];
 //! - catalog operations: [`CatalogStatement`];
 //! - expressions and types: [`Expression`], [`ValueType`], [`TypeSpec`];
 //! - graph patterns: [`PathPattern`], [`Node`], [`Edge`];

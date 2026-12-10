@@ -20,7 +20,7 @@
 //   Nicola Miotto <nicola.miotto@ntur-lab.com>,
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
-use gql_rs::ast::{DataStatement, Statement};
+use gql_rs::ast::{GraphExpressionValue, PrimitiveResultStatement, Query, QueryClause, Statement};
 use gql_rs::{DefaultGQLQueryAnalyzer, GQLQueryAnalyzer, GqlError};
 
 #[test]
@@ -31,19 +31,20 @@ fn focused_nested_data_modifying_procedure_preserves_graph_scope() {
         .expect("focused nested data-modifying procedure should analyze");
 
     let ast = analyzer.get_ast().expect("analysis should produce an AST");
-    let Statement::Focused(focused) = &ast.statement else {
-        panic!("expected focused statement, got: {:?}", ast.statement);
+    let Statement::Focused(focused) = ast.single_statement().expect("single statement") else {
+        panic!("expected focused statement, got: {:?}", ast.single_statement());
     };
-    assert_eq!(focused.graph_expression.text, "social");
+    assert!(matches!(&focused.graph_expression.value, GraphExpressionValue::NameOrVariable(name) if name == "social"));
 
-    let Statement::Next(next) = focused.statement.as_ref() else {
-        panic!("expected data statement followed by FINISH");
+    let Statement::Nested(body) = focused.statement.as_ref() else {
+        panic!("expected nested procedure body");
     };
-    assert!(matches!(
-        next.source_statement.as_ref(),
-        Statement::Data(DataStatement::MatchSet(_))
-    ));
-    assert!(matches!(next.target_statement.as_ref(), Statement::Query(_)));
+    let Statement::Query(Query::Basic(query)) = &body.statements.first else {
+        panic!("expected a data-access pipeline");
+    };
+    assert!(matches!(query.pipeline.as_slice(), [QueryClause::Match(_), QueryClause::Set(_)]));
+    assert!(matches!(query.result_statement, Some(PrimitiveResultStatement::Finish { .. })));
+    assert!(body.statements.continuations.is_empty());
 }
 
 #[test]

@@ -1,0 +1,5 @@
+MATCH DIFFERENT EDGES p = TRAIL (a:Person)-[e:KNOWS]->(b:Person)
+KEEP ANY 2
+WHERE b.active
+YIELD p, a
+RETURN p, a

@@ -1,0 +1,283 @@
+{
+  "body": {
+    "Activity": {
+      "activity": {
+        "Transaction": {
+          "WithBody": {
+            "body": {
+              "at_schema": null,
+              "definitions": [],
+              "span": {
+                "end_col": 8,
+                "end_line": 2,
+                "start_col": 0,
+                "start_line": 1
+              },
+              "statements": {
+                "continuations": [],
+                "first": {
+                  "Query": {
+                    "Basic": {
+                      "pipeline": [
+                        {
+                          "Match": {
+                            "Required": {
+                              "pattern": {
+                                "keep": {
+                                  "path_mode": null,
+                                  "path_search": "Any",
+                                  "span": {
+                                    "end_col": 84,
+                                    "end_line": 1,
+                                    "start_col": 76,
+                                    "start_line": 1
+                                  }
+                                },
+                                "match_mode": "RepeatableElements",
+                                "patterns": [
+                                  {
+                                    "alternation": null,
+                                    "elements": [
+                                      {
+                                        "Simplified": {
+                                          "default_direction": "Outgoing",
+                                          "expression": {
+                                            "Quantified": {
+                                              "operand": {
+                                                "Group": {
+                                                  "expression": {
+                                                    "Alternation": {
+                                                      "operands": [
+                                                        {
+                                                          "Concatenation": {
+                                                            "operands": [
+                                                              {
+                                                                "Edge": {
+                                                                  "label": "Person",
+                                                                  "span": {
+                                                                    "end_col": 36,
+                                                                    "end_line": 1,
+                                                                    "start_col": 30,
+                                                                    "start_line": 1
+                                                                  }
+                                                                }
+                                                              },
+                                                              {
+                                                                "Edge": {
+                                                                  "label": "Employee",
+                                                                  "span": {
+                                                                    "end_col": 45,
+                                                                    "end_line": 1,
+                                                                    "start_col": 37,
+                                                                    "start_line": 1
+                                                                  }
+                                                                }
+                                                              }
+                                                            ],
+                                                            "span": {
+                                                              "end_col": 45,
+                                                              "end_line": 1,
+                                                              "start_col": 30,
+                                                              "start_line": 1
+                                                            }
+                                                          }
+                                                        },
+                                                        {
+                                                          "Concatenation": {
+                                                            "operands": [
+                                                              {
+                                                                "DirectionOverride": {
+                                                                  "direction": "Undirected",
+                                                                  "operand": {
+                                                                    "Edge": {
+                                                                      "label": "Customer",
+                                                                      "span": {
+                                                                        "end_col": 59,
+                                                                        "end_line": 1,
+                                                                        "start_col": 51,
+                                                                        "start_line": 1
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  "span": {
+                                                                    "end_col": 59,
+                                                                    "end_line": 1,
+                                                                    "start_col": 50,
+                                                                    "start_line": 1
+                                                                  }
+                                                                }
+                                                              },
+                                                              {
+                                                                "Negated": {
+                                                                  "operand": {
+                                                                    "Edge": {
+                                                                      "label": "Supplier",
+                                                                      "span": {
+                                                                        "end_col": 69,
+                                                                        "end_line": 1,
+                                                                        "start_col": 61,
+                                                                        "start_line": 1
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  "span": {
+                                                                    "end_col": 69,
+                                                                    "end_line": 1,
+                                                                    "start_col": 60,
+                                                                    "start_line": 1
+                                                                  }
+                                                                }
+                                                              }
+                                                            ],
+                                                            "span": {
+                                                              "end_col": 69,
+                                                              "end_line": 1,
+                                                              "start_col": 50,
+                                                              "start_line": 1
+                                                            }
+                                                          }
+                                                        }
+                                                      ],
+                                                      "operator": "MultisetAlternation",
+                                                      "span": {
+                                                        "end_col": 69,
+                                                        "end_line": 1,
+                                                        "start_col": 30,
+                                                        "start_line": 1
+                                                      }
+                                                    }
+                                                  },
+                                                  "span": {
+                                                    "end_col": 70,
+                                                    "end_line": 1,
+                                                    "start_col": 29,
+                                                    "start_line": 1
+                                                  }
+                                                }
+                                              },
+                                              "quantifier": {
+                                                "AtLeast": 1
+                                              },
+                                              "span": {
+                                                "end_col": 71,
+                                                "end_line": 1,
+                                                "start_col": 29,
+                                                "start_line": 1
+                                              }
+                                            }
+                                          },
+                                          "span": {
+                                            "end_col": 75,
+                                            "end_line": 1,
+                                            "start_col": 26,
+                                            "start_line": 1
+                                          }
+                                        }
+                                      }
+                                    ],
+                                    "path_mode": null,
+                                    "path_search": null,
+                                    "span": {
+                                      "end_col": 75,
+                                      "end_line": 1,
+                                      "start_col": 26,
+                                      "start_line": 1
+                                    },
+                                    "variable": null
+                                  }
+                                ],
+                                "span": {
+                                  "end_col": 84,
+                                  "end_line": 1,
+                                  "start_col": 6,
+                                  "start_line": 1
+                                }
+                              },
+                              "span": {
+                                "end_col": 84,
+                                "end_line": 1,
+                                "start_col": 0,
+                                "start_line": 1
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "result_statement": {
+                        "Return": {
+                          "group_clause": null,
+                          "page_clause": null,
+                          "return_clause": {
+                            "distinct": "None",
+                            "projection": {
+                              "items": [
+                                {
+                                  "alias": null,
+                                  "expression": {
+                                    "Literal": {
+                                      "Integer": 1
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 8,
+                                    "end_line": 2,
+                                    "start_col": 7,
+                                    "start_line": 2
+                                  }
+                                }
+                              ],
+                              "kind": "items"
+                            },
+                            "span": {
+                              "end_col": 8,
+                              "end_line": 2,
+                              "start_col": 0,
+                              "start_line": 2
+                            }
+                          },
+                          "span": {
+                            "end_col": 8,
+                            "end_line": 2,
+                            "start_col": 0,
+                            "start_line": 2
+                          }
+                        }
+                      },
+                      "span": {
+                        "end_col": 8,
+                        "end_line": 2,
+                        "start_col": 0,
+                        "start_line": 1
+                      }
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 8,
+                  "end_line": 2,
+                  "start_col": 0,
+                  "start_line": 1
+                }
+              }
+            },
+            "end": null,
+            "span": {
+              "end_col": 8,
+              "end_line": 2,
+              "start_col": 0,
+              "start_line": 1
+            },
+            "start": null
+          }
+        }
+      },
+      "session_close": null
+    }
+  },
+  "span": {
+    "end_col": 8,
+    "end_line": 2,
+    "start_col": 0,
+    "start_line": 1
+  }
+}

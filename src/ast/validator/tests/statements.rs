@@ -20,179 +20,87 @@
 //   Nicola Miotto <nicola.miotto@ntur-lab.com>,
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
+use super::super::context::{SemanticContext, Symbol};
 use super::super::statements::*;
+use super::super::program::validate_graph_expression;
 use crate::ast::model::*;
 use crate::ast::validator::tests::common_tests::*;
 
+fn validate_catalog_test_statement(statement: &CatalogStatement) -> Result<(), crate::GqlError> {
+    validate_catalog_statement(statement, &mut SemanticContext::default()).map(|_| ())
+}
+
 #[test]
-fn session_statement_enforces_kind_and_payload_consistency() {
-    let invalid_set = SessionStatement {
-        kind: SessionCommandKind::Set,
-        set_clauses: vec![],
-        reset_clauses: vec![],
+fn session_activity_enforces_nonempty_commands_and_set_before_reset() {
+    use super::super::program::validate_session_activity;
+    let set = SessionCommand::Set {
+        clause: SessionSetClause::Schema { schema_reference: SchemaReference::Current, schema_span: span() },
+        span: span(),
     };
-    assert!(validate_session_statement(&invalid_set).is_err());
-
-    let invalid_reset = SessionStatement {
-        kind: SessionCommandKind::Reset,
-        set_clauses: vec![],
-        reset_clauses: vec![],
-    };
-    assert!(validate_session_statement(&invalid_reset).is_err());
-
-    let invalid_close = SessionStatement {
-        kind: SessionCommandKind::Close,
-        set_clauses: vec![SessionSetClause::Schema {
-            schema_reference: "CURRENT_SCHEMA".to_string(),
-        }],
-        reset_clauses: vec![],
-    };
-    assert!(validate_session_statement(&invalid_close).is_err());
-
-    let invalid_activity = SessionStatement {
-        kind: SessionCommandKind::Activity,
-        set_clauses: vec![],
-        reset_clauses: vec![],
-    };
-    assert!(validate_session_statement(&invalid_activity).is_err());
-
-    let valid_set = SessionStatement {
-        kind: SessionCommandKind::Set,
-        set_clauses: vec![SessionSetClause::Schema {
-            schema_reference: "CURRENT_SCHEMA".to_string(),
-        }],
-        reset_clauses: vec![],
-    };
-    assert!(validate_session_statement(&valid_set).is_ok());
-
-    let valid_reset = SessionStatement {
-        kind: SessionCommandKind::Reset,
-        set_clauses: vec![],
-        reset_clauses: vec![reset(SessionResetTarget::Schema)],
-    };
-    assert!(validate_session_statement(&valid_reset).is_ok());
+    let reset = SessionCommand::Reset { clause: reset(SessionResetTarget::Unspecified), span: span() };
+    for (commands, valid) in [
+        (vec![], false),
+        (vec![set.clone(), reset.clone()], true),
+        (vec![reset.clone()], true),
+        (vec![reset, set], false),
+    ] {
+        assert_eq!(validate_session_activity(&SessionActivity { commands, span: span() }).is_ok(), valid);
+    }
 }
 
 #[test]
 fn session_set_clause_validates_schema_timezone_graph_and_parameter() {
-    assert!(
-        validate_session_set_clause(&SessionSetClause::Schema {
-            schema_reference: " ".to_string(),
-        })
-            .is_err()
-    );
-    assert!(
-        validate_session_set_clause(&SessionSetClause::TimeZone {
-            value: SessionTimeZoneValue::Literal(" ".to_string()),
-        })
-            .is_err()
-    );
-    assert!(
-        validate_session_set_clause(&SessionSetClause::Graph {
-            property_graph_keyword: false,
-            graph_expression: graph_expression(GraphExpressionKind::GraphReference, ""),
-        })
-            .is_err()
-    );
+    assert!(validate_session_set_clause(&SessionSetClause::Schema {
+        schema_reference: SchemaReference::Absolute { path: vec![" ".to_owned()] },
+        schema_span: span(),
+    }).is_err());
+    assert!(validate_session_set_clause(&SessionSetClause::TimeZone { value: " ".to_owned(), value_span: span() }).is_err());
+    assert!(validate_session_set_clause(&SessionSetClause::Graph {
+        property_graph_keyword: false,
+        graph_expression: graph_expression(GraphExpressionValue::NameOrVariable(String::new())),
+    }).is_err());
 
-    let empty_name = SessionSetClause::Parameter(Box::new(SessionSetParameterClause {
-        kind: SessionSetParameterKind::Value,
+    let assignment = |name: &str, expression: Expression| SessionSetClause::Parameter(Box::new(SessionSetParameterClause {
         parameter_name: SessionSetParameterName {
             if_not_exists: false,
-            parameter_specification: " ".to_string(),
+            parameter: SessionParameterReference { name: name.to_owned(), span: span() },
             span: span(),
         },
-        initializer: Some("1".to_string()),
-        graph_initializer: None,
-        value_initializer: None,
-        binding_table_initializer: None,
-    }));
-    assert!(validate_session_set_clause(&empty_name).is_err());
-
-    let empty_initializer = SessionSetClause::Parameter(Box::new(SessionSetParameterClause {
-        kind: SessionSetParameterKind::Value,
-        parameter_name: SessionSetParameterName {
-            if_not_exists: false,
-            parameter_specification: "$value".to_string(),
+        declared_type: Some(SessionParameterType {
+            value_type: ValueType::nullable(TypeSpec::integer()),
+            marker: None,
             span: span(),
-        },
-        initializer: Some(" ".to_string()),
-        graph_initializer: None,
-        value_initializer: None,
-        binding_table_initializer: None,
+        }),
+        initializer: SessionParameterInitializer::Value { expression, span: span() },
+        span: span(),
     }));
-    assert!(validate_session_set_clause(&empty_initializer).is_err());
+    assert!(validate_session_set_clause(&assignment(" ", integer(1))).is_err());
+    assert!(validate_session_set_clause(&assignment("value", string("not an integer"))).is_err());
+    assert!(validate_session_set_clause(&assignment("value", integer(1))).is_ok());
 }
 
 #[test]
 fn session_reset_parameter_requires_a_name() {
-    let empty = reset(SessionResetTarget::Parameter {
+    let target = |name: &str| SessionResetTarget::Parameter {
         has_parameter_keyword: true,
-        parameter_specification: " ".to_string(),
-    });
-    assert!(validate_session_reset_clause(&empty).is_err());
-
-    let valid = reset(SessionResetTarget::Parameter {
-        has_parameter_keyword: true,
-        parameter_specification: "$value".to_string(),
-    });
-    assert!(validate_session_reset_clause(&valid).is_ok());
+        parameter: SessionParameterReference { name: name.to_owned(), span: span() },
+    };
+    assert!(validate_session_reset_clause(&reset(target(" "))).is_err());
+    assert!(validate_session_reset_clause(&reset(target("value"))).is_ok());
 
     for target in [
+        SessionResetTarget::Unspecified,
         SessionResetTarget::Schema,
         SessionResetTarget::TimeZone,
-        SessionResetTarget::Graph {
-            property_graph_keyword: false,
-        },
+        SessionResetTarget::Graph { property_graph_keyword: false },
     ] {
         assert!(validate_session_reset_clause(&reset(target)).is_ok());
     }
 }
 
 #[test]
-fn transaction_mode_is_only_valid_for_start() {
-    let start = TransactionStatement {
-        kind: TransactionCommandKind::Start,
-        mode: Some(TransactionMode::ReadWrite),
-        body: None,
-        end_command: None,
-    };
-    assert!(validate_transaction_statement(&start).is_ok());
-
-    for kind in [
-        TransactionCommandKind::Commit,
-        TransactionCommandKind::Rollback,
-        TransactionCommandKind::Activity,
-    ] {
-        let invalid = TransactionStatement {
-            kind,
-            mode: Some(TransactionMode::ReadOnly),
-            body: None,
-            end_command: None,
-        };
-        assert!(validate_transaction_statement(&invalid).is_err());
-    }
-}
-
-#[test]
-fn catalog_block_and_raw_statement_cannot_be_empty() {
-    assert!(validate_catalog_statement_block(&CatalogStatementBlock { statements: vec![] }).is_err());
-
-    let raw = CatalogStatement::Raw(RawCatalogStatement {
-        text: " ".to_string(),
-        parse_error: None,
-        span: span(),
-    });
-    assert!(validate_catalog_statement(&raw).is_err());
-
-    let valid = CatalogStatementBlock {
-        statements: vec![CatalogStatement::Raw(RawCatalogStatement {
-            text: "CUSTOM CATALOG STATEMENT".to_string(),
-            parse_error: None,
-            span: span(),
-        })],
-    };
-    assert!(validate_catalog_statement_block(&valid).is_ok());
+fn catalog_block_cannot_be_empty() {
+    assert!(validate_catalog_statement_block(&CatalogStatementBlock { statements: vec![] }, &mut SemanticContext::default()).is_err());
 }
 
 #[test]
@@ -213,125 +121,61 @@ fn graph_type_clauses_validate_references_and_nested_specs() {
         property_graph_keyword: false,
         graph_keyword: true,
     });
-    assert!(validate_create_graph_type_clause(&open).is_ok());
+    assert!(validate_create_graph_type_clause(&open, &SemanticContext::default()).is_ok());
 
     let empty_reference = CreateGraphTypeClause::Of(OfGraphTypeClause::TypedReference {
         typed: true,
         graph_type_reference: " ".to_string(),
     });
-    assert!(validate_create_graph_type_clause(&empty_reference).is_err());
+    assert!(validate_create_graph_type_clause(&empty_reference, &SemanticContext::default()).is_err());
 
     assert!(
         validate_graph_type_source_clause(&GraphTypeSourceClause::CopyOf {
             with_as_keyword: false,
             graph_type_reference: " ".to_string(),
-        })
+        }, &SemanticContext::default())
             .is_err()
     );
     assert!(
         validate_graph_type_source_clause(&GraphTypeSourceClause::CopyOf {
             with_as_keyword: false,
             graph_type_reference: "base_type".to_string(),
-        })
+        }, &SemanticContext::default())
             .is_ok()
     );
 
-    let empty_nested = NestedGraphTypeSpecification {
-        element_type_specifications: vec![],
-    };
+    let empty_nested = NestedGraphTypeSpecification { element_type_specifications: vec![], span: span() };
     assert!(validate_nested_graph_type_specification(&empty_nested).is_err());
-
-    let valid_nested = NestedGraphTypeSpecification {
-        element_type_specifications: vec![ElementTypeSpecification::Node(NodeTypeSpecification {
-            text: "NODE TYPE Person".to_string(),
-            local_alias: Some("p".to_string()),
-            type_name: Some("Person".to_string()),
-            property_types: None,
-        })],
-    };
-    assert!(validate_nested_graph_type_specification(&valid_nested).is_ok());
 }
 
 #[test]
-fn nested_graph_type_validates_node_edge_and_property_payloads() {
-    let empty_node = NestedGraphTypeSpecification {
-        element_type_specifications: vec![ElementTypeSpecification::Node(NodeTypeSpecification {
-            text: " ".to_string(),
-            local_alias: None,
-            type_name: None,
-            property_types: None,
-        })],
-    };
-    assert!(validate_nested_graph_type_specification(&empty_node).is_err());
-
-    let empty_edge = NestedGraphTypeSpecification {
-        element_type_specifications: vec![ElementTypeSpecification::Edge(EdgeTypeSpecification {
-            text: " ".to_string(),
-            type_name: None,
-            source_alias: None,
-            destination_alias: None,
-            directed: None,
-            property_types: None,
-        })],
-    };
-    assert!(validate_nested_graph_type_specification(&empty_edge).is_err());
-
-    let empty_property_name = PropertyTypesSpecification {
+fn catalog_property_requires_a_nonempty_name() {
+    let properties = PropertyTypesSpecification {
         properties: vec![PropertyTypeSpecification {
-            name: " ".to_string(),
-            typed: false,
-            value_type: "STRING".to_string(),
-            parsed_value_type: Some(ValueType::nullable(TypeSpec::string())),
+            name: " ".to_owned(),
+            marker: None,
+            value_type: ValueType::nullable(TypeSpec::string()),
             span: span(),
         }],
+        span: span(),
     };
-    assert!(validate_property_types_specification(&empty_property_name).is_err());
-
-    let empty_property_type = PropertyTypesSpecification {
-        properties: vec![PropertyTypeSpecification {
-            name: "name".to_string(),
-            typed: false,
-            value_type: " ".to_string(),
-            parsed_value_type: None,
-            span: span(),
-        }],
-    };
-    assert!(validate_property_types_specification(&empty_property_type).is_err());
+    assert!(validate_property_types_specification(&properties).is_err());
 }
 
 #[test]
-fn graph_expression_validation_covers_kinds_and_delimiters() {
-    assert!(validate_graph_expression_clause(&graph_expression(GraphExpressionKind::GraphReference, "",)).is_err());
-    assert!(validate_graph_expression_clause(&graph_expression(GraphExpressionKind::CurrentGraph, "social",)).is_err());
-    assert!(
-        validate_graph_expression_clause(&graph_expression(GraphExpressionKind::GraphReference, "CURRENT_GRAPH",)).is_err()
-    );
-    assert!(
-        validate_graph_expression_clause(&graph_expression(GraphExpressionKind::GraphReference, "graph(name)",)).is_err()
-    );
-    assert!(
-        validate_graph_expression_clause(&graph_expression(
-            GraphExpressionKind::GraphReference,
-            "VARIABLE social",
-        ))
-            .is_err()
-    );
-    assert!(
-        validate_graph_expression_clause(&graph_expression(
-            GraphExpressionKind::ObjectNameOrBindingVariable,
-            "graph[name]",
-        ))
-            .is_err()
-    );
-    assert!(validate_graph_expression_clause(&graph_expression(GraphExpressionKind::GraphReference, "social",)).is_ok());
-    assert!(
-        validate_graph_expression_clause(&graph_expression(GraphExpressionKind::CurrentGraph, "CURRENT_GRAPH",)).is_ok()
-    );
-
-    for text in ["(graph)", "{graph}", "[graph]"] {
-        assert!(contains_structural_delimiters(text));
-    }
-    assert!(!contains_structural_delimiters("catalog/social"));
+fn graph_expression_validation_uses_references_and_scope() {
+    let empty = graph_expression(GraphExpressionValue::DelimitedName(String::new()));
+    let name = graph_expression(GraphExpressionValue::DelimitedName("graph[name]".to_owned()));
+    let current = graph_expression(GraphExpressionValue::Current { property: true });
+    let variable = graph_expression(GraphExpressionValue::Object(ObjectExpression::Variable(variable("g"))));
+    let scope = SemanticContext::default();
+    assert!(validate_graph_expression(&empty, &scope).is_err());
+    assert!(validate_graph_expression(&name, &scope).is_ok());
+    assert!(validate_graph_expression(&current, &scope).is_ok());
+    assert!(validate_graph_expression(&variable, &scope).is_err());
+    let mut scope = scope;
+    scope.bind("g", Symbol::new(None, None, &span()));
+    assert!(validate_graph_expression(&variable, &scope).is_ok());
 }
 
 #[test]
@@ -348,7 +192,7 @@ fn catalog_create_graph_rejects_conflicting_modifiers() {
         }),
         graph_source: None,
     });
-    assert!(validate_catalog_statement(&statement).is_err());
+    assert!(validate_catalog_test_statement(&statement).is_err());
 
     let graph_type = CatalogStatement::CreateGraphType(CreateGraphType {
         or_replace: true,
@@ -360,7 +204,7 @@ fn catalog_create_graph_rejects_conflicting_modifiers() {
             graph_type_reference: "base".to_string(),
         },
     });
-    assert!(validate_catalog_statement(&graph_type).is_err());
+    assert!(validate_catalog_test_statement(&graph_type).is_err());
 }
 
 #[test]
@@ -403,18 +247,6 @@ fn yield_clause_validates_names_aliases_and_duplicates() {
 }
 
 #[test]
-fn next_statement_propagates_yield_names() {
-    let next = NextStatement {
-        source_statement: Box::new(finish_statement()),
-        target_statement: Box::new(finish_statement()),
-        yield_clause: Some(YieldClause {
-            items: vec![yield_item("source", Some("projected"))],
-            span: span(),
-        }),
-        next: None,
-        span: span(),
-    };
-    let mut declared = std::collections::HashSet::new();
-    assert!(validate_next_statement(&next, &mut declared).is_ok());
-    assert!(declared.contains("projected"));
+fn explicit_next_propagates_yield_aliases() {
+    assert!(crate::analyze("RETURN 1 AS source NEXT YIELD source AS projected RETURN projected").is_ok());
 }

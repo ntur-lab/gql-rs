@@ -732,7 +732,7 @@ Feature: Graph matching and patterns
   Scenario: Union star
     When the GQL query is analyzed:
       """
-      MATCH (a)-[e1]->(b)* |+| (c)-[e2]->(d) RETURN a
+      MATCH ((a)-[e1]->(b))* |+| (c)-[e2]->(d) RETURN a
       """
     Then analysis succeeds
 
@@ -746,7 +746,7 @@ Feature: Graph matching and patterns
   Scenario: Intersection star
     When the GQL query is analyzed:
       """
-      MATCH (a)-[e1]->(b)* | (c)-[e2]->(d) RETURN a
+      MATCH ((a)-[e1]->(b))* | (c)-[e2]->(d) RETURN a
       """
     Then analysis succeeds
 
@@ -855,19 +855,19 @@ Feature: Graph matching and patterns
       """
     Then analysis succeeds
 
-  Scenario: Labeled path
+  Scenario: A bounded repetition requires an edge
     When the GQL query is analyzed:
       """
       MATCH (n:Person){1,5} RETURN n
       """
-    Then analysis succeeds
+    Then analysis fails
 
-  Scenario: Range labeled
+  Scenario: An unbounded repetition requires an edge
     When the GQL query is analyzed:
       """
       MATCH (n:Person){3,} RETURN n
       """
-    Then analysis succeeds
+    Then analysis fails
 
   Scenario: Unlabeled path
     When the GQL query is analyzed:

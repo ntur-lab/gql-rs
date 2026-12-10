@@ -1,0 +1,836 @@
+{
+  "body": {
+    "Activity": {
+      "activity": {
+        "Transaction": {
+          "WithBody": {
+            "body": {
+              "at_schema": null,
+              "definitions": [],
+              "span": {
+                "end_col": 68,
+                "end_line": 20,
+                "start_col": 0,
+                "start_line": 1
+              },
+              "statements": {
+                "continuations": [],
+                "first": {
+                  "Query": {
+                    "Basic": {
+                      "pipeline": [
+                        {
+                          "Match": {
+                            "Required": {
+                              "pattern": {
+                                "patterns": [
+                                  {
+                                    "alternation": null,
+                                    "elements": [
+                                      {
+                                        "Node": {
+                                          "id": "g",
+                                          "labels": null,
+                                          "properties": null,
+                                          "span": {
+                                            "end_col": 9,
+                                            "end_line": 1,
+                                            "start_col": 6,
+                                            "start_line": 1
+                                          },
+                                          "where_clause": null
+                                        }
+                                      }
+                                    ],
+                                    "path_mode": null,
+                                    "path_search": null,
+                                    "span": {
+                                      "end_col": 9,
+                                      "end_line": 1,
+                                      "start_col": 6,
+                                      "start_line": 1
+                                    },
+                                    "variable": null
+                                  },
+                                  {
+                                    "alternation": null,
+                                    "elements": [
+                                      {
+                                        "Node": {
+                                          "id": "t",
+                                          "labels": null,
+                                          "properties": null,
+                                          "span": {
+                                            "end_col": 14,
+                                            "end_line": 1,
+                                            "start_col": 11,
+                                            "start_line": 1
+                                          },
+                                          "where_clause": null
+                                        }
+                                      }
+                                    ],
+                                    "path_mode": null,
+                                    "path_search": null,
+                                    "span": {
+                                      "end_col": 14,
+                                      "end_line": 1,
+                                      "start_col": 11,
+                                      "start_line": 1
+                                    },
+                                    "variable": null
+                                  }
+                                ],
+                                "span": {
+                                  "end_col": 14,
+                                  "end_line": 1,
+                                  "start_col": 6,
+                                  "start_line": 1
+                                }
+                              },
+                              "span": {
+                                "end_col": 14,
+                                "end_line": 1,
+                                "start_col": 0,
+                                "start_line": 1
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "result_statement": {
+                        "Return": {
+                          "group_clause": null,
+                          "page_clause": null,
+                          "return_clause": {
+                            "distinct": "None",
+                            "projection": {
+                              "items": [
+                                {
+                                  "alias": "catalog_graph",
+                                  "expression": {
+                                    "Graph": {
+                                      "span": {
+                                        "end_col": 23,
+                                        "end_line": 2,
+                                        "start_col": 13,
+                                        "start_line": 2
+                                      },
+                                      "value": {
+                                        "Catalog": {
+                                          "name": "social",
+                                          "parent": [
+                                            "cat"
+                                          ],
+                                          "schema": null,
+                                          "span": {
+                                            "end_col": 23,
+                                            "end_line": 2,
+                                            "start_col": 13,
+                                            "start_line": 2
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 40,
+                                    "end_line": 2,
+                                    "start_col": 7,
+                                    "start_line": 2
+                                  }
+                                },
+                                {
+                                  "alias": "delimited_graph",
+                                  "expression": {
+                                    "Graph": {
+                                      "span": {
+                                        "end_col": 25,
+                                        "end_line": 3,
+                                        "start_col": 13,
+                                        "start_line": 3
+                                      },
+                                      "value": {
+                                        "DelimitedName": "graph.name"
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 44,
+                                    "end_line": 3,
+                                    "start_col": 7,
+                                    "start_line": 3
+                                  }
+                                },
+                                {
+                                  "alias": "graph_parameter",
+                                  "expression": {
+                                    "Graph": {
+                                      "span": {
+                                        "end_col": 30,
+                                        "end_line": 4,
+                                        "start_col": 13,
+                                        "start_line": 4
+                                      },
+                                      "value": {
+                                        "Parameter": "$$graph_parameter"
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 49,
+                                    "end_line": 4,
+                                    "start_col": 7,
+                                    "start_line": 4
+                                  }
+                                },
+                                {
+                                  "alias": "g_home",
+                                  "expression": {
+                                    "Graph": {
+                                      "span": {
+                                        "end_col": 23,
+                                        "end_line": 5,
+                                        "start_col": 13,
+                                        "start_line": 5
+                                      },
+                                      "value": {
+                                        "Home": {
+                                          "property": false
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 33,
+                                    "end_line": 5,
+                                    "start_col": 7,
+                                    "start_line": 5
+                                  }
+                                },
+                                {
+                                  "alias": "g_home_property",
+                                  "expression": {
+                                    "Graph": {
+                                      "span": {
+                                        "end_col": 32,
+                                        "end_line": 6,
+                                        "start_col": 13,
+                                        "start_line": 6
+                                      },
+                                      "value": {
+                                        "Home": {
+                                          "property": true
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 51,
+                                    "end_line": 6,
+                                    "start_col": 7,
+                                    "start_line": 6
+                                  }
+                                },
+                                {
+                                  "alias": "g_current",
+                                  "expression": {
+                                    "Graph": {
+                                      "span": {
+                                        "end_col": 26,
+                                        "end_line": 7,
+                                        "start_col": 13,
+                                        "start_line": 7
+                                      },
+                                      "value": {
+                                        "Current": {
+                                          "property": false
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 39,
+                                    "end_line": 7,
+                                    "start_col": 7,
+                                    "start_line": 7
+                                  }
+                                },
+                                {
+                                  "alias": "g_current_property",
+                                  "expression": {
+                                    "Graph": {
+                                      "span": {
+                                        "end_col": 35,
+                                        "end_line": 8,
+                                        "start_col": 13,
+                                        "start_line": 8
+                                      },
+                                      "value": {
+                                        "Current": {
+                                          "property": true
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 57,
+                                    "end_line": 8,
+                                    "start_col": 7,
+                                    "start_line": 8
+                                  }
+                                },
+                                {
+                                  "alias": "bound_graph",
+                                  "expression": {
+                                    "Graph": {
+                                      "span": {
+                                        "end_col": 14,
+                                        "end_line": 9,
+                                        "start_col": 13,
+                                        "start_line": 9
+                                      },
+                                      "value": {
+                                        "NameOrVariable": "g"
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 29,
+                                    "end_line": 9,
+                                    "start_col": 7,
+                                    "start_line": 9
+                                  }
+                                },
+                                {
+                                  "alias": "variable_graph",
+                                  "expression": {
+                                    "Graph": {
+                                      "span": {
+                                        "end_col": 23,
+                                        "end_line": 10,
+                                        "start_col": 13,
+                                        "start_line": 10
+                                      },
+                                      "value": {
+                                        "Object": {
+                                          "Variable": {
+                                            "Variable": {
+                                              "name": "g",
+                                              "span": {
+                                                "end_col": 23,
+                                                "end_line": 10,
+                                                "start_col": 22,
+                                                "start_line": 10
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 41,
+                                    "end_line": 10,
+                                    "start_col": 7,
+                                    "start_line": 10
+                                  }
+                                },
+                                {
+                                  "alias": "parenthesized_graph",
+                                  "expression": {
+                                    "Graph": {
+                                      "span": {
+                                        "end_col": 16,
+                                        "end_line": 11,
+                                        "start_col": 13,
+                                        "start_line": 11
+                                      },
+                                      "value": {
+                                        "Object": {
+                                          "Parenthesized": {
+                                            "Variable": {
+                                              "name": "g",
+                                              "span": {
+                                                "end_col": 15,
+                                                "end_line": 11,
+                                                "start_col": 14,
+                                                "start_line": 11
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 39,
+                                    "end_line": 11,
+                                    "start_col": 7,
+                                    "start_line": 11
+                                  }
+                                },
+                                {
+                                  "alias": "primary_graph",
+                                  "expression": {
+                                    "Graph": {
+                                      "span": {
+                                        "end_col": 19,
+                                        "end_line": 12,
+                                        "start_col": 13,
+                                        "start_line": 12
+                                      },
+                                      "value": {
+                                        "Catalog": {
+                                          "name": "name",
+                                          "parent": [
+                                            "g"
+                                          ],
+                                          "schema": null,
+                                          "span": {
+                                            "end_col": 19,
+                                            "end_line": 12,
+                                            "start_col": 13,
+                                            "start_line": 12
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 36,
+                                    "end_line": 12,
+                                    "start_col": 7,
+                                    "start_line": 12
+                                  }
+                                },
+                                {
+                                  "alias": "catalog_table",
+                                  "expression": {
+                                    "BindingTable": {
+                                      "span": {
+                                        "end_col": 26,
+                                        "end_line": 13,
+                                        "start_col": 13,
+                                        "start_line": 13
+                                      },
+                                      "value": {
+                                        "Catalog": {
+                                          "name": "result_table",
+                                          "parent": [],
+                                          "schema": {
+                                            "Absolute": {
+                                              "path": []
+                                            }
+                                          },
+                                          "span": {
+                                            "end_col": 26,
+                                            "end_line": 13,
+                                            "start_col": 13,
+                                            "start_line": 13
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 43,
+                                    "end_line": 13,
+                                    "start_col": 7,
+                                    "start_line": 13
+                                  }
+                                },
+                                {
+                                  "alias": "delimited_table",
+                                  "expression": {
+                                    "BindingTable": {
+                                      "span": {
+                                        "end_col": 25,
+                                        "end_line": 14,
+                                        "start_col": 13,
+                                        "start_line": 14
+                                      },
+                                      "value": {
+                                        "DelimitedName": "table.name"
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 44,
+                                    "end_line": 14,
+                                    "start_col": 7,
+                                    "start_line": 14
+                                  }
+                                },
+                                {
+                                  "alias": "table_parameter",
+                                  "expression": {
+                                    "BindingTable": {
+                                      "span": {
+                                        "end_col": 30,
+                                        "end_line": 15,
+                                        "start_col": 13,
+                                        "start_line": 15
+                                      },
+                                      "value": {
+                                        "Parameter": "$$table_parameter"
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 49,
+                                    "end_line": 15,
+                                    "start_col": 7,
+                                    "start_line": 15
+                                  }
+                                },
+                                {
+                                  "alias": "bound_table",
+                                  "expression": {
+                                    "BindingTable": {
+                                      "span": {
+                                        "end_col": 14,
+                                        "end_line": 16,
+                                        "start_col": 13,
+                                        "start_line": 16
+                                      },
+                                      "value": {
+                                        "NameOrVariable": "t"
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 29,
+                                    "end_line": 16,
+                                    "start_col": 7,
+                                    "start_line": 16
+                                  }
+                                },
+                                {
+                                  "alias": "variable_table",
+                                  "expression": {
+                                    "BindingTable": {
+                                      "span": {
+                                        "end_col": 23,
+                                        "end_line": 17,
+                                        "start_col": 13,
+                                        "start_line": 17
+                                      },
+                                      "value": {
+                                        "Object": {
+                                          "Variable": {
+                                            "Variable": {
+                                              "name": "t",
+                                              "span": {
+                                                "end_col": 23,
+                                                "end_line": 17,
+                                                "start_col": 22,
+                                                "start_line": 17
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 41,
+                                    "end_line": 17,
+                                    "start_col": 7,
+                                    "start_line": 17
+                                  }
+                                },
+                                {
+                                  "alias": "parenthesized_table",
+                                  "expression": {
+                                    "BindingTable": {
+                                      "span": {
+                                        "end_col": 16,
+                                        "end_line": 18,
+                                        "start_col": 13,
+                                        "start_line": 18
+                                      },
+                                      "value": {
+                                        "Object": {
+                                          "Parenthesized": {
+                                            "Variable": {
+                                              "name": "t",
+                                              "span": {
+                                                "end_col": 15,
+                                                "end_line": 18,
+                                                "start_col": 14,
+                                                "start_line": 18
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 39,
+                                    "end_line": 18,
+                                    "start_col": 7,
+                                    "start_line": 18
+                                  }
+                                },
+                                {
+                                  "alias": "primary_table",
+                                  "expression": {
+                                    "BindingTable": {
+                                      "span": {
+                                        "end_col": 19,
+                                        "end_line": 19,
+                                        "start_col": 13,
+                                        "start_line": 19
+                                      },
+                                      "value": {
+                                        "Catalog": {
+                                          "name": "name",
+                                          "parent": [
+                                            "t"
+                                          ],
+                                          "schema": null,
+                                          "span": {
+                                            "end_col": 19,
+                                            "end_line": 19,
+                                            "start_col": 13,
+                                            "start_line": 19
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 36,
+                                    "end_line": 19,
+                                    "start_col": 7,
+                                    "start_line": 19
+                                  }
+                                },
+                                {
+                                  "alias": "nested_table",
+                                  "expression": {
+                                    "BindingTable": {
+                                      "span": {
+                                        "end_col": 52,
+                                        "end_line": 20,
+                                        "start_col": 13,
+                                        "start_line": 20
+                                      },
+                                      "value": {
+                                        "Query": {
+                                          "Nested": {
+                                            "body": {
+                                              "at_schema": {
+                                                "schema": {
+                                                  "Absolute": {
+                                                    "path": [
+                                                      "example"
+                                                    ]
+                                                  }
+                                                },
+                                                "schema_span": {
+                                                  "end_col": 26,
+                                                  "end_line": 20,
+                                                  "start_col": 18,
+                                                  "start_line": 20
+                                                },
+                                                "span": {
+                                                  "end_col": 26,
+                                                  "end_line": 20,
+                                                  "start_col": 15,
+                                                  "start_line": 20
+                                                }
+                                              },
+                                              "definitions": [
+                                                {
+                                                  "Value": {
+                                                    "declared_type": null,
+                                                    "initializer": {
+                                                      "Expression": {
+                                                        "Literal": {
+                                                          "Integer": 1
+                                                        }
+                                                      }
+                                                    },
+                                                    "initializer_span": {
+                                                      "end_col": 38,
+                                                      "end_line": 20,
+                                                      "start_col": 37,
+                                                      "start_line": 20
+                                                    },
+                                                    "name": "x",
+                                                    "span": {
+                                                      "end_col": 38,
+                                                      "end_line": 20,
+                                                      "start_col": 27,
+                                                      "start_line": 20
+                                                    }
+                                                  }
+                                                }
+                                              ],
+                                              "span": {
+                                                "end_col": 50,
+                                                "end_line": 20,
+                                                "start_col": 15,
+                                                "start_line": 20
+                                              },
+                                              "statements": {
+                                                "continuations": [],
+                                                "first": {
+                                                  "Query": {
+                                                    "Basic": {
+                                                      "pipeline": [],
+                                                      "result_statement": {
+                                                        "Return": {
+                                                          "group_clause": null,
+                                                          "page_clause": null,
+                                                          "return_clause": {
+                                                            "distinct": "None",
+                                                            "projection": {
+                                                              "items": [
+                                                                {
+                                                                  "alias": null,
+                                                                  "expression": {
+                                                                    "Variable": {
+                                                                      "name": "x",
+                                                                      "span": {
+                                                                        "end_col": 47,
+                                                                        "end_line": 20,
+                                                                        "start_col": 46,
+                                                                        "start_line": 20
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  "span": {
+                                                                    "end_col": 47,
+                                                                    "end_line": 20,
+                                                                    "start_col": 46,
+                                                                    "start_line": 20
+                                                                  }
+                                                                },
+                                                                {
+                                                                  "alias": null,
+                                                                  "expression": {
+                                                                    "Literal": {
+                                                                      "Integer": 2
+                                                                    }
+                                                                  },
+                                                                  "span": {
+                                                                    "end_col": 50,
+                                                                    "end_line": 20,
+                                                                    "start_col": 49,
+                                                                    "start_line": 20
+                                                                  }
+                                                                }
+                                                              ],
+                                                              "kind": "items"
+                                                            },
+                                                            "span": {
+                                                              "end_col": 50,
+                                                              "end_line": 20,
+                                                              "start_col": 39,
+                                                              "start_line": 20
+                                                            }
+                                                          },
+                                                          "span": {
+                                                            "end_col": 50,
+                                                            "end_line": 20,
+                                                            "start_col": 39,
+                                                            "start_line": 20
+                                                          }
+                                                        }
+                                                      },
+                                                      "span": {
+                                                        "end_col": 50,
+                                                        "end_line": 20,
+                                                        "start_col": 39,
+                                                        "start_line": 20
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                "span": {
+                                                  "end_col": 50,
+                                                  "end_line": 20,
+                                                  "start_col": 39,
+                                                  "start_line": 20
+                                                }
+                                              }
+                                            },
+                                            "graph_expression": null,
+                                            "span": {
+                                              "end_col": 52,
+                                              "end_line": 20,
+                                              "start_col": 13,
+                                              "start_line": 20
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 68,
+                                    "end_line": 20,
+                                    "start_col": 7,
+                                    "start_line": 20
+                                  }
+                                }
+                              ],
+                              "kind": "items"
+                            },
+                            "span": {
+                              "end_col": 68,
+                              "end_line": 20,
+                              "start_col": 0,
+                              "start_line": 2
+                            }
+                          },
+                          "span": {
+                            "end_col": 68,
+                            "end_line": 20,
+                            "start_col": 0,
+                            "start_line": 2
+                          }
+                        }
+                      },
+                      "span": {
+                        "end_col": 68,
+                        "end_line": 20,
+                        "start_col": 0,
+                        "start_line": 1
+                      }
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 68,
+                  "end_line": 20,
+                  "start_col": 0,
+                  "start_line": 1
+                }
+              }
+            },
+            "end": null,
+            "span": {
+              "end_col": 68,
+              "end_line": 20,
+              "start_col": 0,
+              "start_line": 1
+            },
+            "start": null
+          }
+        }
+      },
+      "session_close": null
+    }
+  },
+  "span": {
+    "end_col": 68,
+    "end_line": 20,
+    "start_col": 0,
+    "start_line": 1
+  }
+}

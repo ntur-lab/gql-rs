@@ -31,10 +31,10 @@ mod value_type_tests {
 
     fn return_expressions(query: &str) -> Vec<Expression> {
         let ast = analyze(query).unwrap_or_else(|error| panic!("query: {query}, error: {error}"));
-        let Statement::Query(Query::Basic(basic)) = &ast.statement else {
+        let Statement::Query(Query::Basic(basic)) = ast.single_statement().expect("single statement") else {
             panic!("expected a basic query for: {query}");
         };
-        let PrimitiveResultStatement::Return { return_clause, .. } = &basic.result_statement else {
+        let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &basic.result_statement else {
             panic!("expected RETURN for: {query}");
         };
         return_clause
@@ -435,7 +435,7 @@ mod value_type_tests {
         let json = serde_json::to_string(&ast).expect("AST serializes");
         assert!(
             json.contains(
-                r#""parsed_value_type":{"base":{"String":{"min_length":1,"max_length":64}},"not_null":true}"#
+                r#""value_type":{"base":{"String":{"min_length":1,"max_length":64}},"not_null":true}"#
             ),
             "{json}"
         );
@@ -463,14 +463,13 @@ mod value_type_tests {
             assert_invalid_type_parameter(&format!("MATCH (n) RETURN CAST(n.v AS {type_text})"), message);
         }
         assert_invalid_type_parameter("MATCH (n) RETURN n.v IS TYPED STRING(3, 1)", "Minimum length 3");
-        // Catalog statements that fail to build are kept as raw statements carrying the error.
-        let ast =
-            analyze("CREATE GRAPH TYPE g AS { (p :Person { name STRING(5, 2) }) }").expect("raw catalog statement");
-        let debug = format!("{ast:?}");
-        assert!(
-            debug.contains("Minimum length 5 is greater than maximum length 2")
-                && debug.contains(GqlError::INVALID_TYPE_PARAMETER),
-            "{debug}"
+        assert_invalid_type_parameter(
+            "CREATE GRAPH TYPE g AS { (p :Person { name STRING(5, 2) }) }",
+            "Minimum length 5 is greater than maximum length 2",
+        );
+        assert_invalid_type_parameter(
+            "CREATE GRAPH TYPE g AS { (:Person)-[:Knows { name STRING(5, 2) }]->(:Person) }",
+            "Minimum length 5 is greater than maximum length 2",
         );
     }
 
@@ -528,14 +527,14 @@ mod value_type_tests {
 
     fn let_definitions(query: &str) -> Vec<VariableDefinition> {
         let ast = analyze(query).unwrap_or_else(|error| panic!("query: {query}, error: {error}"));
-        let Statement::Query(Query::Basic(basic)) = &ast.statement else {
+        let Statement::Query(Query::Basic(basic)) = ast.single_statement().expect("single statement") else {
             panic!("expected a basic query for: {query}");
         };
         basic
             .pipeline
             .iter()
             .find_map(|step| match step {
-                QueryStep::Let(let_statement) => Some(let_statement.variable_definitions.clone()),
+                QueryClause::Let(let_statement) => Some(let_statement.variable_definitions.clone()),
                 _ => None,
             })
             .unwrap_or_else(|| panic!("expected LET for: {query}"))

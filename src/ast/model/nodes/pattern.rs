@@ -33,14 +33,22 @@ pub struct PathPattern {
     pub path_mode: Option<PathMode>,
     /// Optional path search strategy.
     pub path_search: Option<PathSearch>,
-    /// Optional simplified textual pattern.
-    pub simplified_pattern: Option<String>,
     /// Optional alternation metadata.
     pub alternation: Option<PathAlternation>,
-    /// Ordered path elements (node/edge sequence).
+    /// Ordered elements for a non-alternating path.
     pub elements: Vec<PatternElement>,
     /// Source range covered by this AST node.
     pub span: Span,
+}
+
+impl PathPattern {
+    pub(crate) fn transaction_intent(&self) -> TransactionIntent {
+        if let Some(alternation) = &self.alternation {
+            TransactionIntent::combine(alternation.alternatives.iter().flatten().map(PatternElement::transaction_intent))
+        } else {
+            TransactionIntent::combine(self.elements.iter().map(PatternElement::transaction_intent))
+        }
+    }
 }
 
 /// Represents explicit alternation metadata for a path pattern expression.
@@ -70,6 +78,8 @@ pub enum PathSearch {
     All,
     /// ANY path.
     Any,
+    /// ANY with an explicit path count.
+    CountedAnyPaths { count: PathCount },
     /// SHORTEST path.
     Shortest,
     /// ALL SHORTEST paths.
@@ -79,13 +89,20 @@ pub enum PathSearch {
     /// SHORTEST with path count.
     CountedShortestPaths {
         /// Optional number of shortest paths.
-        count: Option<u32>,
+        count: Option<PathCount>,
     },
     /// SHORTEST with group count.
     CountedShortestGroups {
         /// Optional number of shortest groups.
-        groups: Option<u32>,
+        groups: Option<PathCount>,
     },
+}
+
+/// A literal or parameterized path search count.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum PathCount {
+    Literal(u64),
+    Parameter(String),
 }
 
 /// Represents the different path modes.
@@ -102,13 +119,73 @@ pub enum PathMode {
 }
 
 /// Represents an element in a Path pattern,
-/// basic building block of a pattern which can be either a node or an edge.
+/// including element patterns and recursive path operands.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum PatternElement {
     /// Node element.
     Node(Node),
     /// Edge element.
     Edge(Edge),
+    Group(PathGroup),
+    Quantified(QuantifiedPath),
+    Simplified(SimplifiedPath),
+}
+
+impl PatternElement {
+    pub(crate) fn transaction_intent(&self) -> TransactionIntent {
+        let (labels, properties, condition) = match self {
+            Self::Node(node) => (&node.labels, &node.properties, &node.where_clause),
+            Self::Edge(edge) => (&edge.labels, &edge.properties, &edge.where_clause),
+            Self::Group(group) => return group.pattern.transaction_intent().merge(
+                group.where_clause.as_ref().map_or(TransactionIntent::ReadOnly, |predicate| {
+                    predicate.condition.transaction_intent()
+                }),
+            ),
+            Self::Quantified(path) => return path.operand.transaction_intent(),
+            Self::Simplified(_) => return TransactionIntent::ReadOnly,
+        };
+        TransactionIntent::combine(
+            labels.iter().chain(condition.as_deref()).chain(
+                properties.iter().flat_map(|map| map.properties.iter().map(|item| &item.value))
+            ).map(Expression::transaction_intent),
+        )
+    }
+}
+
+/// A parenthesized subpath, with its own optional variable, mode and predicate.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PathGroup {
+    pub pattern: PathPattern,
+    pub where_clause: Option<WhereClause>,
+    pub span: Span,
+}
+
+/// A quantifier applied to a complete path primary.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuantifiedPath {
+    pub operand: Box<PatternElement>,
+    pub quantifier: PathQuantifier,
+    pub span: Span,
+}
+
+/// A simplified path expression with its operator hierarchy intact.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SimplifiedPath {
+    pub default_direction: EdgeDirection,
+    pub expression: SimplifiedPathExpression,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum SimplifiedPathExpression {
+    Edge { label: String, span: Span },
+    DirectionOverride { direction: EdgeDirection, operand: Box<Self>, span: Span },
+    Group { expression: Box<Self>, span: Span },
+    Negated { operand: Box<Self>, span: Span },
+    Quantified { operand: Box<Self>, quantifier: PathQuantifier, span: Span },
+    Concatenation { operands: Vec<Self>, span: Span },
+    Conjunction { left: Box<Self>, right: Box<Self>, span: Span },
+    Alternation { operator: PathAlternationOperator, operands: Vec<Self>, span: Span },
 }
 
 /// Represents a node in a Path pattern.
@@ -152,10 +229,14 @@ pub enum EdgeDirection {
     Outgoing,
     /// Incoming edge.
     Incoming,
-    /// Bidirectional edge.
+    /// Either incoming or outgoing.
     Both,
     /// Undirected edge.
     Undirected,
+    IncomingOrUndirected,
+    UndirectedOrOutgoing,
+    /// Any direction, including undirected edges.
+    Any,
 }
 
 /// Represents the different quantifiers that can be specified for variable-length paths.
