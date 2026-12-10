@@ -21,7 +21,7 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use gql_rs::ast::{
-    DeleteMode, GraphExpressionValue, PatternElement, PrimitiveResultStatement, ProgramActivity, ProgramBody, Query,
+    DeleteMode, GraphExpressionValue, MatchClause, PatternElement, PrimitiveResultStatement, ProgramActivity, ProgramBody, Query,
     QueryClause, QueryClauses, Statement, TransactionActivity, TransactionIntent,
 };
 use gql_rs::{QueryAST, analyze, parse};
@@ -39,10 +39,10 @@ fn match_insert_reuses_matched_node_bindings() {
                        WHERE a.name = 'P1' AND b.name = 'P3'\n\
                        INSERT (a)-[:LIKES]->(b)").unwrap();
     let query = clauses(ast.single_statement().unwrap());
-    let [QueryClause::Match(matched), QueryClause::Insert(insert)] = query.pipeline.as_slice() else {
+    let [QueryClause::Match(MatchClause::Required { pattern, .. }), QueryClause::Insert(insert)] = query.pipeline.as_slice() else {
         panic!("expected MATCH and INSERT");
     };
-    assert!(matched.match_clause.where_clause.is_some());
+    assert!(pattern.where_clause.is_some());
     let elements = &insert.patterns[0].elements;
     assert_eq!(elements.len(), 3);
     assert!(matches!(&elements[0], PatternElement::Node(node) if node.id.as_deref() == Some("a")));
@@ -55,13 +55,13 @@ fn match_insert_reuses_matched_node_bindings() {
 fn mutation_pipeline_preserves_order_and_clause_spans() {
     let ast = analyze("MATCH (n)\nSET n.active = TRUE\nREMOVE n.oldProperty\nDELETE n").unwrap();
     let query = clauses(ast.single_statement().unwrap());
-    let [QueryClause::Match(matched), QueryClause::Set(set), QueryClause::Remove(remove), QueryClause::Delete(delete)] =
+    let [QueryClause::Match(MatchClause::Required { span, .. }), QueryClause::Set(set), QueryClause::Remove(remove), QueryClause::Delete(delete)] =
         query.pipeline.as_slice() else { panic!("expected MATCH, SET, REMOVE, DELETE in source order") };
     assert_eq!(
-        [matched.span.start_line, set.span.start_line, remove.span.start_line, delete.span.start_line],
+        [span.start_line, set.span.start_line, remove.span.start_line, delete.span.start_line],
         [1, 2, 3, 4]
     );
-    assert_eq!(matched.span.start_col, 0);
+    assert_eq!(span.start_col, 0);
     assert_eq!((query.span.start_line, query.span.end_line), (1, 4));
     assert!(query.result_statement.is_none());
     assert_eq!(ast.transaction_intent(), TransactionIntent::DataWrite);

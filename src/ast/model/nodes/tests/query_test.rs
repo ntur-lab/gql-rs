@@ -36,9 +36,8 @@ fn boolean_literal(value: bool) -> Expression {
 }
 
 fn match_step() -> QueryClause {
-    QueryClause::Match(MatchClause {
-        optional: false,
-        match_clause: MatchClauseItem {
+    QueryClause::Match(MatchClause::Required {
+        pattern: MatchClauseItem {
             match_mode: None,
             keep: None,
             where_clause: None,

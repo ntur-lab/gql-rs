@@ -115,7 +115,7 @@ The builder walks each data-access clause in source order. It reuses the query-c
 
 Main blocks:
 
-- `build_match_clause`
+- `build_match_statement` / `build_graph_match_item`
 - `build_path_pattern_from_context`
 - `build_path_expression` / `extract_path_terms_from_expression`
 - `build_element_from_primary` / `build_element_from_factor`
@@ -126,7 +126,10 @@ Main blocks:
 - `build_label_expression_from_context`
 - `build_property_map_from_context`
 
-The builder reads match mode, KEEP and WHERE from the graph pattern and YIELD from its binding table. It preserves parenthesized and simplified path operands before attaching their quantifiers.
+The builder creates one pipeline step per match statement. An optional operand
+retains its ordered match statements as a block. Each required match keeps its
+own match mode, `KEEP`, `WHERE` and `YIELD`. The builder preserves parenthesized
+and simplified path operands before attaching their quantifiers.
 
 ## Expression Construction
 

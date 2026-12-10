@@ -23,56 +23,34 @@
 use super::*;
 
 impl GQLAstBuilder {
-    /// Extracts all graph patterns represented by a MATCH statement, preserving optionality.
-    pub(super) fn extract_graph_patterns<'input>(
-        match_statement: &MatchStatementContextAll<'input>,
-    ) -> GqlResult<Vec<(Rc<GraphPatternBindingTableContextAll<'input>>, bool, Span)>> {
-        if let Some(simple_match) = match_statement.simpleMatchStatement() {
-            let binding_table = simple_match
-                .graphPatternBindingTable()
-                .ok_or_else(|| Self::parse_err("CST not valid: graphPatternBindingTable missing in MATCH".into()))?;
-
-            return Ok(vec![(binding_table, false, Self::extract_span(match_statement))]);
+    /// Builds one pipeline match, preserving each optional operand as a unit.
+    pub(super) fn build_match_statement(statement: &MatchStatementContextAll) -> GqlResult<MatchClause> {
+        if let Some(simple) = statement.simpleMatchStatement() {
+            return Self::build_simple_match(&simple);
         }
 
-        let operand = match_statement
+        let operand = statement
             .optionalMatchStatement()
             .and_then(|optional_match| optional_match.optionalOperand())
             .ok_or_else(|| Self::parse_err("CST not valid: optionalOperand missing in OPTIONAL MATCH".into()))?;
 
-        if let Some(simple_match) = operand.simpleMatchStatement() {
-            let binding_table = simple_match
-                .graphPatternBindingTable()
-                .ok_or_else(|| Self::parse_err("CST not valid: graphPatternBindingTable missing in OPTIONAL MATCH".into()))?;
-
-            return Ok(vec![(binding_table, true, Self::extract_span(match_statement))]);
-        }
-
-        if let Some(match_block) = operand.matchStatementBlock() {
-            let nested_matches = match_block.matchStatement_all();
-            if nested_matches.is_empty() {
+        let matches = if let Some(simple) = operand.simpleMatchStatement() {
+            vec![Self::build_simple_match(&simple)?]
+        } else if let Some(block) = operand.matchStatementBlock() {
+            let statements = block.matchStatement_all();
+            if statements.is_empty() {
                 return Self::parse_error("CST not valid: empty matchStatementBlock in OPTIONAL MATCH");
             }
-
-            let mut flattened = Vec::new();
-            for nested_match in nested_matches {
-                let nested_patterns = Self::extract_graph_patterns(&nested_match)?;
-                for (graph_pattern, _nested_optional, span) in nested_patterns {
-                    flattened.push((graph_pattern, true, span));
-                }
-            }
-
-            return Ok(flattened);
-        }
-
-        Self::parse_error("CST not valid: unsupported OPTIONAL operand")
+            statements.iter().map(|statement| Self::build_match_statement(statement))
+                .collect::<GqlResult<Vec<_>>>()?
+        } else {
+            return Self::parse_error("CST not valid: unsupported OPTIONAL operand");
+        };
+        Ok(MatchClause::Optional { matches, span: Self::extract_span(statement) })
     }
 
-    /// Builds a MATCH clause with its graph pattern and optional YIELD list.
-    pub(super) fn build_match_clause(
-        table: &GraphPatternBindingTableContextAll,
-        optional: bool,
-    ) -> GqlResult<MatchClause> {
+    fn build_simple_match(statement: &SimpleMatchStatementContextAll) -> GqlResult<MatchClause> {
+        let table = Self::required(statement.graphPatternBindingTable(), "MATCH graph pattern binding table")?;
         let pattern = Self::required(table.graphPattern(), "MATCH graph pattern")?;
         let yields = table.graphPatternYieldClause().map(|clause| {
             let items = Self::required(clause.graphPatternYieldItemList(), "graph pattern YIELD list")?;
@@ -84,15 +62,15 @@ impl GQLAstBuilder {
                 })
             }).collect::<GqlResult<Vec<_>>>()
         }).transpose()?;
-        Self::build_graph_match(&pattern, yields, optional, Self::extract_span(table))
+        let pattern = Self::build_graph_match_item(&pattern, yields, Self::extract_span(&*table))?;
+        Ok(MatchClause::Required { pattern, span: Self::extract_span(statement) })
     }
 
-    pub(super) fn build_graph_match(
+    pub(super) fn build_graph_match_item(
         pattern: &GraphPatternContextAll,
         yield_items: Option<Vec<GraphPatternYieldItem>>,
-        optional: bool,
         span: Span,
-    ) -> GqlResult<MatchClause> {
+    ) -> GqlResult<MatchClauseItem> {
         let paths = Self::required(pattern.pathPatternList(), "graph pattern path list")?;
         let patterns = paths.pathPattern_all().iter().map(|path| {
             Self::build_path_pattern_from_context(path)
@@ -114,11 +92,7 @@ impl GQLAstBuilder {
         let where_clause = pattern.graphPatternWhereClause().as_deref()
             .map(Self::build_where_clause_from_context).transpose()?;
 
-        Ok(MatchClause {
-            optional,
-            match_clause: MatchClauseItem { patterns, match_mode, keep, where_clause, yield_items, span: span.clone() },
-            span,
-        })
+        Ok(MatchClauseItem { patterns, match_mode, keep, where_clause, yield_items, span })
     }
 
     pub(super) fn build_path_pattern_from_context(path: &PathPatternContextAll) -> GqlResult<PathPattern> {

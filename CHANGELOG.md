@@ -49,6 +49,9 @@ published in the repository's GitHub Discussions.
 
 ### Fixed
 
+- **Optional match blocks (breaking Rust AST and JSON).** An `OPTIONAL` block
+  preserves its ordered matches as one optional unit. A plain `OPTIONAL MATCH`
+  uses the same structure with one required match inside.
 - **Quantified groups.** A quantifier after a parenthesized group, as in
   `(a) (-[r]->(b)){1,3}`, applies to the whole group instead of being moved onto
   its edge. `(a)-[r]->{1,3}(b)` still quantifies the edge only.

@@ -244,6 +244,12 @@ For `MATCH`/`INSERT` patterns:
 - EdgeDirection, PathMode, PathSearch, PathQuantifier
 - PropertyMap, PropertyItem
 
+`MatchClause::Required` holds one graph pattern in `pattern`.
+`MatchClause::Optional` holds an ordered list of matches in `matches`.
+The list is one optional unit. If the block produces no match, all bindings
+introduced in it are null. A plain `OPTIONAL MATCH` uses the same representation
+with one required match inside. Nested optional operands keep their own boundaries.
+
 A `MatchClauseItem` carries the graph match mode, `KEEP` prefix, graph
 `WHERE` and explicit `YIELD` items. `PathPattern.elements` represents a single
 sequence. For an alternation, traverse `PathPattern.alternation.alternatives`,

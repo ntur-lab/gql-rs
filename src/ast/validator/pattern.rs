@@ -26,7 +26,29 @@ pub(super) fn validate_match_clause(
     clause: &MatchClause,
     scope: &mut SemanticContext,
 ) -> Result<(), GqlError> {
-    let graph = &clause.match_clause;
+    match clause {
+        MatchClause::Required { pattern, .. } => validate_graph_match(pattern, scope),
+        MatchClause::Optional { matches, span } => {
+            if matches.is_empty() {
+                return Err(validation_err("OPTIONAL block cannot be empty", Some(span)));
+            }
+
+            let mut local = scope.clone();
+            for matched in matches {
+                validate_match_clause(matched, &mut local)?;
+            }
+
+            for (name, symbol) in local.iter() {
+                if scope.get(name).is_none() {
+                    scope.bind(name, Symbol { nullable: Some(true), ..symbol.clone() });
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+fn validate_graph_match(graph: &MatchClauseItem, scope: &mut SemanticContext) -> Result<(), GqlError> {
     if graph.patterns.is_empty() {
         return Err(validation_err("Graph pattern cannot be empty", Some(&graph.span)));
     }
@@ -37,7 +59,7 @@ pub(super) fn validate_match_clause(
         bindings.extend(path)?;
     }
 
-    let pattern_scope = bindings.scope(scope, clause.optional)?;
+    let pattern_scope = bindings.scope(scope)?;
     let mut local_scope = pattern_scope.clone();
     for binding in &bindings.ordered {
         if binding.kind == Some(SymbolKind::Path) {
@@ -139,11 +161,11 @@ impl<'a> PatternBindings<'a> {
         Ok(())
     }
 
-    fn scope(&self, outer: &SemanticContext, optional: bool) -> Result<SemanticContext, GqlError> {
+    fn scope(&self, outer: &SemanticContext) -> Result<SemanticContext, GqlError> {
         let mut scope = outer.clone();
         for binding in &self.ordered {
             if let Some(kind) = binding.kind {
-                scope.bind_pattern(binding.name, Symbol::pattern(kind, optional || binding.conditional, binding.grouped, binding.span))?;
+                scope.bind_pattern(binding.name, Symbol::pattern(kind, binding.conditional, binding.grouped, binding.span))?;
             }
         }
         Ok(scope)
@@ -287,7 +309,7 @@ fn validate_match_path(
         for sibling in &siblings {
             bindings.extend(sibling)?;
         }
-        let mut term_scope = bindings.scope(outer, false)?;
+        let mut term_scope = bindings.scope(outer)?;
         for (index, element) in term.iter().enumerate() {
             match element {
                 PatternElement::Node(node) => validate_node(node, &mut term_scope)?,
@@ -319,7 +341,7 @@ fn validate_match_element(
         PatternElement::Group(group) => {
             validate_match_path(&group.pattern, outer, constraints, in_repetition)?;
             if let Some(predicate) = &group.where_clause {
-                let scope = collect_path_bindings(&group.pattern, Some(&group.span))?.scope(outer, false)?;
+                let scope = collect_path_bindings(&group.pattern, Some(&group.span))?.scope(outer)?;
                 validate_pattern_predicate(predicate, &scope, "Subpath WHERE clause")?;
             }
             Ok(())

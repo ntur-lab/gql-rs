@@ -34,12 +34,11 @@ fn test_path_quantifier_exact_maps_to_exact_quantifier() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(MatchClause::Required { pattern, .. })) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = match_clause
-        .match_clause
+    let pattern = pattern
         .patterns
         .first()
         .expect("pattern should exist");
@@ -68,12 +67,11 @@ fn test_path_quantifier_at_least_maps_to_at_least_quantifier() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(MatchClause::Required { pattern, .. })) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = match_clause
-        .match_clause
+    let pattern = pattern
         .patterns
         .first()
         .expect("pattern should exist");
@@ -102,12 +100,11 @@ fn test_path_quantifier_at_most_maps_to_at_most_quantifier() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(MatchClause::Required { pattern, .. })) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = match_clause
-        .match_clause
+    let pattern = pattern
         .patterns
         .first()
         .expect("pattern should exist");
@@ -136,12 +133,11 @@ fn test_path_quantifier_plus_maps_to_at_least_one() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(MatchClause::Required { pattern, .. })) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = match_clause
-        .match_clause
+    let pattern = pattern
         .patterns
         .first()
         .expect("pattern should exist");
@@ -170,12 +166,11 @@ fn test_path_quantifier_star_maps_to_unbounded_range() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(MatchClause::Required { pattern, .. })) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = match_clause
-        .match_clause
+    let pattern = pattern
         .patterns
         .first()
         .expect("pattern should exist");
@@ -207,12 +202,11 @@ fn test_path_quantifier_bounded_range_maps_to_range_quantifier() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(MatchClause::Required { pattern, .. })) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = match_clause
-        .match_clause
+    let pattern = pattern
         .patterns
         .first()
         .expect("pattern should exist");
@@ -236,10 +230,10 @@ fn match_payload(ast: &QueryAST) -> &MatchClauseItem {
     let Some(Statement::Query(Query::Basic(query))) = ast.single_statement() else {
         panic!("expected a linear query");
     };
-    let Some(QueryClause::Match(matched)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(MatchClause::Required { pattern, .. })) = query.pipeline.first() else {
         panic!("expected a leading MATCH");
     };
-    &matched.match_clause
+    pattern
 }
 
 #[test]
@@ -576,8 +570,8 @@ fn test_exists_optional_block_preserves_all_nested_matches() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryClause::Match(matched)) = query.pipeline.first() else { panic!("expected MATCH") };
-    let filter_clause = matched.match_clause.where_clause.as_ref().expect("expected MATCH predicate");
+    let Some(QueryClause::Match(MatchClause::Required { pattern, .. })) = query.pipeline.first() else { panic!("expected MATCH") };
+    let filter_clause = pattern.where_clause.as_ref().expect("expected MATCH predicate");
 
     let Expression::Subquery(subquery_expr) = &filter_clause.condition else {
         panic!("expected EXISTS to map to subquery expression");
@@ -588,24 +582,10 @@ fn test_exists_optional_block_preserves_all_nested_matches() {
         panic!("expected EXISTS subquery to be a basic query");
     };
 
-    let nested_matches = exists_query
-        .pipeline
-        .iter()
-        .filter_map(|step| match step {
-            QueryClause::Match(m) => Some(m),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-
-    assert_eq!(
-        nested_matches.len(),
-        2,
-        "expected both nested MATCH statements to be preserved"
-    );
-    assert!(
-        nested_matches.iter().all(|m| m.optional),
-        "nested matches from OPTIONAL block must be marked optional"
-    );
+    let [QueryClause::Match(MatchClause::Optional { matches, .. })] = exists_query.pipeline.as_slice() else {
+        panic!("expected one optional block");
+    };
+    assert!(matches!(matches.as_slice(), [MatchClause::Required { .. }, MatchClause::Required { .. }]));
 }
 
 #[test]
@@ -620,12 +600,11 @@ fn test_path_pattern_union_sets_alternation_metadata() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(MatchClause::Required { pattern, .. })) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = match_clause
-        .match_clause
+    let pattern = pattern
         .patterns
         .first()
         .expect("pattern should exist");
@@ -648,12 +627,11 @@ fn test_path_pattern_multiset_sets_alternation_metadata() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryClause::Match(match_clause)) = query.pipeline.first() else {
+    let Some(QueryClause::Match(MatchClause::Required { pattern, .. })) = query.pipeline.first() else {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = match_clause
-        .match_clause
+    let pattern = pattern
         .patterns
         .first()
         .expect("pattern should exist");
@@ -677,20 +655,96 @@ fn basic_pipeline(query: &str) -> Vec<QueryClause> {
 }
 
 #[test]
+fn optional_match_block_is_one_pipeline_step() {
+    let block = basic_pipeline(
+        "MATCH (a) OPTIONAL { MATCH (a)-[r]->(b) MATCH (b)-[s]->(c) } RETURN a, b, c",
+    );
+    let separate = basic_pipeline(
+        "MATCH (a) OPTIONAL MATCH (a)-[r]->(b) OPTIONAL MATCH (b)-[s]->(c) RETURN a, b, c",
+    );
+    assert!(matches!(block.as_slice(), [
+        QueryClause::Match(MatchClause::Required { .. }),
+        QueryClause::Match(MatchClause::Optional { matches, .. }),
+    ] if matches!(matches.as_slice(), [MatchClause::Required { .. }, MatchClause::Required { .. }])));
+    assert!(matches!(separate.as_slice(), [
+        QueryClause::Match(MatchClause::Required { .. }),
+        QueryClause::Match(MatchClause::Optional { matches: first, .. }),
+        QueryClause::Match(MatchClause::Optional { matches: second, .. }),
+    ] if first.len() == 1 && second.len() == 1));
+}
+
+#[test]
+fn single_match_optional_forms_have_the_same_ast_shape() {
+    fn remove_spans(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Object(fields) => {
+                fields.remove("span");
+                fields.values_mut().for_each(remove_spans);
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(remove_spans),
+            _ => {}
+        }
+    }
+
+    let ast_shape = |query| {
+        let mut ast = serde_json::to_value(gql_rs::analyze(query).unwrap()).unwrap();
+        remove_spans(&mut ast);
+        ast
+    };
+    let plain = ast_shape("OPTIONAL MATCH (a) WHERE a.active RETURN a");
+    for query in [
+        "OPTIONAL { MATCH (a) WHERE a.active } RETURN a",
+        "OPTIONAL ( MATCH (a) WHERE a.active ) RETURN a",
+    ] {
+        assert_eq!(plain, ast_shape(query));
+    }
+}
+
+#[test]
+fn optional_block_validates_predicates_and_yield_in_order() {
+    let pipeline = basic_pipeline(
+        "MATCH (a) OPTIONAL {
+            MATCH (a)-[r]->(b) WHERE b.active
+            OPTIONAL (MATCH (b)-[s]->(c) WHERE r.active)
+        } RETURN a, b, c",
+    );
+    let QueryClause::Match(MatchClause::Optional { matches, .. }) = &pipeline[1] else {
+        panic!("expected an optional block");
+    };
+    assert!(matches!(matches.as_slice(), [
+        MatchClause::Required { pattern, .. },
+        MatchClause::Optional { matches, .. },
+    ] if pattern.where_clause.is_some()
+        && matches!(matches.as_slice(), [MatchClause::Required { pattern, .. }] if pattern.where_clause.is_some())));
+
+    for (query, name) in [
+        ("OPTIONAL { MATCH (b) WHERE c.active MATCH (c) } RETURN b", "c"),
+        ("OPTIONAL { MATCH (b)-[r]->(c) YIELD b MATCH (b) WHERE r.active } RETURN b", "r"),
+        ("OPTIONAL { MATCH (b)-[r]->(c) YIELD b MATCH (b) } RETURN c", "c"),
+    ] {
+        let error = gql_rs::analyze(query).expect_err(query);
+        assert!(matches!(error, GqlError::Validation { .. }), "{query}: {error}");
+        assert!(error.to_string().contains(&format!("Unknown variable '{name}'")), "{query}: {error}");
+    }
+}
+
+#[test]
 fn optional_match_keeps_its_where_clause_inside_the_match() {
     let pipeline = basic_pipeline(
         "MATCH (n) WHERE n.name = 'a' OPTIONAL MATCH (n)-[r]-(m) WHERE m.name = 'b' RETURN n, r, m",
     );
 
-    let [QueryClause::Match(mandatory), QueryClause::Match(optional)] = pipeline.as_slice() else {
+    let [
+        QueryClause::Match(MatchClause::Required { pattern: mandatory, .. }),
+        QueryClause::Match(MatchClause::Optional { matches, .. }),
+    ] = pipeline.as_slice() else {
         panic!("expected MATCH and OPTIONAL MATCH, got {pipeline:?}");
     };
-    assert!(!mandatory.optional);
-    assert!(mandatory.match_clause.where_clause.is_some());
-    assert!(optional.optional);
-    let where_clause = optional
-        .match_clause
-        .where_clause
+    assert!(mandatory.where_clause.is_some());
+    let [MatchClause::Required { pattern, .. }] = matches.as_slice() else {
+        panic!("expected a block of one");
+    };
+    let where_clause = pattern.where_clause
         .as_ref()
         .expect("OPTIONAL MATCH must keep its WHERE clause");
     assert!(matches!(where_clause.condition, Expression::Binary(_)));
@@ -700,7 +754,10 @@ fn optional_match_keeps_its_where_clause_inside_the_match() {
 fn filter_after_optional_match_stays_a_filter_step() {
     let pipeline = basic_pipeline("MATCH (n) OPTIONAL MATCH (n)-[r]-(m) FILTER m.name = 'b' RETURN n");
 
-    assert!(matches!(&pipeline[1], QueryClause::Match(m) if m.optional && m.match_clause.where_clause.is_none()));
+    let QueryClause::Match(MatchClause::Optional { matches, .. }) = &pipeline[1] else {
+        panic!("expected an optional block");
+    };
+    assert!(matches!(matches.as_slice(), [MatchClause::Required { pattern, .. }] if pattern.where_clause.is_none()));
     assert!(matches!(&pipeline[2], QueryClause::Filter(_)));
 }
 

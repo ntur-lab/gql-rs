@@ -20,7 +20,7 @@
 //   Nicola Miotto <nicola.miotto@ntur-lab.com>,
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
-use super::super::context::{SemanticContext, SymbolKind};
+use super::super::context::{SemanticContext, Symbol, SymbolKind};
 use super::super::pattern::*;
 use super::super::query::*;
 use crate::ast::model::*;
@@ -55,41 +55,51 @@ fn match_clause_registers_variables_and_rejects_bad_shapes() {
     ]);
     valid_path.variable = Some("p".to_string());
     valid_path.span.start_col = 8;
-    let clause = MatchClause {
-        optional: true,
-        match_clause: MatchClauseItem {
+    let required = |paths| MatchClause::Required {
+        pattern: MatchClauseItem {
             match_mode: None,
             keep: None,
             where_clause: None,
             yield_items: None,
-            patterns: vec![valid_path],
+            patterns: paths,
             span: span(),
         },
         span: span(),
     };
+    let clause = MatchClause::Optional {
+        matches: vec![
+            required(vec![valid_path]),
+            required(vec![path(vec![
+                PatternElement::Node(node(Some("b"))),
+                PatternElement::Edge(edge(Some("f"))),
+                PatternElement::Node(node(Some("c"))),
+            ])]),
+        ],
+        span: span(),
+    };
     let mut declared = SemanticContext::default();
+    declared.bind("a", Symbol::pattern(SymbolKind::Node, false, false, &span()));
     assert!(validate_match_clause(&clause, &mut declared).is_ok());
-    for expected in ["p", "a", "e", "b"] {
+    for expected in ["p", "e", "b", "f", "c"] {
         assert_eq!(declared.get(expected).unwrap().nullable, Some(true));
     }
+    assert_eq!(declared.get("a").unwrap().nullable, Some(false));
     let path_symbol = declared.get("p").unwrap();
     assert!(matches!(path_symbol.kind, SymbolKind::Path));
     assert_eq!(path_symbol.span.start_col, 8);
     assert_eq!(declared.get("a").unwrap().data_type, Some(TypeSpec::Node { node_type: None }));
 
-    let bad_clause = MatchClause {
-        optional: false,
-        match_clause: MatchClauseItem {
-            match_mode: None,
-            keep: None,
-            where_clause: None,
-            yield_items: None,
-            patterns: vec![path(vec![])],
-            span: span(),
-        },
+    let bad_clause = MatchClause::Optional {
+        matches: vec![
+            required(vec![path(vec![PatternElement::Node(node(Some("n")))])]),
+            required(vec![path(vec![])]),
+        ],
         span: span(),
     };
-    assert!(validate_match_clause(&bad_clause, &mut SemanticContext::default()).is_err());
+    assert!(validate_match_clause(&bad_clause, &mut declared).is_err());
+    assert!(declared.get("n").is_none());
+    let empty = MatchClause::Optional { matches: vec![], span: span() };
+    assert!(validate_match_clause(&empty, &mut declared).is_err());
 }
 
 #[test]

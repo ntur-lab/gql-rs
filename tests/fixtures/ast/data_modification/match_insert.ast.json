@@ -21,161 +21,162 @@
                       "pipeline": [
                         {
                           "Match": {
-                            "match_clause": {
-                              "patterns": [
-                                {
-                                  "alternation": null,
-                                  "elements": [
-                                    {
-                                      "Node": {
-                                        "id": "a",
-                                        "labels": {
-                                          "Literal": {
-                                            "String": "Person"
-                                          }
-                                        },
-                                        "properties": null,
-                                        "span": {
-                                          "end_col": 16,
-                                          "end_line": 1,
-                                          "start_col": 6,
-                                          "start_line": 1
-                                        },
-                                        "where_clause": null
-                                      }
-                                    }
-                                  ],
-                                  "path_mode": null,
-                                  "path_search": null,
-                                  "span": {
-                                    "end_col": 16,
-                                    "end_line": 1,
-                                    "start_col": 6,
-                                    "start_line": 1
-                                  },
-                                  "variable": null
-                                },
-                                {
-                                  "alternation": null,
-                                  "elements": [
-                                    {
-                                      "Node": {
-                                        "id": "b",
-                                        "labels": {
-                                          "Literal": {
-                                            "String": "Person"
-                                          }
-                                        },
-                                        "properties": null,
-                                        "span": {
-                                          "end_col": 28,
-                                          "end_line": 1,
-                                          "start_col": 18,
-                                          "start_line": 1
-                                        },
-                                        "where_clause": null
-                                      }
-                                    }
-                                  ],
-                                  "path_mode": null,
-                                  "path_search": null,
-                                  "span": {
-                                    "end_col": 28,
-                                    "end_line": 1,
-                                    "start_col": 18,
-                                    "start_line": 1
-                                  },
-                                  "variable": null
-                                }
-                              ],
-                              "span": {
-                                "end_col": 37,
-                                "end_line": 2,
-                                "start_col": 6,
-                                "start_line": 1
-                              },
-                              "where_clause": {
-                                "condition": {
-                                  "Binary": {
-                                    "left": {
-                                      "Binary": {
-                                        "left": {
-                                          "PropertyAccess": {
-                                            "object": "a",
-                                            "property": "name",
-                                            "span": {
-                                              "end_col": 12,
-                                              "end_line": 2,
-                                              "start_col": 6,
-                                              "start_line": 2
+                            "Required": {
+                              "pattern": {
+                                "patterns": [
+                                  {
+                                    "alternation": null,
+                                    "elements": [
+                                      {
+                                        "Node": {
+                                          "id": "a",
+                                          "labels": {
+                                            "Literal": {
+                                              "String": "Person"
                                             }
-                                          }
-                                        },
-                                        "operator": "Equal",
-                                        "right": {
-                                          "Literal": {
-                                            "String": "P1"
-                                          }
-                                        },
-                                        "span": {
-                                          "end_col": 19,
-                                          "end_line": 2,
-                                          "start_col": 6,
-                                          "start_line": 2
+                                          },
+                                          "properties": null,
+                                          "span": {
+                                            "end_col": 16,
+                                            "end_line": 1,
+                                            "start_col": 6,
+                                            "start_line": 1
+                                          },
+                                          "where_clause": null
                                         }
                                       }
-                                    },
-                                    "operator": "And",
-                                    "right": {
-                                      "Binary": {
-                                        "left": {
-                                          "PropertyAccess": {
-                                            "object": "b",
-                                            "property": "name",
-                                            "span": {
-                                              "end_col": 30,
-                                              "end_line": 2,
-                                              "start_col": 24,
-                                              "start_line": 2
-                                            }
-                                          }
-                                        },
-                                        "operator": "Equal",
-                                        "right": {
-                                          "Literal": {
-                                            "String": "P3"
-                                          }
-                                        },
-                                        "span": {
-                                          "end_col": 37,
-                                          "end_line": 2,
-                                          "start_col": 24,
-                                          "start_line": 2
-                                        }
-                                      }
-                                    },
+                                    ],
+                                    "path_mode": null,
+                                    "path_search": null,
                                     "span": {
-                                      "end_col": 37,
-                                      "end_line": 2,
+                                      "end_col": 16,
+                                      "end_line": 1,
                                       "start_col": 6,
-                                      "start_line": 2
-                                    }
+                                      "start_line": 1
+                                    },
+                                    "variable": null
+                                  },
+                                  {
+                                    "alternation": null,
+                                    "elements": [
+                                      {
+                                        "Node": {
+                                          "id": "b",
+                                          "labels": {
+                                            "Literal": {
+                                              "String": "Person"
+                                            }
+                                          },
+                                          "properties": null,
+                                          "span": {
+                                            "end_col": 28,
+                                            "end_line": 1,
+                                            "start_col": 18,
+                                            "start_line": 1
+                                          },
+                                          "where_clause": null
+                                        }
+                                      }
+                                    ],
+                                    "path_mode": null,
+                                    "path_search": null,
+                                    "span": {
+                                      "end_col": 28,
+                                      "end_line": 1,
+                                      "start_col": 18,
+                                      "start_line": 1
+                                    },
+                                    "variable": null
                                   }
-                                },
+                                ],
                                 "span": {
                                   "end_col": 37,
                                   "end_line": 2,
-                                  "start_col": 0,
-                                  "start_line": 2
+                                  "start_col": 6,
+                                  "start_line": 1
+                                },
+                                "where_clause": {
+                                  "condition": {
+                                    "Binary": {
+                                      "left": {
+                                        "Binary": {
+                                          "left": {
+                                            "PropertyAccess": {
+                                              "object": "a",
+                                              "property": "name",
+                                              "span": {
+                                                "end_col": 12,
+                                                "end_line": 2,
+                                                "start_col": 6,
+                                                "start_line": 2
+                                              }
+                                            }
+                                          },
+                                          "operator": "Equal",
+                                          "right": {
+                                            "Literal": {
+                                              "String": "P1"
+                                            }
+                                          },
+                                          "span": {
+                                            "end_col": 19,
+                                            "end_line": 2,
+                                            "start_col": 6,
+                                            "start_line": 2
+                                          }
+                                        }
+                                      },
+                                      "operator": "And",
+                                      "right": {
+                                        "Binary": {
+                                          "left": {
+                                            "PropertyAccess": {
+                                              "object": "b",
+                                              "property": "name",
+                                              "span": {
+                                                "end_col": 30,
+                                                "end_line": 2,
+                                                "start_col": 24,
+                                                "start_line": 2
+                                              }
+                                            }
+                                          },
+                                          "operator": "Equal",
+                                          "right": {
+                                            "Literal": {
+                                              "String": "P3"
+                                            }
+                                          },
+                                          "span": {
+                                            "end_col": 37,
+                                            "end_line": 2,
+                                            "start_col": 24,
+                                            "start_line": 2
+                                          }
+                                        }
+                                      },
+                                      "span": {
+                                        "end_col": 37,
+                                        "end_line": 2,
+                                        "start_col": 6,
+                                        "start_line": 2
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 37,
+                                    "end_line": 2,
+                                    "start_col": 0,
+                                    "start_line": 2
+                                  }
                                 }
+                              },
+                              "span": {
+                                "end_col": 37,
+                                "end_line": 2,
+                                "start_col": 0,
+                                "start_line": 1
                               }
-                            },
-                            "optional": false,
-                            "span": {
-                              "end_col": 37,
-                              "end_line": 2,
-                              "start_col": 0,
-                              "start_line": 1
                             }
                           }
                         },

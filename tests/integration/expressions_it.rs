@@ -222,10 +222,10 @@ fn test_delimited_pattern_labels_and_property_keys_are_unquoted() {
     let Statement::Query(Query::Basic(query)) = ast.single_statement().expect("single statement") else {
         panic!("expected basic query statement");
     };
-    let QueryClause::Match(match_clause) = &query.pipeline[0] else {
+    let QueryClause::Match(MatchClause::Required { pattern, .. }) = &query.pipeline[0] else {
         panic!("expected MATCH query step");
     };
-    let PatternElement::Node(node) = &match_clause.match_clause.patterns[0].elements[0] else {
+    let PatternElement::Node(node) = &pattern.patterns[0].elements[0] else {
         panic!("expected node pattern");
     };
     let Some(Expression::Literal(Literal::String(label))) = &node.labels else {

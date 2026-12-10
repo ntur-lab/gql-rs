@@ -21,128 +21,129 @@
                       "pipeline": [
                         {
                           "Match": {
-                            "match_clause": {
-                              "patterns": [
-                                {
-                                  "alternation": null,
-                                  "elements": [
-                                    {
-                                      "Node": {
-                                        "id": "person",
-                                        "labels": {
-                                          "Literal": {
-                                            "String": "Person"
-                                          }
-                                        },
-                                        "properties": null,
-                                        "span": {
-                                          "end_col": 21,
-                                          "end_line": 1,
-                                          "start_col": 6,
-                                          "start_line": 1
-                                        },
-                                        "where_clause": null
-                                      }
-                                    },
-                                    {
-                                      "Edge": {
-                                        "direction": "Outgoing",
-                                        "id": "knows",
-                                        "labels": {
-                                          "Literal": {
-                                            "String": "KNOWS"
-                                          }
-                                        },
-                                        "properties": null,
-                                        "quantifier": null,
-                                        "span": {
-                                          "end_col": 37,
-                                          "end_line": 1,
-                                          "start_col": 21,
-                                          "start_line": 1
-                                        },
-                                        "where_clause": null
-                                      }
-                                    },
-                                    {
-                                      "Node": {
-                                        "id": "friend",
-                                        "labels": {
-                                          "Literal": {
-                                            "String": "Person"
-                                          }
-                                        },
-                                        "properties": null,
-                                        "span": {
-                                          "end_col": 52,
-                                          "end_line": 1,
-                                          "start_col": 37,
-                                          "start_line": 1
-                                        },
-                                        "where_clause": null
-                                      }
-                                    }
-                                  ],
-                                  "path_mode": null,
-                                  "path_search": null,
-                                  "span": {
-                                    "end_col": 52,
-                                    "end_line": 1,
-                                    "start_col": 6,
-                                    "start_line": 1
-                                  },
-                                  "variable": null
-                                }
-                              ],
-                              "span": {
-                                "end_col": 22,
-                                "end_line": 2,
-                                "start_col": 6,
-                                "start_line": 1
-                              },
-                              "where_clause": {
-                                "condition": {
-                                  "Binary": {
-                                    "left": {
-                                      "PropertyAccess": {
-                                        "object": "person",
-                                        "property": "age",
-                                        "span": {
-                                          "end_col": 16,
-                                          "end_line": 2,
-                                          "start_col": 6,
-                                          "start_line": 2
+                            "Required": {
+                              "pattern": {
+                                "patterns": [
+                                  {
+                                    "alternation": null,
+                                    "elements": [
+                                      {
+                                        "Node": {
+                                          "id": "person",
+                                          "labels": {
+                                            "Literal": {
+                                              "String": "Person"
+                                            }
+                                          },
+                                          "properties": null,
+                                          "span": {
+                                            "end_col": 21,
+                                            "end_line": 1,
+                                            "start_col": 6,
+                                            "start_line": 1
+                                          },
+                                          "where_clause": null
+                                        }
+                                      },
+                                      {
+                                        "Edge": {
+                                          "direction": "Outgoing",
+                                          "id": "knows",
+                                          "labels": {
+                                            "Literal": {
+                                              "String": "KNOWS"
+                                            }
+                                          },
+                                          "properties": null,
+                                          "quantifier": null,
+                                          "span": {
+                                            "end_col": 37,
+                                            "end_line": 1,
+                                            "start_col": 21,
+                                            "start_line": 1
+                                          },
+                                          "where_clause": null
+                                        }
+                                      },
+                                      {
+                                        "Node": {
+                                          "id": "friend",
+                                          "labels": {
+                                            "Literal": {
+                                              "String": "Person"
+                                            }
+                                          },
+                                          "properties": null,
+                                          "span": {
+                                            "end_col": 52,
+                                            "end_line": 1,
+                                            "start_col": 37,
+                                            "start_line": 1
+                                          },
+                                          "where_clause": null
                                         }
                                       }
-                                    },
-                                    "operator": "GreaterEqual",
-                                    "right": {
-                                      "Literal": {
-                                        "Integer": 18
-                                      }
-                                    },
+                                    ],
+                                    "path_mode": null,
+                                    "path_search": null,
                                     "span": {
-                                      "end_col": 22,
-                                      "end_line": 2,
+                                      "end_col": 52,
+                                      "end_line": 1,
                                       "start_col": 6,
-                                      "start_line": 2
-                                    }
+                                      "start_line": 1
+                                    },
+                                    "variable": null
                                   }
-                                },
+                                ],
                                 "span": {
                                   "end_col": 22,
                                   "end_line": 2,
-                                  "start_col": 0,
-                                  "start_line": 2
+                                  "start_col": 6,
+                                  "start_line": 1
+                                },
+                                "where_clause": {
+                                  "condition": {
+                                    "Binary": {
+                                      "left": {
+                                        "PropertyAccess": {
+                                          "object": "person",
+                                          "property": "age",
+                                          "span": {
+                                            "end_col": 16,
+                                            "end_line": 2,
+                                            "start_col": 6,
+                                            "start_line": 2
+                                          }
+                                        }
+                                      },
+                                      "operator": "GreaterEqual",
+                                      "right": {
+                                        "Literal": {
+                                          "Integer": 18
+                                        }
+                                      },
+                                      "span": {
+                                        "end_col": 22,
+                                        "end_line": 2,
+                                        "start_col": 6,
+                                        "start_line": 2
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 22,
+                                    "end_line": 2,
+                                    "start_col": 0,
+                                    "start_line": 2
+                                  }
                                 }
+                              },
+                              "span": {
+                                "end_col": 22,
+                                "end_line": 2,
+                                "start_col": 0,
+                                "start_line": 1
                               }
-                            },
-                            "optional": false,
-                            "span": {
-                              "end_col": 22,
-                              "end_line": 2,
-                              "start_col": 0,
-                              "start_line": 1
                             }
                           }
                         }

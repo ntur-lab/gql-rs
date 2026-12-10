@@ -21,78 +21,79 @@
                       "pipeline": [
                         {
                           "Match": {
-                            "match_clause": {
-                              "patterns": [
-                                {
-                                  "alternation": null,
-                                  "elements": [
-                                    {
-                                      "Node": {
-                                        "id": "g",
-                                        "labels": null,
-                                        "properties": null,
-                                        "span": {
-                                          "end_col": 9,
-                                          "end_line": 1,
-                                          "start_col": 6,
-                                          "start_line": 1
-                                        },
-                                        "where_clause": null
+                            "Required": {
+                              "pattern": {
+                                "patterns": [
+                                  {
+                                    "alternation": null,
+                                    "elements": [
+                                      {
+                                        "Node": {
+                                          "id": "g",
+                                          "labels": null,
+                                          "properties": null,
+                                          "span": {
+                                            "end_col": 9,
+                                            "end_line": 1,
+                                            "start_col": 6,
+                                            "start_line": 1
+                                          },
+                                          "where_clause": null
+                                        }
                                       }
-                                    }
-                                  ],
-                                  "path_mode": null,
-                                  "path_search": null,
-                                  "span": {
-                                    "end_col": 9,
-                                    "end_line": 1,
-                                    "start_col": 6,
-                                    "start_line": 1
+                                    ],
+                                    "path_mode": null,
+                                    "path_search": null,
+                                    "span": {
+                                      "end_col": 9,
+                                      "end_line": 1,
+                                      "start_col": 6,
+                                      "start_line": 1
+                                    },
+                                    "variable": null
                                   },
-                                  "variable": null
-                                },
-                                {
-                                  "alternation": null,
-                                  "elements": [
-                                    {
-                                      "Node": {
-                                        "id": "t",
-                                        "labels": null,
-                                        "properties": null,
-                                        "span": {
-                                          "end_col": 14,
-                                          "end_line": 1,
-                                          "start_col": 11,
-                                          "start_line": 1
-                                        },
-                                        "where_clause": null
+                                  {
+                                    "alternation": null,
+                                    "elements": [
+                                      {
+                                        "Node": {
+                                          "id": "t",
+                                          "labels": null,
+                                          "properties": null,
+                                          "span": {
+                                            "end_col": 14,
+                                            "end_line": 1,
+                                            "start_col": 11,
+                                            "start_line": 1
+                                          },
+                                          "where_clause": null
+                                        }
                                       }
-                                    }
-                                  ],
-                                  "path_mode": null,
-                                  "path_search": null,
-                                  "span": {
-                                    "end_col": 14,
-                                    "end_line": 1,
-                                    "start_col": 11,
-                                    "start_line": 1
-                                  },
-                                  "variable": null
+                                    ],
+                                    "path_mode": null,
+                                    "path_search": null,
+                                    "span": {
+                                      "end_col": 14,
+                                      "end_line": 1,
+                                      "start_col": 11,
+                                      "start_line": 1
+                                    },
+                                    "variable": null
+                                  }
+                                ],
+                                "span": {
+                                  "end_col": 14,
+                                  "end_line": 1,
+                                  "start_col": 6,
+                                  "start_line": 1
                                 }
-                              ],
+                              },
                               "span": {
                                 "end_col": 14,
                                 "end_line": 1,
-                                "start_col": 6,
+                                "start_col": 0,
                                 "start_line": 1
                               }
-                            },
-                            "optional": false,
-                            "span": {
-                              "end_col": 14,
-                              "end_line": 1,
-                              "start_col": 0,
-                              "start_line": 1
                             }
                           }
                         }

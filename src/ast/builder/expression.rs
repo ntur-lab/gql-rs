@@ -2066,11 +2066,13 @@ impl GQLAstBuilder {
                     return Self::parse_error("CST not valid: matchStatementBlock is empty");
                 }
                 for statement in statements {
-                    Self::append_match_clauses(&statement, &mut pipeline)?;
+                    pipeline.push(QueryClause::Match(Self::build_match_statement(&statement)?));
                 }
                 pipeline
             } else if let Some(pattern) = exists_predicate.graphPattern() {
-                vec![QueryClause::Match(Self::build_graph_match(&pattern, None, false, Self::extract_span(&*pattern))?)]
+                let span = Self::extract_span(&*pattern);
+                let pattern = Self::build_graph_match_item(&pattern, None, span.clone())?;
+                vec![QueryClause::Match(MatchClause::Required { pattern, span })]
             } else {
                 return Self::parse_error("CST not valid: missing graph pattern or query in EXISTS");
             };

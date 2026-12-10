@@ -109,6 +109,11 @@ Important checks:
 - GROUP BY consistency with non-aggregated variables in RETURN;
 - semantically valid ORDER BY and LIMIT/OFFSET.
 
+The validator checks matches in an optional block in source order using a local
+scope. Each match's `WHERE` sees bindings already in scope and bindings from
+that match. After the whole block validates, it exports newly introduced
+bindings as nullable and preserves the types and nullability of incoming bindings.
+
 Graph-pattern validation builds a scope for each path alternative. Predicates
 see bindings in their own alternative and in enclosing scopes. A variable
 declared in only some alternatives is nullable at their common exit. The

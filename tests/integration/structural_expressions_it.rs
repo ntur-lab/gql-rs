@@ -590,10 +590,10 @@ mod structural_expression_tests {
         let Some(Statement::Query(Query::Basic(basic))) = ast.single_statement() else {
             panic!("expected a basic query for: {query}");
         };
-        let QueryClause::Match(match_clause) = &basic.pipeline[0] else {
+        let QueryClause::Match(MatchClause::Required { pattern, .. }) = &basic.pipeline[0] else {
             panic!("expected MATCH as first step, got {:?}", basic.pipeline[0]);
         };
-        assert_eq!(match_clause.match_clause.patterns[0].variable.as_deref(), Some("path"));
+        assert_eq!(pattern.patterns[0].variable.as_deref(), Some("path"));
         assert!(matches!(
             single_return_expression(query),
             Expression::Variable { name, .. } if name == "path"

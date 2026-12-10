@@ -725,7 +725,7 @@ impl GQLAstBuilder {
     ) -> GqlResult<()> {
         if let Some(primitive) = simple_query_statement.primitiveQueryStatement() {
             if let Some(m) = primitive.matchStatement() {
-                Self::append_match_clauses(&m, pipeline)?;
+                pipeline.push(QueryClause::Match(Self::build_match_statement(&m)?));
             } else if let Some(l) = primitive.letStatement() {
                 let let_clause = Self::build_let_statement_from_context(&l)?;
                 pipeline.push(QueryClause::Let(let_clause));
@@ -765,20 +765,7 @@ impl GQLAstBuilder {
         Ok(())
     }
 
-    pub(super) fn append_match_clauses(
-        statement: &MatchStatementContextAll,
-        pipeline: &mut Vec<QueryClause>,
-    ) -> GqlResult<()> {
-        for (graph_pattern, optional, span) in Self::extract_graph_patterns(statement)? {
-            let mut clause = Self::build_match_clause(&graph_pattern, optional)?;
-            clause.span = span;
-            pipeline.push(QueryClause::Match(clause));
-
-        }
-        Ok(())
-    }
-
-    /// Builds a PrimitiveResultStatement from a PrimitiveResultStatementContext, handling both RETURN and FINISH statements, and extracting the relevant components from the CST to construct the corresponding AST node. It performs validation to ensure that the expected structure of the CST is present and returns an error if any required component is missing or if the structure is not as expected.
+    /// Builds the explicit RETURN or FINISH that terminates a pipeline.
     pub(super) fn build_result_statement_from_primitive_result_statement(
         primitive_result_statement: &PrimitiveResultStatementContextAll,
     ) -> GqlResult<PrimitiveResultStatement> {
@@ -841,7 +828,7 @@ impl GQLAstBuilder {
                         .matchStatement()
                         .ok_or_else(|| Self::parse_err("CST not valid: missing matchStatement in SELECT FROM".into()))?;
 
-                    Self::append_match_clauses(&match_statement, &mut pipeline)?;
+                    pipeline.push(QueryClause::Match(Self::build_match_statement(&match_statement)?));
                 }
             } else if let Some(query_spec) = body.selectQuerySpecification() {
                 if let Some(graph_expression) = query_spec.graphExpression() {

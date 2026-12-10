@@ -202,23 +202,33 @@ pub struct YieldItem {
     pub span: Span,
 }
 
-/// Represents a MATCH clause.
+/// A required match or a block evaluated as a single optional match.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MatchClause {
-    /// True for OPTIONAL MATCH.
-    pub optional: bool,
-    /// Match payload.
-    pub match_clause: MatchClauseItem,
-    /// Source range covered by this AST node.
-    pub span: Span,
+pub enum MatchClause {
+    Required {
+        pattern: MatchClauseItem,
+        span: Span,
+    },
+    /// Plain OPTIONAL MATCH is a block with one required match.
+    Optional {
+        matches: Vec<MatchClause>,
+        span: Span,
+    },
 }
 
 impl MatchClause {
     pub(crate) fn transaction_intent(&self) -> TransactionIntent {
-        TransactionIntent::combine(self.match_clause.patterns.iter().map(PathPattern::transaction_intent))
-            .merge(self.match_clause.where_clause.as_ref().map_or(TransactionIntent::ReadOnly, |predicate| {
-                predicate.condition.transaction_intent()
-            }))
+        match self {
+            Self::Required { pattern, .. } => {
+                TransactionIntent::combine(pattern.patterns.iter().map(PathPattern::transaction_intent))
+                    .merge(pattern.where_clause.as_ref().map_or(TransactionIntent::ReadOnly, |predicate| {
+                        predicate.condition.transaction_intent()
+                    }))
+            }
+            Self::Optional { matches, .. } => {
+                TransactionIntent::combine(matches.iter().map(Self::transaction_intent))
+            }
+        }
     }
 }
 
