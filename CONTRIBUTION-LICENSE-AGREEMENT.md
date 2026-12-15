@@ -1,9 +1,9 @@
 # NTUR LAB Contributor License Agreement (CLA)
 
-Thank you for your interest in contributing to [Ntur Lab](https://ntur-lab.com) ("We" or "Us") projects.
+Thank you for your interest in contributing to [Ntur Lab Srl](https://ntur-lab.com) ("Ntur Lab", "We" or "Us") projects.
 
 This contributor agreement ("Agreement") documents the rights granted by contributors to Us. To make this document effective, please confirm it via our automated CLA pull request verification.  
-Alternatively you can [download](CONTRIBUTION-LICENSE-AGREEMENT.pdf), sign and send it to [cla@ntur-lab.com](mailto:cla@ntur-lab.com).
+Alternatively you can [download](https://github.com/ntur-lab/cla/blob/v.1.1/CONTRIBUTION-LICENSE-AGREEMENT-1.1.pdf), sign and send it to [cla@ntur-lab.com](mailto:cla@ntur-lab.com).
 
 This is a legally binding document, so please read it carefully before agreeing to it. The Agreement may cover one or more software projects managed by Us.
 
@@ -36,7 +36,7 @@ For patent claims including, without limitation, method, process, and apparatus 
 #### 2.3 Outbound License (Dual-Licensing and Enterprise Commitment)
 Based on the grant of rights in Sections 2.1 and 2.2, if We include Your Contribution in the Material, **We may license the Contribution and derivative works under any license, including copyleft, permissive, commercial, or proprietary closed-source licenses (such as an Enterprise Edition)**.
 
-**As a condition and binding commitment on the exercise of this right**, We agree to **also** license and make available the Contribution under the terms of the open source license We are using for the Material on the Submission Date (specifically the **European Union Public Licence - EUPL v1.2** or any later official version).
+**As a condition and binding commitment on the exercise of this right**, We agree to **also** license and make available the Contribution under the terms of the open source license We are using for the Material on the Submission Date, as specified in the Material's repository.
 
 In addition, We may distribute Media included in the Contribution under the **Creative Commons Attribution 4.0 International (CC-BY 4.0)** license.
 
@@ -76,7 +76,7 @@ TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL EITHER PART
 
 ### 6. Miscellaneous
 
-* **6.1 Governing Law:** This Agreement will be governed by and construed in accordance with the laws of Italy / European Union member state, excluding its conflict of laws principles. The United Nations Convention on Contracts for the International Sale of Goods (CISG) is expressly excluded.
+* **6.1 Governing Law:** This Agreement will be governed by and construed in accordance with the laws of Italy, excluding its conflict of laws principles. The United Nations Convention on Contracts for the International Sale of Goods (CISG) is expressly excluded.
 * **6.2 Entire Agreement:** This Agreement constitutes the complete and exclusive understanding between You and Us regarding the licensing of Contributions and supersedes all prior agreements.
 * **6.3 Assignment:** If either party assigns rights or obligations under this Agreement to a third party, that third party must agree in writing to be bound by all terms hereof.
 * **6.4 Severability:** If any provision of this Agreement is held void or unenforceable, that provision will be modified to the minimum extent necessary to make it valid and enforceable, preserving the original intent.
@@ -85,20 +85,27 @@ TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL EITHER PART
 
 ### Execution Details (For Manual / Offline Submission)
 
-**Contributor (Individual):**
-* Full Legal Name: __________________________________
-* GitHub / GitLab Handle: ____________________________
-* Email: ____________________________________________
-* Date: _____________________________________________
+| **Contributor (Individual)** |                                                   |
+|:----|:---|
+| Full Legal Name:             | `_______________________________________________` |
+| GitHub / GitLab Handle:      | `_______________________________________________` |
+| Email:                       | `_______________________________________________` |
+| Signature:                   | `_______________________________________________` |
+| Date:                        | `_______________________________________________` |
 
-**Contributor (Legal Entity / Corporate):**
-* Legal Entity Name: _________________________________
-* Authorized Representative Name & Title: ______________
-* Email: ____________________________________________
-* Authorized Contributors (Usernames / Email domain): __
-* Date: _____________________________________________
+| **Contributor (Legal Entity / Corporate)** |                                                                                                                                                                                                                                                                       |
+|:---|:---|
+| Legal Entity Name:                                  | `_______________________________________________`                                                                                                                                                                                                                     |
+| Authorized Representative Name & Title:             | `_______________________________________________`                                                                                                                                                                                                                     |
+| Email:                                              | `_______________________________________________`                                                                                                                                                                                                                     |
+| Authorized Contributors (Usernames / Email domain): | `_______________________________________________`<br>`_______________________________________________`<br>`_______________________________________________`<br>`_______________________________________________`<br>`_______________________________________________` |
+| Signature:                                          | `_______________________________________________`                                                                                                                                                                                                                     |
+| Date:                                               | `_______________________________________________`                                                                                                                                                                                                                     |
 
-**Project Maintainer (Us):**
-* Entity Name: NTUR LAB SRL
-* Authorized Signature: ______________________________
-* Date: _____________________________________________
+| **Project Maintainer (Us)** |                                                   |
+|:---|:---|
+| Legal Entity Name:                      | NTUR LAB SRL                                      |
+| Authorized Representative Name & Title: | Lorenzo Speranzoni (CEO)                          |
+| Email:                                  | cla@ntur-lab.com                                  |
+| Signature:                              | `_______________________________________________` |
+| Date:                                   | `_______________________________________________` |

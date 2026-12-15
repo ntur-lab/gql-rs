@@ -647,7 +647,7 @@ impl GQLAstBuilder {
                         )
                     })?;
 
-                Self::build_binding_table_expression_from_context(&binding_table)
+                Self::build_binding_table_expression(&binding_table).map(|table| Expression::BindingTable(Box::new(table)))
             }
             ValueExpressionContextAll::PropertyGraphExprAltContext(property_graph_expr) => {
                 let graph_expression = property_graph_expr.graphExpression().ok_or_else(|| {
@@ -656,7 +656,7 @@ impl GQLAstBuilder {
                     )
                 })?;
 
-                Self::build_graph_expression_from_context(&graph_expression)
+                Self::build_graph_expression(&graph_expression).map(|graph| Expression::Graph(Box::new(graph)))
             }
             ValueExpressionContextAll::ValueFunctionExprAltContext(value_fn_expr) => {
                 let value_fn = value_fn_expr.valueFunction().ok_or_else(|| {
@@ -1343,54 +1343,9 @@ impl GQLAstBuilder {
         ))
     }
 
-    /// Builds the expression of a `[PROPERTY] GRAPH <graph expression>` value. Object
-    /// expressions and binding variables map to existing expression nodes and substituted
-    /// parameters map to parameter references. Catalog graph references and the current/home
-    /// graph have no structural representation yet and fail explicitly.
-    fn build_graph_expression_from_context(
-        graph_expression: &GraphExpressionContextAll,
-    ) -> GqlResult<Expression> {
-        let span = Self::extract_span(graph_expression);
-
-        if let Some(object) = graph_expression.objectExpressionPrimary() {
-            return Self::build_object_expression_primary_from_context(&object);
-        }
-
-        if let Some(name) = graph_expression.objectNameOrBindingVariable() {
-            return Ok(Expression::Variable {
-                name: name.get_text(),
-                span,
-            });
-        }
-
-        if let Some(reference) = graph_expression.graphReference() {
-            if let Some(parameter) = reference.referenceParameterSpecification() {
-                return Ok(Expression::Literal(Literal::Parameter(parameter.get_text())));
-            }
-            return Self::unsupported_construct(
-                &format!("graph reference 'GRAPH {}'", reference.get_text()),
-                "issue #15",
-                span,
-            );
-        }
-
-        if graph_expression.currentGraph().is_some() {
-            return Self::unsupported_construct(
-                &format!("current graph expression 'GRAPH {}'", graph_expression.get_text()),
-                "issue #15",
-                span,
-            );
-        }
-
-        Self::parse_error(format!(
-            "CST not valid: unsupported graph expression: {}",
-            graph_expression.get_text()
-        ))
-    }
-
     /// Builds an Expression from an ObjectExpressionPrimaryContext (`VARIABLE <primary>`, a
     /// parenthesized expression, or a non-parenthesized primary special case).
-    fn build_object_expression_primary_from_context(
+    pub(super) fn build_object_expression_primary_from_context(
         object: &ObjectExpressionPrimaryContextAll,
     ) -> GqlResult<Expression> {
         if let Some(primary) = object.valueExpressionPrimary() {
@@ -2095,92 +2050,47 @@ impl GQLAstBuilder {
         Self::parse_error("CST not valid: unsupported CASE specification")
     }
 
-    /// Function to build an EXISTS subquery expression from an ExistsPredicateContext, extracting the MATCH statement block and any associated WHERE clauses, building the corresponding query pipeline, and returning the resulting SubqueryExpression wrapped in an Expression::Subquery variant with is_exists set to true.
+    /// Builds an EXISTS expression from a graph pattern, MATCH block or nested query.
     pub(super) fn build_exists_subquery_expression_from_context(
         exists_predicate: &ExistsPredicateContextAll,
     ) -> GqlResult<Expression> {
         let span = Self::extract_span(exists_predicate);
 
-        if let Some(match_block) = exists_predicate.matchStatementBlock() {
-            let match_statements = match_block.matchStatement_all();
-
-            if match_statements.is_empty() {
-                return Self::parse_error("CST not valid: matchStatementBlock is empty");
-            }
-
-            let mut pipeline = Vec::new();
-            for match_statement in match_statements {
-                for (graph_pattern, optional) in Self::extract_graph_patterns(&match_statement)? {
-                    Self::push_match_steps(&mut pipeline, &graph_pattern, optional, &span)?;
+        let query = if let Some(nested) = exists_predicate.nestedQuerySpecification() {
+            Self::build_query_from_nested_query_spec(&nested)?
+        } else {
+            let pipeline = if let Some(block) = exists_predicate.matchStatementBlock() {
+                let mut pipeline = Vec::new();
+                let statements = block.matchStatement_all();
+                if statements.is_empty() {
+                    return Self::parse_error("CST not valid: matchStatementBlock is empty");
                 }
-            }
+                for statement in statements {
+                    pipeline.push(QueryClause::Match(Self::build_match_statement(&statement)?));
+                }
+                pipeline
+            } else if let Some(pattern) = exists_predicate.graphPattern() {
+                let span = Self::extract_span(&*pattern);
+                let pattern = Self::build_graph_match_item(&pattern, None, span.clone())?;
+                vec![QueryClause::Match(MatchClause::Required { pattern, span })]
+            } else {
+                return Self::parse_error("CST not valid: missing graph pattern or query in EXISTS");
+            };
 
-            let query = Query::Basic(BasicQuery {
+            Query::Basic(QueryClauses {
                 pipeline,
-                result_statement: PrimitiveResultStatement::Finish { span: span.clone() },
+                result_statement: None,
                 span: span.clone(),
-            });
+            })
+        };
 
-            return Ok(Expression::Subquery(SubqueryExpression {
-                query: Box::new(query),
-                expression: None,
-                is_exists: true,
-                negated: false,
-                span: span.clone(),
-            }));
-        }
-
-        Self::parse_error("CST not valid: matchStatementBlock missing in EXISTS predicate")
-    }
-
-    /// Function to build a binding table expression from a BindingTableExpressionContext, handling both the case where it contains a nested query specification and the case where it is a simple leaf expression, and returning the corresponding Expression.
-    pub(super) fn build_binding_table_expression_from_context(
-        binding_table: &BindingTableExpressionContextAll,
-    ) -> GqlResult<Expression> {
-        let span = Self::extract_span(binding_table);
-
-        if let Some(nested) = binding_table.nestedBindingTableQuerySpecification() {
-            let nested_query = nested.nestedQuerySpecification().ok_or_else(|| {
-                Self::parse_err("CST not valid: nestedQuerySpecification missing".into())
-            })?;
-
-            let statement = Self::build_query_from_nested_query_spec(&nested_query)?;
-
-            return Ok(Expression::Subquery(SubqueryExpression {
-                query: Box::new(statement),
-                expression: None,
-                is_exists: false,
-                negated: false,
-                span: span.clone(),
-            }));
-        }
-
-        if let Some(object) = binding_table.objectExpressionPrimary() {
-            return Self::build_object_expression_primary_from_context(&object);
-        }
-
-        if let Some(name) = binding_table.objectNameOrBindingVariable() {
-            return Ok(Expression::Variable {
-                name: name.get_text(),
-                span,
-            });
-        }
-
-        if let Some(reference) = binding_table.bindingTableReference() {
-            if let Some(parameter) = reference.referenceParameterSpecification() {
-                return Ok(Expression::Literal(Literal::Parameter(parameter.get_text())));
-            }
-            return Self::unsupported_construct(
-                &format!("binding table reference 'TABLE {}'", reference.get_text()),
-                "issue #15",
-                span,
-            );
-        }
-
-        Self::parse_error(format!(
-            "CST not valid: unsupported binding table expression: {}",
-            binding_table.get_text()
-        ))
+        Ok(Expression::Subquery(SubqueryExpression {
+            query: Box::new(query),
+            expression: None,
+            is_exists: true,
+            negated: false,
+            span,
+        }))
     }
 
     /// Function to build a SimpleWhenBranch from a SimpleWhenClauseContext, extracting the list of WHEN operand expressions and the THEN result expression, building the corresponding Expressions for each, and returning the resulting SimpleWhenBranch.
@@ -2688,7 +2598,6 @@ impl GQLAstBuilder {
                 "property reference on non-variable expression '{}'",
                 base_primary.get_text()
             ),
-            "the 0.1.0 expression redesign",
             Self::extract_span(base_primary),
         )
     }

@@ -38,16 +38,16 @@ The functions described below are builder implementation details.
 
 - `build_from_cst_root(cst_root)`
 
-High-level behavior:
+The builder preserves the program activity and trailing session close in
+`QueryAST.body`. It maps transaction boundaries to explicit commands.
+`build_procedure_body` serves the top-level body as well as nested queries,
+data procedures, and inline calls. It preserves schema context and the order
+of local definitions, and maps each explicit `NEXT` to one continuation.
+[Program and statement blocks](gql_query_ast.md#program-and-statement-blocks)
 
-1. Handles early return for simple top-level cases.
-2. Reads programActivity.
-3. If it is sessionActivity, builds Statement::Session.
-4. If it is transactionActivity:
-  - if procedureSpecification is missing, it attempts to build a top-level transaction/catalog Statement;
-  - otherwise it enters the procedure body and builds the statement block.
-
-Output: QueryAST with a single root Statement.
+Session commands preserve typed parameter initializers and reset targets.
+The start transaction command stores its ordered characteristics with their
+spans. [Session and transaction commands](gql_query_ast.md#session-and-transaction-commands)
 
 ## Main Statement Routing
 
@@ -58,20 +58,20 @@ Central function:
 It routes to:
 
 - composite query -> Statement::Query
-- linear data modifying -> `Statement::Data` (or query-like statement in compatibility cases)
+- linear data access -> `Statement::Query` (wrapped in `Statement::Focused` with a leading graph selection)
 - linear catalog modifying:
   - catalog CALL -> `CatalogStatement::Call`
   - mappable primitive catalog DDL -> `Statement::Catalog`
-  - non-mappable form -> fallback `CatalogStatement::Raw` (inside `Statement::Catalog`)
+  - unsupported or invalid mapping -> builder error
 
-This logic balances strong typing with tolerance for grammar constructs that are not yet fully supported.
+A catalog build error stops construction of the whole statement block.
 
 ## Query Pipeline
 
 Relevant blocks:
 
 - `build_query_from_composite_expression`
-- `build_statement_block_from_context`
+- `build_procedure_body`
 - `build_query_from_ambient_linear_query_statement`
 - `build_query_from_focused_linear_query_statement`
 - `build_pipeline_from_simple_linear_query_statement`
@@ -80,8 +80,8 @@ Relevant blocks:
 In practice:
 
 1. Composes `MATCH`/`LET`/`FILTER`/`HAVING`/`FOR`/`PAGE`/`CALL`/`USE GRAPH`/subquery branches into
-   `QueryStep` nodes.
-2. Closes with PrimitiveResultStatement (`RETURN`/`FINISH`).
+   `QueryClause` nodes.
+2. Requires a terminal `PrimitiveResultStatement` wherever the query production requires one. The data-access production also permits omission.
 3. Handles set operations (`UNION`/`INTERSECT`/`EXCEPT`).
 
 ## DDL/Catalog Construction
@@ -96,36 +96,40 @@ Main blocks:
 - `build_graph_type_source_clause`
 - `build_graph_expression_clause`
 
-Maps the catalog subtree into typed `CatalogStatement` variants.
+Maps the catalog subtree into typed `CatalogStatement` variants. The graph-type builder reads the same CST productions for pattern and phrase declarations. Edge endpoints can reference a local alias or carry an inline node type. Property declarations use the shared value-type builder, including nullability and nested types.
 
 ## DML Construction
 
 Main blocks:
 
-- `build_data_statement_from_context`
+- `build_data_access_pipeline`
 - `build_insert_statement_from_context`
 - `build_set_items_from_context` / `build_set_item_from_context`
 - `build_remove_items_from_context` / `build_remove_item_from_context`
 - `build_expressions_from_delete_item_list`
 - `build_call_clause_from_context`
 
-Builds `DataStatement` variants while preserving a uniform AST shape.
+The builder walks each data-access clause in source order. It reuses the query-clause builder for read operations and stores mutation payloads directly in the same pipeline. Unknown alternatives return a builder error.
 
 ## Graph Pattern Construction
 
 Main blocks:
 
-- `build_match_clause`
+- `build_match_statement` / `build_graph_match_item`
 - `build_path_pattern_from_context`
-- `extract_path_terms` / `extract_path_terms_from_expression`
-- `build_elements_from_primary` / `build_elements_from_simplified_path_context`
+- `build_path_expression` / `extract_path_terms_from_expression`
+- `build_element_from_primary` / `build_element_from_factor`
+- `build_simplified_path`
 - `build_node_from_context`
 - `build_edge_from_context`
 - `build_quantifier_from_context`
 - `build_label_expression_from_context`
 - `build_property_map_from_context`
 
-This part is crucial for translating nodes/edges, directions, quantifiers, and label expressions.
+The builder creates one pipeline step per match statement. An optional operand
+retains its ordered match statements as a block. Each required match keeps its
+own match mode, `KEEP`, `WHERE` and `YIELD`. The builder preserves parenthesized
+and simplified path operands before attaching their quantifiers.
 
 ## Expression Construction
 
@@ -208,9 +212,9 @@ Final utilities:
 Pattern used:
 
 - structural CST errors -> `GqlError::Parse`
-- syntactically valid constructs without a faithful AST representation -> `GqlError::Parse`
-  with code `GqlError::UNSUPPORTED_CONSTRUCT`, naming the construct and the follow-up work
-  that tracks it (see [builtin_functions.md](builtin_functions.md#expressions-that-fail-explicitly));
+- syntactically valid expressions without a faithful AST representation can
+  produce a `GqlError::Parse` with code `GqlError::UNSUPPORTED_CONSTRUCT`.
+  [Expressions that fail explicitly](builtin_functions.md#expressions-that-fail-explicitly)
 - construction errors of nested expressions (function and CALL arguments, LET definitions)
   are propagated, never replaced by text or string literals;
 - explicit contextual messages to simplify grammar-to-AST mapping debugging.

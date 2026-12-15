@@ -1,0 +1,6 @@
+MATCH (a)
+OPTIONAL {
+    MATCH (a)-[r]->(b) WHERE b.active
+    MATCH (b)-[s]->(c) WHERE r.active
+}
+RETURN a, b, c

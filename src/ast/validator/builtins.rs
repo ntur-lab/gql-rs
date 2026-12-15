@@ -229,9 +229,7 @@ const NORMAL_FORMS: &[&str] = &["NFC", "NFD", "NFKC", "NFKD"];
 const TRIM_SPECIFICATIONS: &[&str] = &["LEADING", "TRAILING", "BOTH"];
 const DURATION_QUALIFIERS: &[&str] = &["YEAR TO MONTH", "DAY TO SECOND"];
 
-const PATH_TYPING: &str = "path variables are not typed until the semantic context of issue #12";
-const COMPARABLE_TYPING: &str =
-    "comparable-type constraints need the typed semantic context of issue #12";
+const COMPARABLE_TYPING: &str = "comparability is unchecked";
 const TEMPORAL_STRING: &str =
     "the contents of temporal strings and the fields of temporal records are not checked";
 
@@ -645,9 +643,7 @@ pub(crate) static BUILTIN_FUNCTIONS: &[BuiltinFunction] = &[
         Range(1, 3),
         Parameters::Trim,
         ReturnRule::Trim,
-        Partial(
-            "TRIM(spec FROM source) and TRIM('x' FROM source) share one argument shape until the expression redesign of 0.1.0"
-        ),
+        Partial("some forms share the same argument shape"),
         "RETURN TRIM(' a '), TRIM(LEADING 'x' FROM 'xa'), TRIM([1, 2, 3], 1)"
     ),
     // List functions.
@@ -678,7 +674,7 @@ pub(crate) static BUILTIN_FUNCTIONS: &[BuiltinFunction] = &[
         Exact(1),
         Positional(&[A::Path]),
         ReturnRule::AnyList,
-        Partial(PATH_TYPING),
+        Complete,
         "MATCH p = (a)-[e]->(b) RETURN ELEMENTS(p)"
     ),
     // Path functions.
@@ -689,7 +685,7 @@ pub(crate) static BUILTIN_FUNCTIONS: &[BuiltinFunction] = &[
         Exact(1),
         Positional(&[A::Path]),
         ReturnRule::Integer,
-        Partial(PATH_TYPING),
+        Complete,
         "MATCH p = (a)-[e]->(b) RETURN PATH_LENGTH(p)"
     ),
     // Temporal functions.
@@ -903,7 +899,7 @@ pub(crate) static BUILTIN_FUNCTIONS: &[BuiltinFunction] = &[
         AtLeast(2),
         Repeated(A::Any),
         ReturnRule::CommonArgumentType,
-        Partial(COMPARABLE_TYPING),
+        Partial("checks compatibility of known argument types"),
         "RETURN COALESCE(NULL, 1, 2)"
     ),
     builtin!(
@@ -972,7 +968,8 @@ fn type_satisfies(kind: ArgKind, t: &TypeSpec) -> bool {
     }
 
     match kind {
-        A::Any | A::LabelExpression | A::ElementVariable | A::PropertyName | A::Keyword(_) => true,
+        A::Any | A::LabelExpression | A::PropertyName | A::Keyword(_) => true,
+        A::ElementVariable => can_be_element(t),
         A::Numeric | A::Fraction => is_numeric_type(t),
         A::NonNegativeInteger => is_integral_type(t),
         A::NumericOrDuration => is_numeric_type(t) || is_duration_type(t),

@@ -160,7 +160,7 @@ mod builtin_function_tests {
     fn unknown_argument_types_are_not_rejected() {
         assert_accepted(&[
             "MATCH (n) RETURN FLOOR(n.x), UPPER(n.name), BYTE_LENGTH(n.payload)",
-            "MATCH (n) RETURN LEFT(n.name, n.len), ELEMENTS(n), DATE({yr: n.ts})",
+            "MATCH (n) RETURN LEFT(n.name, n.len), ELEMENTS(n.trail), DATE({yr: n.ts})",
             "MATCH (n) RETURN DURATION_BETWEEN(n.t0, n.t1), COALESCE(n.a, n.b, 1)",
             "MATCH (n) RETURN PERCENTILE_CONT(n.x, n.fraction)",
             "RETURN FLOOR($value), UPPER($name)",

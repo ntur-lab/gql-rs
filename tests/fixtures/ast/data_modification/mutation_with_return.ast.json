@@ -1,0 +1,258 @@
+{
+  "body": {
+    "Activity": {
+      "activity": {
+        "Transaction": {
+          "WithBody": {
+            "body": {
+              "at_schema": null,
+              "definitions": [],
+              "span": {
+                "end_col": 8,
+                "end_line": 5,
+                "start_col": 0,
+                "start_line": 1
+              },
+              "statements": {
+                "continuations": [],
+                "first": {
+                  "Focused": {
+                    "graph_expression": {
+                      "span": {
+                        "end_col": 10,
+                        "end_line": 1,
+                        "start_col": 4,
+                        "start_line": 1
+                      },
+                      "value": {
+                        "NameOrVariable": "social"
+                      }
+                    },
+                    "span": {
+                      "end_col": 8,
+                      "end_line": 5,
+                      "start_col": 0,
+                      "start_line": 1
+                    },
+                    "statement": {
+                      "Query": {
+                        "Basic": {
+                          "pipeline": [
+                            {
+                              "Match": {
+                                "Required": {
+                                  "pattern": {
+                                    "patterns": [
+                                      {
+                                        "alternation": null,
+                                        "elements": [
+                                          {
+                                            "Node": {
+                                              "id": "n",
+                                              "labels": null,
+                                              "properties": null,
+                                              "span": {
+                                                "end_col": 9,
+                                                "end_line": 2,
+                                                "start_col": 6,
+                                                "start_line": 2
+                                              },
+                                              "where_clause": null
+                                            }
+                                          }
+                                        ],
+                                        "path_mode": null,
+                                        "path_search": null,
+                                        "span": {
+                                          "end_col": 9,
+                                          "end_line": 2,
+                                          "start_col": 6,
+                                          "start_line": 2
+                                        },
+                                        "variable": null
+                                      }
+                                    ],
+                                    "span": {
+                                      "end_col": 9,
+                                      "end_line": 2,
+                                      "start_col": 6,
+                                      "start_line": 2
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 9,
+                                    "end_line": 2,
+                                    "start_col": 0,
+                                    "start_line": 2
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "Insert": {
+                                "patterns": [
+                                  {
+                                    "alternation": null,
+                                    "elements": [
+                                      {
+                                        "Node": {
+                                          "id": "m",
+                                          "labels": {
+                                            "Literal": {
+                                              "String": "Person"
+                                            }
+                                          },
+                                          "properties": null,
+                                          "span": {
+                                            "end_col": 17,
+                                            "end_line": 3,
+                                            "start_col": 7,
+                                            "start_line": 3
+                                          },
+                                          "where_clause": null
+                                        }
+                                      }
+                                    ],
+                                    "path_mode": null,
+                                    "path_search": null,
+                                    "span": {
+                                      "end_col": 17,
+                                      "end_line": 3,
+                                      "start_col": 7,
+                                      "start_line": 3
+                                    },
+                                    "variable": null
+                                  }
+                                ],
+                                "span": {
+                                  "end_col": 17,
+                                  "end_line": 3,
+                                  "start_col": 0,
+                                  "start_line": 3
+                                }
+                              }
+                            },
+                            {
+                              "Set": {
+                                "items": [
+                                  {
+                                    "Property": {
+                                      "property": {
+                                        "object": "m",
+                                        "property": "active",
+                                        "span": {
+                                          "end_col": 19,
+                                          "end_line": 4,
+                                          "start_col": 4,
+                                          "start_line": 4
+                                        }
+                                      },
+                                      "span": {
+                                        "end_col": 19,
+                                        "end_line": 4,
+                                        "start_col": 4,
+                                        "start_line": 4
+                                      },
+                                      "value": {
+                                        "Literal": {
+                                          "Boolean": true
+                                        }
+                                      }
+                                    }
+                                  }
+                                ],
+                                "span": {
+                                  "end_col": 19,
+                                  "end_line": 4,
+                                  "start_col": 0,
+                                  "start_line": 4
+                                }
+                              }
+                            }
+                          ],
+                          "result_statement": {
+                            "Return": {
+                              "group_clause": null,
+                              "page_clause": null,
+                              "return_clause": {
+                                "distinct": "None",
+                                "projection": {
+                                  "items": [
+                                    {
+                                      "alias": null,
+                                      "expression": {
+                                        "Variable": {
+                                          "name": "m",
+                                          "span": {
+                                            "end_col": 8,
+                                            "end_line": 5,
+                                            "start_col": 7,
+                                            "start_line": 5
+                                          }
+                                        }
+                                      },
+                                      "span": {
+                                        "end_col": 8,
+                                        "end_line": 5,
+                                        "start_col": 7,
+                                        "start_line": 5
+                                      }
+                                    }
+                                  ],
+                                  "kind": "items"
+                                },
+                                "span": {
+                                  "end_col": 8,
+                                  "end_line": 5,
+                                  "start_col": 0,
+                                  "start_line": 5
+                                }
+                              },
+                              "span": {
+                                "end_col": 8,
+                                "end_line": 5,
+                                "start_col": 0,
+                                "start_line": 5
+                              }
+                            }
+                          },
+                          "span": {
+                            "end_col": 8,
+                            "end_line": 5,
+                            "start_col": 0,
+                            "start_line": 1
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 8,
+                  "end_line": 5,
+                  "start_col": 0,
+                  "start_line": 1
+                }
+              }
+            },
+            "end": null,
+            "span": {
+              "end_col": 8,
+              "end_line": 5,
+              "start_col": 0,
+              "start_line": 1
+            },
+            "start": null
+          }
+        }
+      },
+      "session_close": null
+    }
+  },
+  "span": {
+    "end_col": 8,
+    "end_line": 5,
+    "start_col": 0,
+    "start_line": 1
+  }
+}

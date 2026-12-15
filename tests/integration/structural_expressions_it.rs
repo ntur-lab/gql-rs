@@ -35,10 +35,10 @@ mod structural_expression_tests {
     /// Returns the expressions projected by the final RETURN of a basic query.
     fn return_expressions(query: &str) -> Vec<Expression> {
         let ast = analyze(query).unwrap_or_else(|error| panic!("query: {query}, error: {error}"));
-        let Statement::Query(Query::Basic(basic)) = &ast.statement else {
+        let Statement::Query(Query::Basic(basic)) = ast.single_statement().expect("single statement") else {
             panic!("expected a basic query for: {query}");
         };
-        let PrimitiveResultStatement::Return { return_clause, .. } = &basic.result_statement else {
+        let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &basic.result_statement else {
             panic!("expected RETURN for: {query}");
         };
         return_clause
@@ -180,23 +180,23 @@ mod structural_expression_tests {
     #[test]
     fn every_numeric_argument_position_is_built_structurally() {
         for query in [
-            "MATCH (x) RETURN FLOOR(x + 1)",
-            "MATCH (x) RETURN CEIL(x + 1)",
-            "MATCH (x) RETURN CEILING(x + 1)",
-            "MATCH (x) RETURN SQRT(x + 1)",
-            "MATCH (x) RETURN EXP(x + 1)",
-            "MATCH (x) RETURN LN(x + 1)",
-            "MATCH (x) RETURN LOG10(x + 1)",
-            "MATCH (x) RETURN SIN(x + 1)",
-            "MATCH (x) RETURN DEGREES(x + 1)",
-            "MATCH (x) RETURN LOG(x + 1, x + 1)",
-            "MATCH (x) RETURN POWER(x + 1, x + 1)",
-            "MATCH (x) RETURN MOD(x + 1, x + 1)",
-            "MATCH (x) RETURN LEFT('abc', x + 1)",
-            "MATCH (x) RETURN RIGHT('abc', x + 1)",
-            "MATCH (x) RETURN TRIM([1, 2, 3], x + 1)",
-            "MATCH (x) RETURN PERCENTILE_CONT(x + 1, x + 1)",
-            "MATCH (x) RETURN PERCENTILE_DISC(x + 1, x + 1)",
+            "LET x = 1 RETURN FLOOR(x + 1)",
+            "LET x = 1 RETURN CEIL(x + 1)",
+            "LET x = 1 RETURN CEILING(x + 1)",
+            "LET x = 1 RETURN SQRT(x + 1)",
+            "LET x = 1 RETURN EXP(x + 1)",
+            "LET x = 1 RETURN LN(x + 1)",
+            "LET x = 1 RETURN LOG10(x + 1)",
+            "LET x = 1 RETURN SIN(x + 1)",
+            "LET x = 1 RETURN DEGREES(x + 1)",
+            "LET x = 1 RETURN LOG(x + 1, x + 1)",
+            "LET x = 1 RETURN POWER(x + 1, x + 1)",
+            "LET x = 1 RETURN MOD(x + 1, x + 1)",
+            "LET x = 1 RETURN LEFT('abc', x + 1)",
+            "LET x = 1 RETURN RIGHT('abc', x + 1)",
+            "LET x = 1 RETURN TRIM([1, 2, 3], x + 1)",
+            "LET x = 1 RETURN PERCENTILE_CONT(x + 1, x + 1)",
+            "LET x = 1 RETURN PERCENTILE_DISC(x + 1, x + 1)",
         ] {
             let expression = single_return_expression(query);
             let call = function_call(&expression);
@@ -213,7 +213,7 @@ mod structural_expression_tests {
 
     #[test]
     fn numeric_functions_nest_inside_numeric_arguments() {
-        let expression = single_return_expression("MATCH (x) RETURN FLOOR(ABS(x) * SQRT(x))");
+        let expression = single_return_expression("LET x = 1 RETURN FLOOR(ABS(x) * SQRT(x))");
         let call = function_call(&expression);
         let product = binary(&call.arguments[0]);
         assert_eq!(function_call(&product.left).name, "ABS");
@@ -223,7 +223,7 @@ mod structural_expression_tests {
 
     #[test]
     fn argument_spans_cover_the_argument_source() {
-        let expression = single_return_expression("MATCH (x) RETURN FLOOR(x + 1)");
+        let expression = single_return_expression("LET x = 1 RETURN FLOOR(x + 1)");
         let call = function_call(&expression);
         let Expression::Binary(argument) = &call.arguments[0] else {
             panic!("expected binary argument");
@@ -303,13 +303,6 @@ mod structural_expression_tests {
             "MATCH (n) RETURN n.address.city",
             "RETURN $param.name",
             "RETURN (1 + 2).x",
-            "RETURN GRAPH CURRENT_GRAPH",
-            "RETURN GRAPH HOME_GRAPH",
-            "RETURN GRAPH CURRENT_PROPERTY_GRAPH",
-            "RETURN GRAPH cat.g",
-            "RETURN GRAPH `delimited graph`",
-            "RETURN TABLE /catalog_table",
-            "RETURN TABLE `delimited table`",
             "MATCH (n) RETURN CASE n.a.b WHEN 1 THEN 2 END",
         ] {
             assert_unsupported(query);
@@ -446,23 +439,101 @@ mod structural_expression_tests {
     }
 
     #[test]
+    fn catalog_graph_values_are_supported_in_return() {
+        let Expression::Graph(graph) = single_return_expression("RETURN GRAPH cat.g") else {
+            panic!("expected a graph value");
+        };
+        let GraphExpressionValue::Catalog(reference) = &graph.value else {
+            panic!("expected a catalog reference");
+        };
+        assert_eq!(reference.parent, ["cat"]);
+        assert_eq!(reference.name, "g");
+        assert_eq!((reference.span.start_col, reference.span.end_col), (13, 18));
+        assert!(reference.schema.is_none());
+    }
+
+    #[test]
     fn graph_and_table_parameters_are_parameter_references() {
-        for query in ["RETURN GRAPH $$my_graph", "RETURN TABLE $$my_table"] {
-            let expression = single_return_expression(query);
-            assert!(
-                matches!(&expression, Expression::Literal(Literal::Parameter(name)) if name.starts_with("$$")),
-                "query: {query}, got {expression:?}"
-            );
-        }
+        let Expression::Graph(graph) = single_return_expression("RETURN GRAPH $$my_graph") else {
+            panic!("expected a graph value");
+        };
+        assert!(matches!(&graph.value, GraphExpressionValue::Parameter(name) if name == "$$my_graph"));
+        let Expression::BindingTable(table) = single_return_expression("RETURN TABLE $$my_table") else {
+            panic!("expected a table value");
+        };
+        assert!(matches!(&table.value, BindingTableExpressionValue::Parameter(name) if name == "$$my_table"));
     }
 
     #[test]
     fn graph_and_table_object_expressions_are_built_structurally() {
-        let expression = single_return_expression("MATCH (g) RETURN GRAPH VARIABLE g");
-        assert_variable(&expression, "g");
+        let Expression::Graph(graph) = single_return_expression("MATCH (g) RETURN GRAPH VARIABLE g") else {
+            panic!("expected a graph value");
+        };
+        let GraphExpressionValue::Object(ObjectExpression::Variable(expression)) = &graph.value else {
+            panic!("expected an explicit VARIABLE operand");
+        };
+        assert_variable(expression, "g");
 
         let error = analyze("RETURN TABLE missing_table").expect_err("unbound binding table");
         assert!(matches!(error, GqlError::Validation { .. }), "{error}");
+    }
+
+    #[test]
+    fn table_queries_keep_their_procedure_body_and_scope() {
+        let Expression::BindingTable(table) =
+            single_return_expression("RETURN TABLE { AT /myschemas/social VALUE x = 1 RETURN x, 2 }")
+        else {
+            panic!("expected a table value");
+        };
+        let BindingTableExpressionValue::Query(query) = &table.value else {
+            panic!("expected a table query");
+        };
+        let Query::Nested(nested) = query.as_ref() else {
+            panic!("expected a nested procedure body");
+        };
+        assert!(nested.body.at_schema.is_some());
+        assert_eq!(nested.body.definitions.len(), 1);
+        for source in [
+            "RETURN TABLE { RETURN missing }",
+            "RETURN TABLE { VALUE x = 1 RETURN x }, x",
+            "RETURN GRAPH VARIABLE missing",
+            "USE VARIABLE missing RETURN 1",
+            "SESSION SET TABLE $t = { RETURN missing }",
+        ] {
+            assert!(matches!(analyze(source), Err(GqlError::Validation { .. })), "{source}");
+        }
+    }
+
+    #[test]
+    fn table_definition_preserves_a_multi_segment_catalog_path() {
+        let ast = analyze("TABLE t = /example/result_table RETURN TABLE t").unwrap();
+        let ProgramBody::Activity {
+            activity: ProgramActivity::Transaction(TransactionActivity::WithBody { body, .. }),
+            ..
+        } = &ast.body else {
+            panic!("expected a procedure body");
+        };
+        let [BindingVariableDefinition::BindingTable(table)] = body.definitions.as_slice() else {
+            panic!("expected a table definition");
+        };
+        let BindingTableExpressionValue::Catalog(reference) = &table.initializer.value else {
+            panic!("expected a catalog reference");
+        };
+        assert!(matches!(&reference.schema, Some(SchemaReference::Absolute { path }) if path == &["example"]));
+        assert_eq!(reference.name, "result_table");
+    }
+
+    #[test]
+    fn calls_use_typed_graph_and_table_arguments() {
+        let ast = analyze("CALL p(GRAPH CURRENT_GRAPH, TABLE { RETURN 1, 2 }) RETURN 1").unwrap();
+        let Some(Statement::Query(Query::Basic(query))) = ast.single_statement() else {
+            panic!("expected a query pipeline");
+        };
+        let [QueryClause::Call(CallClause::Named(call))] = query.pipeline.as_slice() else {
+            panic!("expected a named call");
+        };
+        assert!(matches!(&call.arguments[0].expression, Expression::Graph(_)));
+        assert!(matches!(&call.arguments[1].expression, Expression::BindingTable(_)));
     }
 
     #[test]
@@ -516,13 +587,13 @@ mod structural_expression_tests {
         // `path` is a reserved word: the accent-quoted form is the way to use it as a variable.
         let query = "MATCH `path`=(a)-[r]->(b) RETURN `path`";
         let ast = analyze(query).unwrap_or_else(|error| panic!("query: {query}, error: {error}"));
-        let Statement::Query(Query::Basic(basic)) = &ast.statement else {
+        let Some(Statement::Query(Query::Basic(basic))) = ast.single_statement() else {
             panic!("expected a basic query for: {query}");
         };
-        let QueryStep::Match(match_clause) = &basic.pipeline[0] else {
+        let QueryClause::Match(MatchClause::Required { pattern, .. }) = &basic.pipeline[0] else {
             panic!("expected MATCH as first step, got {:?}", basic.pipeline[0]);
         };
-        assert_eq!(match_clause.match_clause.patterns[0].variable.as_deref(), Some("path"));
+        assert_eq!(pattern.patterns[0].variable.as_deref(), Some("path"));
         assert!(matches!(
             single_return_expression(query),
             Expression::Variable { name, .. } if name == "path"

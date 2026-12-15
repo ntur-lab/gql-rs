@@ -25,8 +25,6 @@ use super::*;
 impl GQLAstBuilder {
     /// Builds a Statement AST node from a StatementContext, determining the specific type of statement (query, data modification, catalog modification) based on the presence of specific CST patterns and delegating to specialized builder functions for each statement type. It performs validation to ensure that the expected structure of the CST is present for each statement type and returns an error if any required component is missing or if the structure is not as expected.
     pub(super) fn build_statement_from_context(statement: &StatementContextAll) -> GqlResult<Statement> {
-        let span = Self::extract_span(statement);
-
         if let Some(composite_query) = statement.compositeQueryStatement() {
             let composite_expr = composite_query
                 .compositeQueryExpression()
@@ -37,44 +35,10 @@ impl GQLAstBuilder {
             let query = Self::build_query_from_composite_expression(&composite_expr)?;
             Ok(Statement::Query(query))
         } else if let Some(linear_data) = statement.linearDataModifyingStatement() {
-            if let Some(query_like_statement) = Self::try_build_query_like_statement_from_linear_data(&linear_data)? {
-                return Ok(query_like_statement);
+            if let Some(nested) = Self::try_build_nested_data_statement(&linear_data)? {
+                return Ok(nested);
             }
-
-            let data_statement = Self::build_data_statement_from_context(&linear_data)?;
-
-            let mut opt_primitive_result = None;
-            if let Some(ambient) = linear_data.ambientLinearDataModifyingStatement() {
-                if let Some(body) = ambient.ambientLinearDataModifyingStatementBody() {
-                    opt_primitive_result = body.primitiveResultStatement();
-                }
-            } else if let Some(focused) = linear_data.focusedLinearDataModifyingStatement()
-                && let Some(body) = focused.focusedLinearDataModifyingStatementBody()
-            {
-                opt_primitive_result = body.primitiveResultStatement();
-            }
-
-            if let Some(prim_res_ctx) = opt_primitive_result {
-                let result_statement = Self::build_result_statement_from_primitive_result_statement(&prim_res_ctx)?;
-                let prim_span = Self::extract_span(&*prim_res_ctx);
-
-                let query = Query::Basic(BasicQuery {
-                    pipeline: Vec::new(),
-                    result_statement,
-                    span: prim_span,
-                });
-
-                let statement = Statement::Next(NextStatement {
-                    source_statement: Box::new(Statement::Data(data_statement)),
-                    target_statement: Box::new(Statement::Query(query)),
-                    yield_clause: None,
-                    next: None,
-                    span: span.clone(),
-                });
-                return Self::wrap_focused_linear_data_statement(&linear_data, statement);
-            }
-
-            Self::wrap_focused_linear_data_statement(&linear_data, Statement::Data(data_statement))
+            Self::build_data_access_pipeline(&linear_data)
         } else if let Some(linear_catalog) = statement.linearCatalogModifyingStatement() {
             let stmts = linear_catalog.simpleCatalogModifyingStatement_all();
             if !stmts.is_empty() {
@@ -88,21 +52,13 @@ impl GQLAstBuilder {
                         let call_clause = Self::build_call_clause_from_context(&call_proc)?;
                         catalog_statements.push(CatalogStatement::Call(CallStatement {
                             call_clause,
-                            span: span.clone(),
+                            span: Self::extract_span(&*call_stmt),
                         }));
                         continue;
                     }
 
-                    if let Some(primitive) = stmt.primitiveCatalogModifyingStatement() {
-                        match Self::build_ddl_statement_from_primitive_catalog(&primitive) {
-                            Ok(ddl) => catalog_statements.push(ddl),
-                            Err(err) => catalog_statements.push(CatalogStatement::Raw(RawCatalogStatement {
-                                text: primitive.get_text(),
-                                parse_error: Some(format!("{}", err)),
-                                span: span.clone(),
-                            })),
-                        }
-                    }
+                    let primitive = Self::required(stmt.primitiveCatalogModifyingStatement(), "catalog statement")?;
+                    catalog_statements.push(Self::build_ddl_statement_from_primitive_catalog(&primitive)?);
                 }
 
                 if !catalog_statements.is_empty() {
@@ -141,8 +97,7 @@ impl GQLAstBuilder {
             let Some(nested) = ambient.nestedQuerySpecification() else {
                 return Ok(None);
             };
-            let statement = Self::build_statement_from_nested_query_spec(&nested)?;
-            return Ok(Some(statement));
+            return Ok(Some(Self::build_nested_statement(&nested, None, Self::extract_span(&*nested))?));
         }
 
         let Some(focused) = linear.focusedLinearQueryStatement() else {
@@ -154,25 +109,17 @@ impl GQLAstBuilder {
         let nested = focused_nested.nestedQuerySpecification().ok_or_else(|| {
             Self::parse_err("Query not valid: missing nestedQuerySpecification in focused nested query".into())
         })?;
-        let statement = Self::build_statement_from_nested_query_spec(&nested)?;
         let use_clause = focused_nested
             .useGraphClause()
             .ok_or_else(|| Self::parse_err("Focused nested statement is missing useGraphClause".into()))?;
         let graph_expression = use_clause
             .graphExpression()
             .ok_or_else(|| Self::parse_err("Focused nested statement is missing graphExpression".into()))?;
-        let graph_clause = Self::build_graph_expression_clause(&graph_expression);
+        let graph_clause = Self::build_graph_expression(&graph_expression)?;
 
-        if let Statement::Query(mut query) = statement {
-            Self::inject_use_graph_into_query(&mut query, &graph_clause);
-            return Ok(Some(Statement::Query(query)));
-        }
-
-        Ok(Some(Statement::Focused(FocusedStatement {
-            graph_expression: graph_clause,
-            statement: Box::new(statement),
-            span: Self::extract_span(&*focused_nested),
-        })))
+        Ok(Some(Self::build_nested_statement(
+            &nested, Some(graph_clause), Self::extract_span(&*focused_nested),
+        )?))
     }
 
     /// Preserves the graph selected by a focused data-modifying statement.
@@ -194,273 +141,141 @@ impl GQLAstBuilder {
             .ok_or_else(|| Self::parse_err("Focused data-modifying statement is missing graphExpression".into()))?;
 
         Ok(Statement::Focused(FocusedStatement {
-            graph_expression: Self::build_graph_expression_clause(&graph_expression),
+            graph_expression: Self::build_graph_expression(&graph_expression)?,
             statement: Box::new(statement),
             span: Self::extract_span(&*focused),
         }))
     }
 
-    /// Builds a SessionStatement from a SessionActivityContext and preserves typed SET/RESET payloads.
-    pub(super) fn build_session_command_from_context(cst: &SessionActivityContextAll) -> GqlResult<SessionStatement> {
-        let set_clauses = cst
-            .sessionSetCommand_all()
-            .iter()
-            .map(|cmd| Self::build_session_set_clause(cmd))
-            .collect::<Vec<_>>();
-        let reset_clauses = cst
-            .sessionResetCommand_all()
-            .iter()
-            .filter_map(|cmd| Self::build_session_reset_clause(cmd))
-            .collect::<Vec<_>>();
-
-        let kind = match (!set_clauses.is_empty(), !reset_clauses.is_empty()) {
-            (true, false) => SessionCommandKind::Set,
-            (false, true) => SessionCommandKind::Reset,
-            (true, true) => SessionCommandKind::Activity,
-            (false, false) => {
-                return Self::parse_error("CST not valid: sessionActivity without SET/RESET commands");
-            }
-        };
-
-        Ok(SessionStatement {
-            kind,
-            set_clauses,
-            reset_clauses,
-        })
-    }
-
-    /// Builds a TransactionStatement from a TransactionActivityContext and preserves the transaction mode when present.
-    pub(super) fn build_transaction_or_catalog_statement_from_context(
-        cst: &TransactionActivityContextAll,
-    ) -> GqlResult<Statement> {
-        let mut kind = TransactionCommandKind::Activity;
-        let mut mode = None;
-
-        if let Some(start) = cst.startTransactionCommand() {
-            kind = TransactionCommandKind::Start;
-            mode = Self::build_transaction_mode_from_start_command(&start);
-        }
-
-        let end_command = if let Some(end) = cst.endTransactionCommand() {
-            if end.commitCommand().is_some() {
-                Some(TransactionCommandKind::Commit)
-            } else if end.rollbackCommand().is_some() {
-                Some(TransactionCommandKind::Rollback)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        let body = if let Some(procedure) = cst.procedureSpecification() {
-            let procedure_body = procedure
-                .procedureBody()
-                .ok_or_else(|| Self::parse_err("CST not valid: missing procedureBody".into()))?;
-            let statement_block = procedure_body
-                .statementBlock()
-                .ok_or_else(|| Self::parse_err("CST not valid: missing statementBlock".into()))?;
-
-            Some(Box::new(Self::build_statement_block_from_context(&statement_block)?))
-        } else {
-            None
-        };
-
-        if cst.startTransactionCommand().is_none()
-            && body.is_none()
-            && let Some(end_kind) = end_command
-        {
-            return Ok(Statement::Transaction(TransactionStatement {
-                kind: end_kind,
-                mode: None,
-                body: None,
-                end_command: None,
-            }));
-        }
-
-        if kind == TransactionCommandKind::Activity && body.is_none() && end_command.is_none() {
-            return Self::parse_error(format!(
-                "CST not valid: unsupported transactionActivity variant: {}",
-                cst.get_text()
-            ));
-        }
-
-        Ok(Statement::Transaction(TransactionStatement {
-            kind,
-            mode,
-            body,
-            end_command,
-        }))
-    }
-
-    /// Builds a START TRANSACTION statement from its CST node.
-    pub(super) fn build_start_transaction_statement(start: &StartTransactionCommandContextAll) -> Statement {
-        Statement::Transaction(TransactionStatement {
-            kind: TransactionCommandKind::Start,
-            mode: Self::build_transaction_mode_from_start_command(start),
-            body: None,
-            end_command: None,
-        })
-    }
-
-    /// Builds a COMMIT/ROLLBACK statement from its CST node.
-    pub(super) fn build_end_transaction_statement(end: &EndTransactionCommandContextAll) -> GqlResult<Statement> {
-        if end.commitCommand().is_some() {
-            return Ok(Statement::Transaction(TransactionStatement {
-                kind: TransactionCommandKind::Commit,
-                mode: None,
-                body: None,
-                end_command: None,
-            }));
-        }
-        if end.rollbackCommand().is_some() {
-            return Ok(Statement::Transaction(TransactionStatement {
-                kind: TransactionCommandKind::Rollback,
-                mode: None,
-                body: None,
-                end_command: None,
-            }));
-        }
-
-        Self::parse_error("CST not valid: endTransactionCommand without COMMIT/ROLLBACK")
-    }
-
-    /// Builds a typed SESSION SET clause from the CST branch.
-    fn build_session_set_clause(cst: &SessionSetCommandContextAll) -> SessionSetClause {
-        let span = Self::extract_span(cst);
-
+    /// Builds session commands without relying on text for their meaning.
+    pub(super) fn build_session_set_clause(cst: &SessionSetCommandContextAll) -> GqlResult<SessionSetClause> {
         if let Some(schema) = cst.sessionSetSchemaClause() {
-            let schema_reference = schema.schemaReference().map(|x| x.get_text()).unwrap_or_default();
-            return SessionSetClause::Schema { schema_reference };
+            let reference = Self::required(schema.schemaReference(), "session schema reference")?;
+            return Ok(SessionSetClause::Schema {
+                schema_reference: Self::build_schema_reference(&reference)?,
+                schema_span: Self::extract_span(&*reference),
+            });
         }
 
         if let Some(graph) = cst.sessionSetGraphClause() {
-            let graph_expression = graph
-                .graphExpression()
-                .map(|x| Self::build_graph_expression_clause(&x))
-                .unwrap_or(GraphExpressionClause {
-                    kind: GraphExpressionKind::CurrentGraph,
-                    text: String::new(),
-                    graph_reference: None,
-                    object_name_or_binding_variable: None,
-                    span: span.clone(),
-                });
-            return SessionSetClause::Graph {
+            let graph_expression = Self::required(graph.graphExpression(), "session graph expression")?;
+            return Ok(SessionSetClause::Graph {
                 property_graph_keyword: graph.PROPERTY().is_some(),
-                graph_expression,
-            };
+                graph_expression: Self::build_graph_expression(&graph_expression)?,
+            });
         }
 
-        if let Some(time_zone) = cst.sessionSetTimeZoneClause() {
-            let value = time_zone.setTimeZoneValue().map(|x| x.get_text()).unwrap_or_default();
-            return SessionSetClause::TimeZone {
-                value: SessionTimeZoneValue::Literal(value),
-            };
+        if let Some(zone) = cst.sessionSetTimeZoneClause() {
+            let literal = Self::required(
+                zone.setTimeZoneValue().and_then(|value| value.timeZoneString())
+                    .and_then(|zone| zone.characterStringLiteral()),
+                "session time zone literal",
+            )?;
+            return Ok(SessionSetClause::TimeZone {
+                value: Self::decode_character_string_literal(&literal)?,
+                value_span: Self::extract_span(&*literal),
+            });
         }
 
-        if let Some(parameter) = cst.sessionSetParameterClause() {
-            return SessionSetClause::Parameter(Box::new(Self::build_session_set_parameter_clause(&parameter)));
-        }
-
-        SessionSetClause::Schema {
-            schema_reference: cst.get_text(),
-        }
+        let parameter = Self::required(cst.sessionSetParameterClause(), "session parameter clause")?;
+        Ok(SessionSetClause::Parameter(Box::new(Self::build_session_set_parameter_clause(&parameter)?)))
     }
 
-    /// Builds a SessionSetParameterClause from a SessionSetParameterClauseContext, determining the specific kind of parameter being set (graph, binding table, value) based on the presence of specific CST patterns and extracting the relevant components to construct the corresponding AST nodes. It performs validation to ensure that the expected structure of the CST is present for each parameter type and returns a default clause if no specific parameter type is identified.
-    fn build_session_set_parameter_clause(cst: &SessionSetParameterClauseContextAll) -> SessionSetParameterClause {
-        let span = Self::extract_span(cst);
-
-        if let Some(graph_param) = cst.sessionSetGraphParameterClause() {
-            return SessionSetParameterClause {
-                kind: SessionSetParameterKind::Graph {
-                    property_graph_keyword: graph_param.PROPERTY().is_some(),
+    fn build_session_set_parameter_clause(cst: &SessionSetParameterClauseContextAll) -> GqlResult<SessionSetParameterClause> {
+        let (name, declared_type, initializer) = if let Some(graph) = cst.sessionSetGraphParameterClause() {
+            let typed = Self::required(graph.optTypedGraphInitializer(), "session graph initializer")?;
+            let initializer = Self::required(
+                typed.graphInitializer().and_then(|initializer| initializer.graphExpression()),
+                "session graph expression",
+            )?;
+            let declared_type = typed.graphReferenceValueType().map(|value_type| {
+                Ok(Self::build_session_parameter_type(
+                    Self::build_graph_reference_type(&value_type)?, Self::extract_span(&*value_type), typed.typed().as_deref(),
+                ))
+            }).transpose()?;
+            (
+                graph.sessionSetParameterName(),
+                declared_type,
+                SessionParameterInitializer::Graph {
+                    property_graph_keyword: graph.PROPERTY().is_some(),
+                    expression: Self::build_graph_expression(&initializer)?,
                 },
-                parameter_name: graph_param
-                    .sessionSetParameterName()
-                    .map(|name| Self::build_session_set_parameter_name(&name))
-                    .unwrap_or(SessionSetParameterName {
-                        if_not_exists: false,
-                        parameter_specification: String::new(),
-                        span: span.clone(),
-                    }),
-                initializer: graph_param.optTypedGraphInitializer().map(|init| init.get_text()),
-                graph_initializer: None,
-                value_initializer: None,
-                binding_table_initializer: None,
-            };
-        }
-
-        if let Some(table_param) = cst.sessionSetBindingTableParameterClause() {
-            return SessionSetParameterClause {
-                kind: SessionSetParameterKind::BindingTable {
-                    binding_keyword: table_param.BINDING().is_some(),
+            )
+        } else if let Some(table) = cst.sessionSetBindingTableParameterClause() {
+            let typed = Self::required(table.optTypedBindingTableInitializer(), "session table initializer")?;
+            let initializer = Self::required(
+                typed.bindingTableInitializer().and_then(|initializer| initializer.bindingTableExpression()),
+                "session binding table expression",
+            )?;
+            let declared_type = typed.bindingTableReferenceValueType().map(|value_type| {
+                Ok(Self::build_session_parameter_type(
+                    Self::build_binding_table_reference_type(&value_type)?, Self::extract_span(&*value_type), typed.typed().as_deref(),
+                ))
+            }).transpose()?;
+            (
+                table.sessionSetParameterName(),
+                declared_type,
+                SessionParameterInitializer::BindingTable {
+                    binding_keyword: table.BINDING().is_some(),
+                    expression: Self::build_binding_table_expression(&initializer)?,
                 },
-                parameter_name: table_param
-                    .sessionSetParameterName()
-                    .map(|name| Self::build_session_set_parameter_name(&name))
-                    .unwrap_or(SessionSetParameterName {
-                        if_not_exists: false,
-                        parameter_specification: String::new(),
-                        span: span.clone(),
-                    }),
-                initializer: table_param
-                    .optTypedBindingTableInitializer()
-                    .map(|init| init.get_text()),
-                graph_initializer: None,
-                value_initializer: None,
-                binding_table_initializer: None,
-            };
-        }
+            )
+        } else {
+            let value = Self::required(cst.sessionSetValueParameterClause(), "session value parameter clause")?;
+            let typed = Self::required(value.optTypedValueInitializer(), "session value initializer")?;
+            let initializer = Self::required(
+                typed.valueInitializer().and_then(|initializer| initializer.valueExpression()),
+                "session value expression",
+            )?;
+            let declared_type = typed.valueType().map(|value_type| {
+                Ok(Self::build_session_parameter_type(
+                    Self::build_value_type(&value_type)?, Self::extract_span(&*value_type), typed.typed().as_deref(),
+                ))
+            }).transpose()?;
+            (
+                value.sessionSetParameterName(),
+                declared_type,
+                SessionParameterInitializer::Value {
+                    expression: Self::build_expression_from_context(&initializer)?,
+                    span: Self::extract_span(&*initializer),
+                },
+            )
+        };
 
-        if let Some(value_param) = cst.sessionSetValueParameterClause() {
-            return SessionSetParameterClause {
-                kind: SessionSetParameterKind::Value,
-                parameter_name: value_param
-                    .sessionSetParameterName()
-                    .map(|name| Self::build_session_set_parameter_name(&name))
-                    .unwrap_or(SessionSetParameterName {
-                        if_not_exists: false,
-                        parameter_specification: String::new(),
-                        span: span.clone(),
-                    }),
-                initializer: value_param.optTypedValueInitializer().map(|init| init.get_text()),
-                graph_initializer: None,
-                value_initializer: None,
-                binding_table_initializer: None,
-            };
-        }
-
-        SessionSetParameterClause {
-            kind: SessionSetParameterKind::Value,
+        let name = Self::required(name, "session parameter name")?;
+        let parameter = Self::required(name.sessionParameterSpecification(), "session parameter reference")?;
+        Ok(SessionSetParameterClause {
             parameter_name: SessionSetParameterName {
-                if_not_exists: false,
-                parameter_specification: String::new(),
-                span: span.clone(),
+                if_not_exists: name.IF().is_some(),
+                parameter: Self::build_session_parameter_reference(&parameter)?,
+                span: Self::extract_span(&*name),
             },
-            initializer: None,
-            graph_initializer: None,
-            value_initializer: None,
-            binding_table_initializer: None,
-        }
+            declared_type,
+            initializer,
+            span: Self::extract_span(cst),
+        })
     }
 
-    /// Builds a SessionSetParameterName from a SessionSetParameterNameContext, extracting the parameter specification and IF NOT EXISTS flag from the CST to construct the corresponding AST node. It performs validation to ensure that the expected structure of the CST is present and returns a default parameter name if no specific information is identified.
-    fn build_session_set_parameter_name(cst: &SessionSetParameterNameContextAll) -> SessionSetParameterName {
-        let span = Self::extract_span(cst);
-
-        SessionSetParameterName {
-            if_not_exists: cst.IF().is_some() && cst.NOT().is_some() && cst.EXISTS().is_some(),
-            parameter_specification: cst
-                .sessionParameterSpecification()
-                .map(|spec| spec.get_text())
-                .unwrap_or_default(),
-            span: span.clone(),
-        }
+    fn build_session_parameter_type(value_type: ValueType, mut span: Span, marker: Option<&TypedContextAll>) -> SessionParameterType {
+        let marker = marker.map(|marker| {
+            let marker_span = Self::extract_span(marker);
+            span.start_line = marker_span.start_line;
+            span.start_col = marker_span.start_col;
+            if marker.DOUBLE_COLON().is_some() { PropertyTypeMarker::DoubleColon } else { PropertyTypeMarker::Typed }
+        });
+        SessionParameterType { value_type, marker, span }
     }
 
-    fn build_session_reset_clause(cst: &SessionResetCommandContextAll) -> Option<SessionResetClause> {
-        let args = cst.sessionResetArguments()?;
+    fn build_session_parameter_reference(cst: &SessionParameterSpecificationContextAll) -> GqlResult<SessionParameterReference> {
+        let token = cst.get_text();
+        let name = token.strip_prefix('$').ok_or_else(|| Self::parse_err("Invalid session parameter reference".into()))?;
+        Ok(SessionParameterReference { name: Self::identifier_text(name), span: Self::extract_span(cst) })
+    }
+
+    pub(super) fn build_session_reset_clause(cst: &SessionResetCommandContextAll) -> GqlResult<SessionResetClause> {
+        let Some(args) = cst.sessionResetArguments() else {
+            return Ok(SessionResetClause { target: SessionResetTarget::Unspecified, span: Self::extract_span(cst) });
+        };
 
         let target = if args.PARAMETERS().is_some() || args.CHARACTERISTICS().is_some() {
             SessionResetTarget::ParametersOrCharacteristics {
@@ -474,40 +289,18 @@ impl GQLAstBuilder {
         } else if args.SCHEMA().is_some() {
             SessionResetTarget::Schema
         } else if args.GRAPH().is_some() {
-            SessionResetTarget::Graph {
-                property_graph_keyword: args.PROPERTY().is_some(),
-            }
-        } else if args.TIME().is_some() && args.ZONE().is_some() {
+            SessionResetTarget::Graph { property_graph_keyword: args.PROPERTY().is_some() }
+        } else if args.TIME().is_some() {
             SessionResetTarget::TimeZone
         } else {
+            let parameter = Self::required(args.sessionParameterSpecification(), "reset parameter reference")?;
             SessionResetTarget::Parameter {
                 has_parameter_keyword: args.PARAMETER().is_some(),
-                parameter_specification: args
-                    .sessionParameterSpecification()
-                    .map(|spec| spec.get_text())
-                    .unwrap_or_default(),
+                parameter: Self::build_session_parameter_reference(&parameter)?,
             }
         };
 
-        Some(SessionResetClause { target })
-    }
-
-    /// Builds a TransactionMode from a StartTransactionCommandContext by examining the transaction characteristics specified in the CST and determining if a transaction mode (read-only, read-write) is explicitly defined. It checks for the presence of specific CST patterns that correspond to each transaction mode and returns the appropriate TransactionMode variant if a match is found, or None if no explicit transaction mode is defined.
-    fn build_transaction_mode_from_start_command(cst: &StartTransactionCommandContextAll) -> Option<TransactionMode> {
-        let characteristics = cst.transactionCharacteristics()?;
-
-        for mode in characteristics.transactionMode_all() {
-            if let Some(access_mode) = mode.transactionAccessMode() {
-                if access_mode.READ().is_some() && access_mode.ONLY().is_some() {
-                    return Some(TransactionMode::ReadOnly);
-                }
-                if access_mode.READ().is_some() && access_mode.WRITE().is_some() {
-                    return Some(TransactionMode::ReadWrite);
-                }
-            }
-        }
-
-        None
+        Ok(SessionResetClause { target, span: Self::extract_span(&*args) })
     }
 
     /// Build a Query-like Statement from a LinearDataModifyingStatementContext, handling specific cases where certain data modifying statements are represented as queries in the AST for compatibility reasons. It checks for the presence of specific CST patterns that correspond to these special cases and constructs the corresponding Query AST nodes if a match is found, returning None if the LinearDataModifyingStatement does not match any of the special cases.
@@ -554,7 +347,7 @@ impl GQLAstBuilder {
                     .graphExpression()
                     .ok_or_else(|| Self::parse_err("CST not valid: missing graphExpression in graphSource".into()))?;
                 Some(GraphSourceClause {
-                    graph_expression: Self::build_graph_expression_clause(&graph_expr),
+                    graph_expression: Self::build_graph_expression(&graph_expr)?,
                 })
             } else {
                 None
@@ -683,7 +476,7 @@ impl GQLAstBuilder {
                 .graphExpression()
                 .ok_or_else(|| Self::parse_err("CST not valid: missing graphExpression in LIKE".into()))?;
             return Ok(CreateGraphTypeClause::Of(OfGraphTypeClause::LikeGraph {
-                graph_expression: Self::build_graph_expression_clause(&graph_expr),
+                graph_expression: Self::build_graph_expression(&graph_expr)?,
             }));
         }
 
@@ -725,7 +518,7 @@ impl GQLAstBuilder {
                 .graphExpression()
                 .ok_or_else(|| Self::parse_err("CST not valid: missing graphExpression in LIKE".into()))?;
             return Ok(GraphTypeSourceClause::LikeGraph {
-                graph_expression: Self::build_graph_expression_clause(&graph_expr),
+                graph_expression: Self::build_graph_expression(&graph_expr)?,
             });
         }
 
@@ -737,352 +530,6 @@ impl GQLAstBuilder {
         }
 
         Self::parse_error("CST not valid: unsupported graphTypeSource variant")
-    }
-
-    /// Builds a NestedGraphTypeSpecification from a NestedGraphTypeSpecificationContext, extracting the list of element type specifications (nodes and edges) from the CST and constructing the corresponding AST nodes for each element type. It performs validation to ensure that the expected structure of the CST is present and returns an empty specification if no element type specifications are found.
-    pub(super) fn build_nested_graph_type_specification(
-        cst: &NestedGraphTypeSpecificationContextAll,
-    ) -> GqlResult<NestedGraphTypeSpecification> {
-        let element_type_specifications = cst
-            .graphTypeSpecificationBody()
-            .and_then(|body| body.elementTypeList())
-            .map(|list| {
-                list.elementTypeSpecification_all()
-                    .iter()
-                    .filter_map(|element| {
-                        if let Some(node_spec) = element.nodeTypeSpecification() {
-                            return Some(Self::extract_property_types_from_node_spec(&node_spec).map(|property_types| {
-                                ElementTypeSpecification::Node(NodeTypeSpecification {
-                                    text: node_spec.get_text(),
-                                    local_alias: Self::extract_local_node_type_alias(&node_spec),
-                                    type_name: Self::extract_node_type_name(&node_spec),
-                                    property_types,
-                                })
-                            }));
-                        }
-
-                        element.edgeTypeSpecification().map(|edge_spec| {
-                            Self::extract_property_types_from_edge_spec(&edge_spec).map(|property_types| {
-                                ElementTypeSpecification::Edge(EdgeTypeSpecification {
-                                    text: edge_spec.get_text(),
-                                    type_name: Self::extract_edge_type_name(&edge_spec),
-                                    source_alias: Self::extract_source_node_alias(&edge_spec),
-                                    destination_alias: Self::extract_destination_node_alias(&edge_spec),
-                                    directed: Self::extract_edge_directed_flag(&edge_spec),
-                                    property_types,
-                                })
-                            })
-                        })
-                    })
-                    .collect::<GqlResult<Vec<_>>>()
-            })
-            .transpose()?
-            .unwrap_or_default();
-
-        Ok(NestedGraphTypeSpecification {
-            element_type_specifications,
-        })
-    }
-
-    /// Helper function to extract property type specifications from a NodeTypeSpecificationContext, checking for the presence of specific CST patterns that correspond to property type specifications in both node type patterns and phrases, and constructing the corresponding PropertyTypesSpecification AST node if a match is found. It returns None if no property type specification is identified in the CST.
-    pub(super) fn extract_property_types_from_node_spec(
-        cst: &NodeTypeSpecificationContextAll,
-    ) -> GqlResult<Option<PropertyTypesSpecification>> {
-        let from_pattern = cst
-            .nodeTypePattern()
-            .and_then(|pattern| pattern.nodeTypeFiller())
-            .and_then(|filler| filler.nodeTypeImpliedContent())
-            .and_then(|content| content.nodeTypePropertyTypes())
-            .and_then(|prop| prop.propertyTypesSpecification())
-            .map(|spec| Self::build_property_types_specification(&spec))
-            .transpose()?;
-
-        if from_pattern.is_some() {
-            return Ok(from_pattern);
-        }
-
-        cst.nodeTypePhrase()
-            .and_then(|phrase| phrase.nodeTypePhraseFiller())
-            .and_then(|filler| filler.nodeTypeFiller())
-            .and_then(|filler| filler.nodeTypeImpliedContent())
-            .and_then(|content| content.nodeTypePropertyTypes())
-            .and_then(|prop| prop.propertyTypesSpecification())
-            .map(|spec| Self::build_property_types_specification(&spec))
-            .transpose()
-    }
-
-    /// Helper function to extract property type specifications from an EdgeTypeSpecificationContext, checking for the presence of specific CST patterns that correspond to property type specifications in both edge type patterns and phrases, and constructing the corresponding PropertyTypesSpecification AST node if a match is found. It returns None if no property type specification is identified in the CST.
-    pub(super) fn extract_property_types_from_edge_spec(
-        cst: &EdgeTypeSpecificationContextAll,
-    ) -> GqlResult<Option<PropertyTypesSpecification>> {
-        let from_phrase = cst
-            .edgeTypePhrase()
-            .and_then(|phrase| phrase.edgeTypePhraseFiller())
-            .and_then(|filler| filler.edgeTypeFiller())
-            .and_then(|filler| filler.edgeTypeImpliedContent())
-            .and_then(|content| content.edgeTypePropertyTypes())
-            .and_then(|prop| prop.propertyTypesSpecification())
-            .map(|spec| Self::build_property_types_specification(&spec))
-            .transpose()?;
-
-        if from_phrase.is_some() {
-            return Ok(from_phrase);
-        }
-
-        Ok(Self::extract_property_types_specification_from_text(&cst.get_text()))
-    }
-
-    /// Helper function to extract a local node type alias from a NodeTypeSpecificationContext, checking for the presence of specific CST patterns that correspond to local node type aliases in both node type patterns and phrases, and returning the alias text if a match is found. It returns None if no local node type alias is identified in the CST.
-    pub(super) fn extract_local_node_type_alias(cst: &NodeTypeSpecificationContextAll) -> Option<String> {
-        cst.nodeTypePattern()
-            .and_then(|pattern| pattern.localNodeTypeAlias())
-            .map(|alias| alias.get_text())
-            .or_else(|| {
-                cst.nodeTypePhrase()
-                    .and_then(|phrase| phrase.localNodeTypeAlias())
-                    .map(|alias| alias.get_text())
-            })
-    }
-
-    /// Helper function to extract a node type name from a NodeTypeSpecificationContext, checking for the presence of specific CST patterns that correspond to node type names in both node type patterns and phrases, and returning the name text if a match is found. It returns None if no node type name is identified in the CST.
-    pub(super) fn extract_node_type_name(cst: &NodeTypeSpecificationContextAll) -> Option<String> {
-        cst.nodeTypePattern()
-            .and_then(|pattern| pattern.nodeTypeName())
-            .map(|name| Self::identifier_text(&name.get_text()))
-            .or_else(|| {
-                cst.nodeTypePhrase()
-                    .and_then(|phrase| phrase.nodeTypePhraseFiller())
-                    .and_then(|filler| filler.nodeTypeName())
-                    .map(|name| Self::identifier_text(&name.get_text()))
-            })
-    }
-
-    /// Helper function to extract an edge type name from an EdgeTypeSpecificationContext, checking for the presence of specific CST patterns that correspond to edge type names in both edge type patterns and phrases, and returning the name text if a match is found. It returns None if no edge type name is identified in the CST.
-    pub(super) fn extract_edge_type_name(cst: &EdgeTypeSpecificationContextAll) -> Option<String> {
-        cst.edgeTypePattern()
-            .and_then(|pattern| pattern.edgeTypeName())
-            .map(|name| Self::identifier_text(&name.get_text()))
-            .or_else(|| {
-                cst.edgeTypePhrase()
-                    .and_then(|phrase| phrase.edgeTypePhraseFiller())
-                    .and_then(|filler| filler.edgeTypeName())
-                    .map(|name| Self::identifier_text(&name.get_text()))
-            })
-    }
-
-    /// Helper function to extract a source node alias from an EdgeTypeSpecificationContext, checking for the presence of specific CST patterns that correspond to source node aliases in both edge type patterns and phrases, and returning the alias text if a match is found. It returns None if no source node alias is identified in the CST.
-    pub(super) fn extract_source_node_alias(cst: &EdgeTypeSpecificationContextAll) -> Option<String> {
-        cst.edgeTypePattern()
-            .and_then(|pattern| {
-                if let Some(directed) = pattern.edgeTypePatternDirected() {
-                    if let Some(right) = directed.edgeTypePatternPointingRight() {
-                        return right
-                            .sourceNodeTypeReference()
-                            .and_then(|src| src.sourceNodeTypeAlias())
-                            .map(|alias| alias.get_text());
-                    }
-
-                    if let Some(left) = directed.edgeTypePatternPointingLeft() {
-                        return left
-                            .sourceNodeTypeReference()
-                            .and_then(|src| src.sourceNodeTypeAlias())
-                            .map(|alias| alias.get_text());
-                    }
-                }
-
-                pattern
-                    .edgeTypePatternUndirected()
-                    .and_then(|undirected| undirected.sourceNodeTypeReference())
-                    .and_then(|src| src.sourceNodeTypeAlias())
-                    .map(|alias| alias.get_text())
-            })
-            .or_else(|| {
-                cst.edgeTypePhrase()
-                    .and_then(|phrase| phrase.endpointPairPhrase())
-                    .and_then(|pair| pair.endpointPair())
-                    .and_then(|pair| pair.endpointPairDirected())
-                    .and_then(|directed| directed.endpointPairPointingRight())
-                    .and_then(|p| p.sourceNodeTypeAlias())
-                    .map(|alias| alias.get_text())
-            })
-    }
-
-    /// Helper function to extract a destination node alias from an EdgeTypeSpecificationContext, checking for the presence of specific CST patterns that correspond to destination node aliases in both edge type patterns and phrases, and returning the alias text if a match is found. It returns None if no destination node alias is identified in the CST.
-    pub(super) fn extract_destination_node_alias(cst: &EdgeTypeSpecificationContextAll) -> Option<String> {
-        cst.edgeTypePattern()
-            .and_then(|pattern| {
-                if let Some(directed) = pattern.edgeTypePatternDirected() {
-                    if let Some(right) = directed.edgeTypePatternPointingRight() {
-                        return right
-                            .destinationNodeTypeReference()
-                            .and_then(|dst| dst.destinationNodeTypeAlias())
-                            .map(|alias| alias.get_text());
-                    }
-
-                    if let Some(left) = directed.edgeTypePatternPointingLeft() {
-                        return left
-                            .destinationNodeTypeReference()
-                            .and_then(|dst| dst.destinationNodeTypeAlias())
-                            .map(|alias| alias.get_text());
-                    }
-                }
-
-                pattern
-                    .edgeTypePatternUndirected()
-                    .and_then(|undirected| undirected.destinationNodeTypeReference())
-                    .and_then(|dst| dst.destinationNodeTypeAlias())
-                    .map(|alias| alias.get_text())
-            })
-            .or_else(|| {
-                cst.edgeTypePhrase()
-                    .and_then(|phrase| phrase.endpointPairPhrase())
-                    .and_then(|pair| pair.endpointPair())
-                    .and_then(|pair| pair.endpointPairDirected())
-                    .and_then(|directed| directed.endpointPairPointingRight())
-                    .and_then(|p| p.destinationNodeTypeAlias())
-                    .map(|alias| alias.get_text())
-            })
-    }
-
-    /// Helper function to extract a directed flag from an EdgeTypeSpecificationContext, checking for the presence of specific CST patterns that correspond to directed or undirected edge type specifications in both edge type patterns and phrases, and returning true for directed edges, false for undirected edges, or None if no explicit directedness is identified in the CST.
-    pub(super) fn extract_edge_directed_flag(cst: &EdgeTypeSpecificationContextAll) -> Option<bool> {
-        if cst
-            .edgeTypePattern()
-            .and_then(|pattern| pattern.edgeTypePatternDirected())
-            .is_some()
-        {
-            return Some(true);
-        }
-
-        if cst
-            .edgeTypePattern()
-            .and_then(|pattern| pattern.edgeTypePatternUndirected())
-            .is_some()
-        {
-            return Some(false);
-        }
-
-        if let Some(kind) = cst.edgeTypePhrase().and_then(|phrase| phrase.edgeKind()) {
-            if kind.DIRECTED().is_some() {
-                return Some(true);
-            }
-            if kind.UNDIRECTED().is_some() {
-                return Some(false);
-            }
-        }
-
-        None
-    }
-
-    /// Helper function to extract property type specifications from a text string, looking for a pattern that matches a property types specification (enclosed in curly braces) and parsing the individual property type entries to construct a PropertyTypesSpecification AST node. It returns None if no valid property types specification is found in the text.
-    pub(super) fn extract_property_types_specification_from_text(text: &str) -> Option<PropertyTypesSpecification> {
-        let open = text.find('{')?;
-        let close = text.rfind('}')?;
-        if close <= open {
-            return None;
-        }
-
-        let body = text[open + 1..close].trim();
-        if body.is_empty() {
-            return Some(PropertyTypesSpecification { properties: vec![] });
-        }
-
-        let properties = body
-            .split(',')
-            .filter_map(|entry| {
-                let token = entry.trim();
-                if token.is_empty() {
-                    return None;
-                }
-
-                let mut parts = token.split_whitespace();
-                let name = parts.next()?.to_string();
-                let mut typed = false;
-                let mut value_parts = Vec::new();
-
-                for part in parts {
-                    if part.eq_ignore_ascii_case("TYPED") {
-                        typed = true;
-                    } else {
-                        value_parts.push(part);
-                    }
-                }
-
-                let value_type = value_parts.join(" ");
-                Some(PropertyTypeSpecification {
-                    name,
-                    typed,
-                    value_type,
-                    parsed_value_type: None,
-                    span: Span::default(),
-                })
-            })
-            .collect::<Vec<_>>();
-
-        Some(PropertyTypesSpecification { properties })
-    }
-
-    /// Builds a PropertyTypesSpecification from a PropertyTypesSpecificationContext, extracting the list of property type specifications from the CST and constructing the corresponding AST nodes for each property. It performs validation to ensure that the expected structure of the CST is present and returns an empty specification if no property type specifications are found.
-    pub(super) fn build_property_types_specification(
-        cst: &PropertyTypesSpecificationContextAll,
-    ) -> GqlResult<PropertyTypesSpecification> {
-        let span = Self::extract_span(cst);
-
-        let properties = cst
-            .propertyTypeList()
-            .map(|list| {
-                list.propertyType_all()
-                    .iter()
-                    .map(|property| {
-                        let parsed_value_type = property
-                            .propertyValueType()
-                            .and_then(|value| value.valueType())
-                            .map(|value_type| Self::build_value_type(&value_type))
-                            .transpose()?;
-
-                        Ok(PropertyTypeSpecification {
-                            name: property
-                                .propertyName()
-                                .map(|name| Self::identifier_text(&name.get_text()))
-                                .unwrap_or_default(),
-                            typed: property.typed().is_some(),
-                            value_type: property
-                                .propertyValueType()
-                                .map(|value| value.get_text())
-                                .unwrap_or_default(),
-                            parsed_value_type,
-                            span: span.clone(),
-                        })
-                    })
-                    .collect::<GqlResult<Vec<_>>>()
-            })
-            .transpose()?
-            .unwrap_or_default();
-
-        Ok(PropertyTypesSpecification { properties })
-    }
-
-    /// Builds a GraphExpressionClause from a GraphExpressionContext, determining the specific kind of graph expression based on the presence of certain components in the CST (e.g., graph reference, object expression primary, object name or binding variable) and extracting the relevant text to construct the corresponding AST node. It performs validation to ensure that the expected structure of the CST is present for each kind of graph expression and returns an error if the structure is not as expected.
-    pub(super) fn build_graph_expression_clause(cst: &GraphExpressionContextAll) -> GraphExpressionClause {
-        let span = Self::extract_span(cst);
-
-        let kind = if cst.graphReference().is_some() {
-            GraphExpressionKind::GraphReference
-        } else if cst.objectExpressionPrimary().is_some() {
-            GraphExpressionKind::ObjectExpressionPrimary
-        } else if cst.objectNameOrBindingVariable().is_some() {
-            GraphExpressionKind::ObjectNameOrBindingVariable
-        } else {
-            GraphExpressionKind::CurrentGraph
-        };
-
-        GraphExpressionClause {
-            kind,
-            text: cst.get_text(),
-            graph_reference: cst.graphReference().map(|x| Self::identifiers_text(&x.get_text())),
-            object_name_or_binding_variable: cst.objectNameOrBindingVariable().map(|x| x.get_text()),
-            span: span.clone(),
-        }
     }
 
     /// Builds a Query from a CompositeQueryExpressionContext, handling both simple queries and set operations, and extracting the relevant components from the CST.
@@ -1126,67 +573,6 @@ impl GQLAstBuilder {
         Self::build_query_from_composite_primary(&primary)
     }
 
-    /// Builds a Statement from a StatementBlockContext, handling both single statements and chains of statements connected by NEXT, and extracting the relevant components from the CST.
-    pub(super) fn build_statement_block_from_context(block: &StatementBlockContextAll) -> GqlResult<Statement> {
-        let first_ctx = block
-            .statement()
-            .ok_or_else(|| Self::parse_err("Query not valid: missing statement".into()))?;
-        let first_statement = Self::build_statement_from_context(&first_ctx)?;
-
-        let next_list = block.nextStatement_all();
-        if next_list.is_empty() {
-            return Ok(first_statement);
-        }
-
-        let chain = Self::build_next_chain(first_statement, &next_list, 0)?;
-        Ok(Statement::Next(chain))
-    }
-
-    /// Builds a NextStatement from a chain of NextStatementContext, recursively processing the list of NEXT statements and extracting the relevant components from the CST for each step in the chain.
-    pub(super) fn build_next_chain(
-        source_statement: Statement,
-        next_list: &[Rc<NextStatementContextAll>],
-        index: usize,
-    ) -> GqlResult<NextStatement> {
-        let span = if let Some(next_ctx) = next_list.get(index) {
-            Self::extract_span(&**next_ctx)
-        } else {
-            Span::default()
-        };
-
-        let next_ctx = next_list
-            .get(index)
-            .ok_or_else(|| Self::parse_err("NEXT chain index out of bounds".into()))?;
-
-        let target_ctx = next_ctx
-            .statement()
-            .ok_or_else(|| Self::parse_err("Query not valid: missing statement after NEXT".into()))?;
-        let target_statement = Self::build_statement_from_context(&target_ctx)?;
-
-        let yield_clause = next_ctx
-            .yieldClause()
-            .map(|y| Self::build_yield_clause_from_context(&y))
-            .transpose()?;
-
-        let next = if index + 1 < next_list.len() {
-            Some(Box::new(Self::build_next_chain(
-                target_statement.clone(),
-                next_list,
-                index + 1,
-            )?))
-        } else {
-            None
-        };
-
-        Ok(NextStatement {
-            source_statement: Box::new(source_statement),
-            target_statement: Box::new(target_statement),
-            yield_clause,
-            next,
-            span: span.clone(),
-        })
-    }
-
     /// Builds a Query from a CompositeQueryPrimaryContext, handling both simple queries and set operations, and extracting the relevant components from the CST.
     pub(super) fn build_query_from_composite_primary(primary: &CompositeQueryPrimaryContextAll) -> GqlResult<Query> {
         let linear = primary
@@ -1213,7 +599,7 @@ impl GQLAstBuilder {
             return Self::build_query_from_nested_query_spec(&nested);
         }
 
-        let mut pipeline: Vec<QueryStep> = Vec::new();
+        let mut pipeline: Vec<QueryClause> = Vec::new();
         if let Some(simple_linear_query) = ambient.simpleLinearQueryStatement() {
             pipeline.extend(Self::build_pipeline_from_simple_linear_query_statement(
                 &simple_linear_query,
@@ -1226,9 +612,9 @@ impl GQLAstBuilder {
 
         let result_statement = Self::build_result_statement_from_primitive_result_statement(&primitive_result_statement)?;
 
-        Ok(Query::Basic(BasicQuery {
+        Ok(Query::Basic(QueryClauses {
             pipeline,
-            result_statement,
+            result_statement: Some(result_statement),
             span: span.clone(),
         }))
     }
@@ -1247,25 +633,25 @@ impl GQLAstBuilder {
             let nested = focused_nested.nestedQuerySpecification().ok_or_else(|| {
                 Self::parse_err("Query not valid: missing nestedQuerySpecification in focused nested query".into())
             })?;
-            let mut query = Self::build_query_from_nested_query_spec(&nested)?;
-
-            if let Some(use_clause) = focused_nested.useGraphClause()
-                && let Some(graph_expr) = use_clause.graphExpression()
-            {
-                let graph_clause = Self::build_graph_expression_clause(&graph_expr);
-                Self::inject_use_graph_into_query(&mut query, &graph_clause);
-            }
-
-            return Ok(query);
+            let graph = Self::required(
+                focused_nested.useGraphClause().and_then(|clause| clause.graphExpression()),
+                "focused nested query graph",
+            )?;
+            return match Self::build_nested_statement(
+                &nested, Some(Self::build_graph_expression(&graph)?), Self::extract_span(&*focused_nested),
+            )? {
+                Statement::Query(query) => Ok(query),
+                _ => Self::parse_error("Focused nested query specification must contain query statements"),
+            };
         }
 
         if let Some(focused_primitive) = focused.focusedPrimitiveResultStatement() {
-            let mut pipeline: Vec<QueryStep> = Vec::new();
+            let mut pipeline: Vec<QueryClause> = Vec::new();
 
             if let Some(use_clause) = focused_primitive.useGraphClause()
                 && let Some(graph_expr) = use_clause.graphExpression()
             {
-                pipeline.push(QueryStep::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
+                pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(&graph_expr)?));
             }
 
             let primitive_result_statement = focused_primitive.primitiveResultStatement().ok_or_else(|| {
@@ -1274,19 +660,19 @@ impl GQLAstBuilder {
             let result_statement =
                 Self::build_result_statement_from_primitive_result_statement(&primitive_result_statement)?;
 
-            return Ok(Query::Basic(BasicQuery {
+            return Ok(Query::Basic(QueryClauses {
                 pipeline,
-                result_statement,
+                result_statement: Some(result_statement),
                 span: span.clone(),
             }));
         }
 
-        let mut pipeline: Vec<QueryStep> = Vec::new();
+        let mut pipeline: Vec<QueryClause> = Vec::new();
         for part in focused.focusedLinearQueryStatementPart_all() {
             if let Some(use_clause) = part.useGraphClause()
                 && let Some(graph_expr) = use_clause.graphExpression()
             {
-                pipeline.push(QueryStep::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
+                pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(&graph_expr)?));
             }
 
             if let Some(simple_linear) = part.simpleLinearQueryStatement() {
@@ -1301,7 +687,7 @@ impl GQLAstBuilder {
         if let Some(use_clause) = final_part.useGraphClause()
             && let Some(graph_expr) = use_clause.graphExpression()
         {
-            pipeline.push(QueryStep::UseGraph(Self::build_graph_expression_clause(&graph_expr)));
+            pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(&graph_expr)?));
         }
 
         if let Some(simple_linear) = final_part.simpleLinearQueryStatement() {
@@ -1314,112 +700,72 @@ impl GQLAstBuilder {
 
         let result_statement = Self::build_result_statement_from_primitive_result_statement(&primitive_result_statement)?;
 
-        Ok(Query::Basic(BasicQuery {
+        Ok(Query::Basic(QueryClauses {
             pipeline,
-            result_statement,
+            result_statement: Some(result_statement),
             span: span.clone(),
         }))
     }
 
     /// Builds a Query from a NestedQuerySpecificationContext, extracting the procedure body and statement block from the CST, and constructing the corresponding AST nodes for the nested query. It performs validation to ensure that the expected structure of the CST is present and returns an error if any required component is missing or if the structure is not as expected.
-    pub(super) fn build_query_from_nested_query_spec(nested: &NestedQuerySpecificationContextAll) -> GqlResult<Query> {
-        let statement = Self::build_statement_from_nested_query_spec(nested)?;
-        match statement {
-            Statement::Query(query) => Ok(query),
-            _ => Self::parse_error("Nested query specification must contain a query statement"),
-        }
-    }
-
-    /// Builds the statement contained in syntactically ambiguous nested procedure syntax.
-    fn build_statement_from_nested_query_spec(nested: &NestedQuerySpecificationContextAll) -> GqlResult<Statement> {
-        let procedure_body = nested
-            .procedureBody()
-            .ok_or_else(|| Self::parse_err("Query not valid: missing procedureBody in nested query".into()))?;
-
-        let statement_block = procedure_body
-            .statementBlock()
-            .ok_or_else(|| Self::parse_err("Query not valid: missing statementBlock in nested query".into()))?;
-
-        Self::build_statement_block_from_context(&statement_block)
-    }
-
-    /// Helper function to inject a UseGraph clause into a Query, recursively traversing the structure of the query to find the appropriate location to insert the UseGraph step at the beginning of the pipeline for basic queries, or to propagate it down to both sides of a set operation for composite queries. It modifies the query in place and does not return a value.
-    pub(super) fn inject_use_graph_into_query(query: &mut Query, graph_clause: &GraphExpressionClause) {
-        match query {
-            Query::Basic(basic) => {
-                basic.pipeline.insert(0, QueryStep::UseGraph(graph_clause.clone()));
-            }
-            Query::SetOperation(set_op) => {
-                Self::inject_use_graph_into_query(&mut set_op.left, graph_clause);
-                Self::inject_use_graph_into_query(&mut set_op.right, graph_clause);
-            }
-        }
-    }
-
-    /// Builds a pipeline of QuerySteps from a SimpleLinearQueryStatementContext, handling different types of simple query statements (e.g., MATCH, OPTIONAL MATCH, LET, FILTER, FOR, ORDER BY) and extracting the relevant components from the CST to construct the corresponding AST nodes for each step in the pipeline. It performs validation to ensure that the expected structure of the CST is present and returns an error if any required component is missing or if the structure is not as expected.
+    /// Builds a pipeline of QueryClauses from a SimpleLinearQueryStatementContext, handling different types of simple query statements (e.g., MATCH, OPTIONAL MATCH, LET, FILTER, FOR, ORDER BY) and extracting the relevant components from the CST to construct the corresponding AST nodes for each step in the pipeline. It performs validation to ensure that the expected structure of the CST is present and returns an error if any required component is missing or if the structure is not as expected.
     pub(super) fn build_pipeline_from_simple_linear_query_statement(
         simple_linear_query: &SimpleLinearQueryStatementContextAll,
-    ) -> GqlResult<Vec<QueryStep>> {
-        let span = Self::extract_span(simple_linear_query);
-        let mut pipeline: Vec<QueryStep> = Vec::new();
-
-        for simple_query_statement in simple_linear_query.simpleQueryStatement_all() {
-            if let Some(primitive) = simple_query_statement.primitiveQueryStatement() {
-                if let Some(m) = primitive.matchStatement() {
-                    for (graph_pattern, optional) in Self::extract_graph_patterns(&m)? {
-                        Self::push_match_steps(&mut pipeline, &graph_pattern, optional, &span)?;
-                    }
-                } else if let Some(l) = primitive.letStatement() {
-                    let let_clause = Self::build_let_statement_from_context(&l)?;
-                    pipeline.push(QueryStep::Let(let_clause));
-                } else if let Some(f) = primitive.filterStatement() {
-                    let filter_clause = Self::build_filter_clause_from_context(&f)?;
-                    pipeline.push(QueryStep::Filter(filter_clause));
-                } else if let Some(f) = primitive.forStatement() {
-                    let for_clause = Self::build_for_clause_from_context(&f)?;
-                    pipeline.push(QueryStep::For(for_clause));
-                } else if let Some(p) = primitive.orderByAndPageStatement() {
-                    let order_clause = p
-                        .orderByClause()
-                        .map(|ctx| Self::build_order_clause_from_context(&ctx))
-                        .transpose()?;
-                    let limit_clause = Self::build_limit_clause_from_context(&p)?;
-
-                    pipeline.push(QueryStep::Page(OrderByAndPageStatement {
-                        order_clause,
-                        limit_clause,
-                        span: span.clone(),
-                    }));
-                }
-
-                if primitive.matchStatement().is_none()
-                    && primitive.letStatement().is_none()
-                    && primitive.filterStatement().is_none()
-                    && primitive.forStatement().is_none()
-                    && primitive.orderByAndPageStatement().is_none()
-                {
-                    return Self::parse_error(format!(
-                        "Unsupported primitive query statement: {}",
-                        primitive.get_text()
-                    ));
-                }
-            } else if let Some(call_query) = simple_query_statement.callQueryStatement() {
-                let call_proc = call_query
-                    .callProcedureStatement()
-                    .ok_or_else(|| Self::parse_err("CST not valid: missing callProcedureStatement".into()))?;
-                let call_clause = Self::build_call_clause_from_context(&call_proc)?;
-                pipeline.push(QueryStep::Call(call_clause));
-            } else {
-                return Self::parse_error(format!(
-                    "Unknown query statement variant encountered: {}",
-                    simple_query_statement.get_text()
-                ));
-            }
+    ) -> GqlResult<Vec<QueryClause>> {
+        let mut pipeline = Vec::new();
+        for statement in simple_linear_query.simpleQueryStatement_all() {
+            Self::append_simple_query_clauses(&statement, &mut pipeline)?;
         }
         Ok(pipeline)
     }
 
-    /// Builds a PrimitiveResultStatement from a PrimitiveResultStatementContext, handling both RETURN and FINISH statements, and extracting the relevant components from the CST to construct the corresponding AST node. It performs validation to ensure that the expected structure of the CST is present and returns an error if any required component is missing or if the structure is not as expected.
+    pub(super) fn append_simple_query_clauses(
+        simple_query_statement: &SimpleQueryStatementContextAll,
+        pipeline: &mut Vec<QueryClause>,
+    ) -> GqlResult<()> {
+        if let Some(primitive) = simple_query_statement.primitiveQueryStatement() {
+            if let Some(m) = primitive.matchStatement() {
+                pipeline.push(QueryClause::Match(Self::build_match_statement(&m)?));
+            } else if let Some(l) = primitive.letStatement() {
+                let let_clause = Self::build_let_statement_from_context(&l)?;
+                pipeline.push(QueryClause::Let(let_clause));
+            } else if let Some(f) = primitive.filterStatement() {
+                let filter_clause = Self::build_filter_clause_from_context(&f)?;
+                pipeline.push(QueryClause::Filter(filter_clause));
+            } else if let Some(f) = primitive.forStatement() {
+                let for_clause = Self::build_for_clause_from_context(&f)?;
+                pipeline.push(QueryClause::For(for_clause));
+            } else if let Some(p) = primitive.orderByAndPageStatement() {
+                let order_clause = p
+                    .orderByClause()
+                    .map(|ctx| Self::build_order_clause_from_context(&ctx))
+                    .transpose()?;
+                let limit_clause = Self::build_limit_clause_from_context(&p)?;
+
+                pipeline.push(QueryClause::Page(OrderByAndPageStatement {
+                    order_clause,
+                    limit_clause,
+                    span: Self::extract_span(&*p),
+                }));
+            } else {
+                return Self::parse_error(format!("Unsupported primitive query statement: {}", primitive.get_text()));
+            }
+        } else if let Some(call_query) = simple_query_statement.callQueryStatement() {
+            let call_proc = call_query
+                .callProcedureStatement()
+                .ok_or_else(|| Self::parse_err("CST not valid: missing callProcedureStatement".into()))?;
+            let call_clause = Self::build_call_clause_from_context(&call_proc)?;
+            pipeline.push(QueryClause::Call(call_clause));
+        } else {
+            return Self::parse_error(format!(
+                "Unknown query statement variant encountered: {}",
+                simple_query_statement.get_text()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Builds the explicit RETURN or FINISH that terminates a pipeline.
     pub(super) fn build_result_statement_from_primitive_result_statement(
         primitive_result_statement: &PrimitiveResultStatementContextAll,
     ) -> GqlResult<PrimitiveResultStatement> {
@@ -1467,35 +813,33 @@ impl GQLAstBuilder {
     /// Builds a Query from a SelectStatementContext, handling the various components of a SELECT statement (e.g., MATCH, WHERE, RETURN, GROUP BY, HAVING, ORDER BY, LIMIT) and extracting the relevant components from the CST to construct the corresponding AST nodes for each part of the SELECT statement. It performs validation to ensure that the expected structure of the CST is present and returns an error if any required component is missing or if the structure is not as expected.
     pub(super) fn build_query_from_select_statement(select_stmt: &SelectStatementContextAll) -> GqlResult<Query> {
         let span = Self::extract_span(select_stmt);
-        let mut pipeline: Vec<QueryStep> = Vec::new();
+        let mut pipeline: Vec<QueryClause> = Vec::new();
 
         if let Some(body) = select_stmt.selectStatementBody() {
             if let Some(graph_matches) = body.selectGraphMatchList() {
                 for select_graph_match in graph_matches.selectGraphMatch_all() {
                     if let Some(graph_expression) = select_graph_match.graphExpression() {
-                        pipeline.push(QueryStep::UseGraph(Self::build_graph_expression_clause(
+                        pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(
                             &graph_expression,
-                        )));
+                        )?));
                     }
 
                     let match_statement = select_graph_match
                         .matchStatement()
                         .ok_or_else(|| Self::parse_err("CST not valid: missing matchStatement in SELECT FROM".into()))?;
 
-                    for (graph_pattern, optional) in Self::extract_graph_patterns(&match_statement)? {
-                        Self::push_match_steps(&mut pipeline, &graph_pattern, optional, &span)?;
-                    }
+                    pipeline.push(QueryClause::Match(Self::build_match_statement(&match_statement)?));
                 }
             } else if let Some(query_spec) = body.selectQuerySpecification() {
                 if let Some(graph_expression) = query_spec.graphExpression() {
-                    pipeline.push(QueryStep::UseGraph(Self::build_graph_expression_clause(
+                    pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(
                         &graph_expression,
-                    )));
+                    )?));
                 }
 
                 if let Some(nested_query_spec) = query_spec.nestedQuerySpecification() {
                     let from_query = Self::build_query_from_nested_query_spec(&nested_query_spec)?;
-                    pipeline.push(QueryStep::FromSubquery(Box::new(from_query)));
+                    pipeline.push(QueryClause::FromSubquery(Box::new(from_query)));
                 }
             }
         }
@@ -1509,7 +853,7 @@ impl GQLAstBuilder {
                 .ok_or_else(|| Self::parse_err("CST not valid: booleanValueExpression missing in SELECT WHERE".into()))
                 .and_then(|expr| Self::build_expression_from_context(&expr))?;
 
-            pipeline.push(QueryStep::Filter(FilterClause {
+            pipeline.push(QueryClause::Filter(FilterClause {
                 condition,
                 span: span.clone(),
             }));
@@ -1569,7 +913,7 @@ impl GQLAstBuilder {
                 .ok_or_else(|| Self::parse_err("CST not valid: booleanValueExpression missing in HAVING".into()))
                 .and_then(|expr| Self::build_expression_from_context(&expr))?;
 
-            pipeline.push(QueryStep::Having(FilterClause {
+            pipeline.push(QueryClause::Having(FilterClause {
                 condition,
                 span: span.clone(),
             }));
@@ -1592,14 +936,14 @@ impl GQLAstBuilder {
             None
         };
 
-        Ok(Query::Basic(BasicQuery {
+        Ok(Query::Basic(QueryClauses {
             pipeline,
-            result_statement: PrimitiveResultStatement::Return {
+            result_statement: Some(PrimitiveResultStatement::Return {
                 return_clause,
                 group_clause,
                 page_clause: page_clause.map(Box::new),
                 span: span.clone(),
-            },
+            }),
             span: span.clone(),
         }))
     }
@@ -1693,7 +1037,7 @@ impl GQLAstBuilder {
         })
     }
 
-    /// Builds a CallClause from a CallProcedureStatementContext, extracting the procedure name, arguments, and yield items.
+    /// Builds a structured named or inline procedure call.
     pub(super) fn build_call_clause_from_context(cst: &CallProcedureStatementContextAll) -> GqlResult<CallClause> {
         let span = Self::extract_span(cst);
 
@@ -1703,18 +1047,17 @@ impl GQLAstBuilder {
             .ok_or_else(|| Self::parse_err("CST not valid: missing procedureCall in CALL statement".into()))?;
 
         if let Some(named_call) = proc_call.namedProcedureCall() {
-            let procedure_name = named_call
-                .procedureReference()
-                .map(|pr| Self::identifiers_text(&pr.get_text()))
-                .ok_or_else(|| Self::parse_err("CST not valid: missing procedureReference".into()))?;
+            let reference = Self::required(named_call.procedureReference(), "named procedure reference")?;
+            let reference = Self::build_procedure_reference(&reference)?;
 
             let mut arguments = Vec::new();
             if let Some(arg_list) = named_call.procedureArgumentList() {
                 for arg in arg_list.procedureArgument_all() {
-                    let expr_ctx = arg.valueExpression().ok_or_else(|| {
-                        Self::parse_err("CST not valid: missing valueExpression in argument".into())
-                    })?;
-                    arguments.push(Self::build_expression_from_context(&expr_ctx)?);
+                    let expression = Self::required(arg.valueExpression(), "procedure argument")?;
+                    arguments.push(ProcedureArgument {
+                        expression: Self::build_expression_from_context(&expression)?,
+                        span: Self::extract_span(&*arg),
+                    });
                 }
             }
 
@@ -1724,15 +1067,13 @@ impl GQLAstBuilder {
                 None
             };
 
-            Ok(CallClause {
-                procedure_name,
+            Ok(CallClause::Named(NamedProcedureCall {
+                reference,
                 arguments,
                 yield_items,
                 is_optional,
-                inline_procedure_body: None,
-                inline_procedure_statement: None,
-                span: span.clone(),
-            })
+                span,
+            }))
         } else if let Some(inline_call) = proc_call.inlineProcedureCall() {
             let inline_spec_ctx = inline_call.nestedProcedureSpecification().ok_or_else(|| {
                 Self::parse_err("CST not valid: missing nestedProcedureSpecification in inline CALL".into())
@@ -1745,40 +1086,43 @@ impl GQLAstBuilder {
                 .procedureBody()
                 .ok_or_else(|| Self::parse_err("CST not valid: missing procedureBody in inline CALL".into()))?;
 
-            let statement_block = procedure_body
-                .statementBlock()
-                .ok_or_else(|| Self::parse_err("CST not valid: missing statementBlock in inline CALL".into()))?;
+            let body = Self::build_procedure_body(&procedure_body)?;
 
-            let inline_statement = Self::build_statement_block_from_context(&statement_block)?;
+            let captures = inline_call.variableScopeClause().map(|scope| {
+                let bindings = scope.bindingVariableReferenceList().into_iter()
+                    .flat_map(|list| list.bindingVariableReference_all())
+                    .map(|binding| ProcedureCapture {
+                        name: Self::identifier_text(&binding.get_text()),
+                        span: Self::extract_span(&*binding),
+                    }).collect();
+                ProcedureCaptureScope { bindings, span: Self::extract_span(&*scope) }
+            });
 
-            let mut arguments = Vec::new();
-
-            if let Some(scope_clause) = inline_call.variableScopeClause()
-                && let Some(ref_list) = scope_clause.bindingVariableReferenceList()
-            {
-                for scoped_var in ref_list.bindingVariableReference_all() {
-                    arguments.push(Expression::Variable {
-                        name: Self::identifier_text(&scoped_var.get_text()),
-                        span: span.clone(),
-                    });
-                }
-            }
-
-            Ok(CallClause {
-                procedure_name: "__INLINE_CALL__".to_string(),
-                arguments,
-                yield_items: None,
+            Ok(CallClause::Inline(InlineProcedureCall {
+                captures,
                 is_optional,
-                inline_procedure_body: None,
-                inline_procedure_statement: Some(Box::new(inline_statement)),
-                span: span.clone(),
-            })
+                body: Box::new(body),
+                span,
+            }))
         } else {
             Self::parse_error(format!(
                 "CST not valid: unsupported procedureCall variant: {}",
                 proc_call.get_text()
             ))
         }
+    }
+
+    fn build_procedure_reference(reference: &ProcedureReferenceContextAll) -> GqlResult<ProcedureReference> {
+        let span = Self::extract_span(reference);
+        if let Some(parameter) = reference.referenceParameterSpecification() {
+            return Ok(ProcedureReference::Parameter { name: parameter.get_text(), span });
+        }
+
+        let catalog = Self::required(reference.catalogProcedureParentAndName(), "catalog procedure reference")?;
+        let name = Self::required(catalog.procedureName(), "catalog procedure name")?;
+        let parent = catalog.catalogObjectParentReference();
+        let reference = Self::build_catalog_object_reference(parent.as_deref(), &name.get_text(), span)?;
+        Ok(ProcedureReference::Catalog(reference))
     }
 
     /// Builds a VariableDefinition from a LetVariableDefinitionContext, handling both binding variable definitions and value variable definitions, and extracting the relevant components from the CST.
@@ -1849,21 +1193,21 @@ impl GQLAstBuilder {
             .yieldItem_all()
             .into_iter()
             .map(|it| {
-                let column_name = it
+                let column = it
                     .yieldItemName()
                     .and_then(|n| n.fieldName())
-                    .map(|f| Self::identifier_text(f.get_text().trim()))
                     .ok_or_else(|| Self::parse_err("CST not valid: yieldItemName missing".into()))?;
 
                 let alias = it
                     .yieldItemAlias()
-                    .and_then(|a| a.bindingVariable())
-                    .map(|b| Self::identifier_text(b.get_text().trim()));
+                    .and_then(|a| a.bindingVariable());
 
                 Ok(YieldItem {
-                    column_name,
-                    alias,
-                    span: span.clone(),
+                    column_name: Self::identifier_text(&column.get_text()),
+                    column_span: Self::extract_span(&*column),
+                    alias: alias.as_ref().map(|name| Self::identifier_text(&name.get_text())),
+                    alias_span: alias.as_deref().map(Self::extract_span),
+                    span: Self::extract_span(&*it),
                 })
             })
             .collect::<GqlResult<Vec<_>>>()?;

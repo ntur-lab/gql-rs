@@ -35,41 +35,43 @@ fn boolean_literal(value: bool) -> Expression {
     Expression::Literal(Literal::Boolean(value))
 }
 
-fn match_step() -> QueryStep {
-    QueryStep::Match(MatchClause {
-        optional: false,
-        match_clause: MatchClauseItem {
+fn match_step() -> QueryClause {
+    QueryClause::Match(MatchClause::Required {
+        pattern: MatchClauseItem {
+            match_mode: None,
+            keep: None,
+            where_clause: None,
+            yield_items: None,
             patterns: vec![],
             span: span(),
         },
-        where_clause: None,
         span: span(),
     })
 }
 
-fn let_step() -> QueryStep {
-    QueryStep::Let(LetStatement {
+fn let_step() -> QueryClause {
+    QueryClause::Let(LetStatement {
         variable_definitions: vec![],
         span: span(),
     })
 }
 
-fn filter_step() -> QueryStep {
-    QueryStep::Filter(FilterClause {
+fn filter_step() -> QueryClause {
+    QueryClause::Filter(FilterClause {
         condition: boolean_literal(true),
         span: span(),
     })
 }
 
-fn having_step() -> QueryStep {
-    QueryStep::Having(FilterClause {
+fn having_step() -> QueryClause {
+    QueryClause::Having(FilterClause {
         condition: boolean_literal(false),
         span: span(),
     })
 }
 
-fn for_step() -> QueryStep {
-    QueryStep::For(ForClause {
+fn for_step() -> QueryClause {
+    QueryClause::For(ForClause {
         variable: "item".to_string(),
         expression: boolean_literal(true),
         ordinality_or_offset_variable: None,
@@ -77,62 +79,75 @@ fn for_step() -> QueryStep {
     })
 }
 
-fn page_step() -> QueryStep {
-    QueryStep::Page(OrderByAndPageStatement {
+fn page_step() -> QueryClause {
+    QueryClause::Page(OrderByAndPageStatement {
         order_clause: None,
         limit_clause: None,
         span: span(),
     })
 }
 
-fn use_graph_step() -> QueryStep {
-    QueryStep::UseGraph(GraphExpressionClause {
-        kind: GraphExpressionKind::CurrentGraph,
-        text: "CURRENT GRAPH".to_string(),
-        graph_reference: None,
-        object_name_or_binding_variable: None,
+fn use_graph_step() -> QueryClause {
+    QueryClause::UseGraph(GraphExpression {
+        value: crate::ast::GraphExpressionValue::Current { property: false },
         span: span(),
     })
 }
 
-fn read_only_call_clause() -> CallClause {
-    CallClause {
-        procedure_name: "read_only_proc".to_string(),
+fn unresolved_call_clause() -> CallClause {
+    CallClause::Named(NamedProcedureCall {
+        reference: ProcedureReference::Catalog(CatalogObjectReference {
+            schema: None,
+            parent: vec![],
+            name: "proc".to_owned(),
+            span: span(),
+        }),
         arguments: vec![],
         yield_items: None,
         is_optional: false,
-        inline_procedure_body: None,
-        inline_procedure_statement: None,
         span: span(),
-    }
+    })
 }
 
 fn catalog_write_call_clause() -> CallClause {
-    CallClause {
-        procedure_name: "write_proc".to_string(),
-        arguments: vec![],
-        yield_items: None,
+    CallClause::Inline(InlineProcedureCall {
+        captures: None,
         is_optional: false,
-        inline_procedure_body: None,
-        inline_procedure_statement: Some(Box::new(Statement::Catalog(CatalogStatementBlock {
-            statements: vec![],
-        }))),
+        body: Box::new(ProcedureBody {
+            at_schema: None,
+            definitions: vec![],
+            statements: StatementBlock {
+                first: Statement::Catalog(CatalogStatementBlock {
+                    statements: vec![CatalogStatement::DropSchema(DropSchema {
+                        if_exists: false,
+                        target: CatalogSchemaName {
+                            absolute_directory_path: "/".to_owned(),
+                            schema_name: "test".to_owned(),
+                            span: span(),
+                        },
+                    })],
+                }),
+                continuations: vec![],
+                span: span(),
+            },
+            span: span(),
+        }),
         span: span(),
-    }
+    })
 }
 
-fn read_only_call_step() -> QueryStep {
-    QueryStep::Call(read_only_call_clause())
+fn unresolved_call_step() -> QueryClause {
+    QueryClause::Call(unresolved_call_clause())
 }
 
-fn catalog_write_call_step() -> QueryStep {
-    QueryStep::Call(catalog_write_call_clause())
+fn catalog_write_call_step() -> QueryClause {
+    QueryClause::Call(catalog_write_call_clause())
 }
 
-fn from_subquery_step() -> QueryStep {
-    QueryStep::FromSubquery(Box::new(Query::Basic(BasicQuery {
+fn from_subquery_step() -> QueryClause {
+    QueryClause::FromSubquery(Box::new(Query::Basic(QueryClauses {
         pipeline: vec![],
-        result_statement: PrimitiveResultStatement::Finish { span: span() },
+        result_statement: Some(PrimitiveResultStatement::Finish { span: span() }),
         span: span(),
     })))
 }
@@ -149,36 +164,36 @@ fn return_clause() -> ReturnClause {
     }
 }
 
-fn read_only_finish_basic_query() -> BasicQuery {
-    BasicQuery {
+fn read_only_finish_basic_query() -> QueryClauses {
+    QueryClauses {
         pipeline: vec![],
-        result_statement: PrimitiveResultStatement::Finish { span: span() },
+        result_statement: Some(PrimitiveResultStatement::Finish { span: span() }),
         span: span(),
     }
 }
 
-fn read_only_return_basic_query() -> BasicQuery {
-    BasicQuery {
+fn read_only_return_basic_query() -> QueryClauses {
+    QueryClauses {
         pipeline: vec![match_step(), let_step()],
-        result_statement: PrimitiveResultStatement::Return {
+        result_statement: Some(PrimitiveResultStatement::Return {
             return_clause: return_clause(),
             group_clause: None,
             page_clause: None,
             span: span(),
-        },
+        }),
         span: span(),
     }
 }
 
-fn catalog_write_return_basic_query() -> BasicQuery {
-    BasicQuery {
+fn catalog_write_return_basic_query() -> QueryClauses {
+    QueryClauses {
         pipeline: vec![catalog_write_call_step()],
-        result_statement: PrimitiveResultStatement::Return {
+        result_statement: Some(PrimitiveResultStatement::Return {
             return_clause: return_clause(),
             group_clause: None,
             page_clause: None,
             span: span(),
-        },
+        }),
         span: span(),
     }
 }
@@ -227,7 +242,7 @@ fn query_step_transaction_intent_covers_all_variants() {
         (having_step(), TransactionIntent::ReadOnly),
         (for_step(), TransactionIntent::ReadOnly),
         (page_step(), TransactionIntent::ReadOnly),
-        (read_only_call_step(), TransactionIntent::ReadOnly),
+        (unresolved_call_step(), TransactionIntent::Unknown),
         (catalog_write_call_step(), TransactionIntent::CatalogWrite),
         (use_graph_step(), TransactionIntent::ReadOnly),
         (from_subquery_step(), TransactionIntent::ReadOnly),
@@ -240,8 +255,8 @@ fn query_step_transaction_intent_covers_all_variants() {
 
 #[test]
 fn call_statement_transaction_intent_delegates_to_clause() {
-    let read_only_call = CallStatement {
-        call_clause: read_only_call_clause(),
+    let unresolved_call = CallStatement {
+        call_clause: unresolved_call_clause(),
         span: span(),
     };
     let write_call = CallStatement {
@@ -249,6 +264,7 @@ fn call_statement_transaction_intent_delegates_to_clause() {
         span: span(),
     };
 
-    assert_eq!(read_only_call.transaction_intent(), TransactionIntent::ReadOnly);
+    assert_eq!(unresolved_call.transaction_intent(), TransactionIntent::Unknown);
+    assert!(unresolved_call.transaction_intent().requires_write_tx());
     assert_eq!(write_call.transaction_intent(), TransactionIntent::CatalogWrite);
 }

@@ -150,9 +150,7 @@
 //! - set operations;
 //! - ordering, grouping, and pagination.
 //!
-//! Some syntactically valid constructs may not yet have a dedicated typed AST
-//! representation. Catalog constructs without a specialized representation can
-//! be preserved as `CatalogStatement::Raw`.
+//! AST construction returns an error for syntactically valid constructs that the builder cannot map.
 //!
 //! ## About NTUR LAB
 //!

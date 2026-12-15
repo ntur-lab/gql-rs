@@ -21,7 +21,7 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use super::*;
-use crate::ast::model::Span;
+use crate::ast::model::{BindingTableExpression, GraphExpression, ProcedureBody, SchemaReference, Span};
 use serde::{Deserialize, Serialize};
 
 /// Top-level GQL statement categories represented by this AST.
@@ -29,34 +29,42 @@ use serde::{Deserialize, Serialize};
 pub enum Statement {
     /// Query statement tree.
     Query(Query),
-    /// Data manipulation statement tree.
-    Data(DataStatement),
     /// Statement evaluated against an explicitly selected graph.
     Focused(FocusedStatement),
-    /// NEXT chained statement.
-    Next(NextStatement),
+    /// A nested procedure block, including its local definitions.
+    Nested(Box<ProcedureBody>),
     /// LET variable-definition statement.
     Let(LetStatement),
-    /// Session command statement.
-    Session(SessionStatement),
-    /// Transaction command statement.
-    Transaction(TransactionStatement),
     /// Catalog DDL statement block.
     Catalog(CatalogStatementBlock),
 }
 
 impl Statement {
+    pub(crate) fn is_query_without_known_writes(&self) -> bool {
+        match self {
+            Self::Query(query) => !query.transaction_intent().has_known_write(),
+            Self::Focused(focused) => focused.statement.is_query_without_known_writes()
+                && !focused.graph_expression.transaction_intent().has_known_write(),
+            Self::Nested(body) => body.statements.iter().all(Self::is_query_without_known_writes)
+                && !body.transaction_intent().has_known_write(),
+            _ => false,
+        }
+    }
+
     /// Derives the transaction requirement needed to execute this statement.
     pub fn transaction_intent(&self) -> TransactionIntent {
         match self {
             Statement::Query(query) => query.transaction_intent(),
-            Statement::Data(_) => TransactionIntent::DataWrite,
-            Statement::Focused(focused) => focused.statement.transaction_intent(),
-            Statement::Next(next) => next.transaction_intent(),
-            Statement::Let(_) => TransactionIntent::ReadOnly,
-            Statement::Session(_) => TransactionIntent::ReadOnly,
-            Statement::Transaction(_) => TransactionIntent::ReadOnly,
-            Statement::Catalog(_) => TransactionIntent::CatalogWrite,
+            Statement::Focused(focused) => focused.graph_expression.transaction_intent()
+                .merge(focused.statement.transaction_intent()),
+            Statement::Nested(body) => body.transaction_intent(),
+            Statement::Let(let_stmt) => let_stmt.transaction_intent(),
+            Statement::Catalog(block) => block.statements.iter().fold(TransactionIntent::ReadOnly, |intent, statement| {
+                match statement {
+                    CatalogStatement::Call(call) => intent.merge(call.transaction_intent()),
+                    _ => intent.merge(TransactionIntent::CatalogWrite),
+                }
+            }),
         }
     }
 
@@ -70,7 +78,7 @@ impl Statement {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FocusedStatement {
     /// Graph expression selected for the wrapped statement.
-    pub graph_expression: GraphExpressionClause,
+    pub graph_expression: GraphExpression,
     /// Statement evaluated against the selected graph.
     pub statement: Box<Statement>,
     /// Source range covered by the focused statement.
@@ -101,21 +109,6 @@ pub enum CatalogStatement {
     DropGraphType(DropGraphType),
     /// Catalog CALL statement preserved in catalog block order.
     Call(CallStatement),
-    /// Raw/untyped catalog statement fallback.
-    Raw(RawCatalogStatement),
-}
-
-/// Represents a raw catalog statement,
-/// used as a fallback for statements that are parsed
-/// but not fully modeled yet in dedicated typed AST variants.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RawCatalogStatement {
-    /// Original statement text.
-    pub text: String,
-    /// Optional parsing/build detail when the statement falls back to raw text.
-    pub parse_error: Option<String>,
-    /// Source span for the fallback location.
-    pub span: Span,
 }
 
 /// Represents a CREATE SCHEMA DDL statement.
@@ -238,7 +231,7 @@ pub enum OfGraphTypeClause {
     /// LIKE \<graph expression\> variant.
     LikeGraph {
         /// Graph expression used as template.
-        graph_expression: GraphExpressionClause,
+        graph_expression: GraphExpression,
     },
     /// TYPED reference to an existing graph type.
     TypedReference {
@@ -264,7 +257,7 @@ pub enum OfGraphTypeClause {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GraphSourceClause {
     /// Graph expression used as source.
-    pub graph_expression: GraphExpressionClause,
+    pub graph_expression: GraphExpression,
 }
 
 /// Represents a graph type source clause in a CREATE GRAPH TYPE statement.
@@ -280,7 +273,7 @@ pub enum GraphTypeSourceClause {
     /// LIKE \<graph expression\> variant.
     LikeGraph {
         /// Graph expression used as template.
-        graph_expression: GraphExpressionClause,
+        graph_expression: GraphExpression,
     },
     /// Inline nested graph type specification variant.
     NestedSpecification {
@@ -291,124 +284,108 @@ pub enum GraphTypeSourceClause {
     },
 }
 
-/// Represents a nested graph type specification.
+/// A graph type's ordered node and edge declarations.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NestedGraphTypeSpecification {
-    /// Typed list of node and edge type specifications.
     pub element_type_specifications: Vec<ElementTypeSpecification>,
+    pub span: Span,
 }
 
-/// Represents an element type specification in a nested graph type.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ElementTypeSpecification {
-    /// Node type specification element.
     Node(NodeTypeSpecification),
-    /// Edge type specification element.
     Edge(EdgeTypeSpecification),
 }
 
-/// Represents a node type specification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NodeTypeSpecification {
-    /// Original node type specification text.
-    pub text: String,
-    /// Optional local alias inferred from specification.
-    pub local_alias: Option<String>,
-    /// Optional declared node type name.
     pub type_name: Option<String>,
-    /// Optional typed property specification payload.
-    pub property_types: Option<PropertyTypesSpecification>,
+    pub local_alias: Option<String>,
+    pub filler: Option<ElementTypeFiller>,
+    pub span: Span,
 }
 
-/// Represents an edge type specification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EdgeTypeSpecification {
-    /// Original edge type specification text.
-    pub text: String,
-    /// Optional declared edge type name.
     pub type_name: Option<String>,
-    /// Optional source endpoint alias when inferable.
-    pub source_alias: Option<String>,
-    /// Optional destination endpoint alias when inferable.
-    pub destination_alias: Option<String>,
-    /// True for directed edge specification when inferable.
-    pub directed: Option<bool>,
-    /// Optional typed property specification payload.
-    pub property_types: Option<PropertyTypesSpecification>,
+    /// The DIRECTED or UNDIRECTED keyword, if written.
+    pub declared_kind: Option<EdgeTypeKind>,
+    pub direction: EdgeTypeDirection,
+    /// In a left-pointing declaration, the source is written on the right.
+    pub source: EdgeTypeEndpoint,
+    pub destination: EdgeTypeEndpoint,
+    pub filler: Option<ElementTypeFiller>,
+    pub span: Span,
 }
 
-/// Represents a property types specification block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EdgeTypeKind {
+    Directed,
+    Undirected,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EdgeTypeDirection {
+    PointingRight,
+    PointingLeft,
+    Undirected,
+}
+
+impl EdgeTypeDirection {
+    pub fn kind(self) -> EdgeTypeKind {
+        match self {
+            Self::PointingLeft | Self::PointingRight => EdgeTypeKind::Directed,
+            Self::Undirected => EdgeTypeKind::Undirected,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum EdgeTypeEndpoint {
+    Alias { name: String, span: Span },
+    Inline { filler: Option<ElementTypeFiller>, span: Span },
+}
+
+/// Labels and property declarations shared by nodes, edges and inline endpoints.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ElementTypeFiller {
+    /// None when IMPLIES is omitted. An explicit bare IMPLIES has an empty set.
+    pub key_labels: Option<CatalogLabelSet>,
+    pub labels: Option<CatalogLabelSet>,
+    pub property_types: Option<PropertyTypesSpecification>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogLabelSet {
+    pub items: Vec<CatalogLabel>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogLabel {
+    pub name: String,
+    pub span: Span,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PropertyTypesSpecification {
-    /// Parsed property type entries.
     pub properties: Vec<PropertyTypeSpecification>,
+    pub span: Span,
 }
 
-/// Represents a single property type entry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PropertyTypeSpecification {
-    /// Property name.
     pub name: String,
-    /// True when the TYPED marker is present.
-    pub typed: bool,
-    /// Property value type text.
-    pub value_type: String,
-    /// Parsed typed representation when build-time mapping succeeds.
-    pub parsed_value_type: Option<ValueType>,
-    /// Source span for the property declaration.
+    pub marker: Option<PropertyTypeMarker>,
+    pub value_type: ValueType,
     pub span: Span,
 }
 
-/// Represents a graph expression clause.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GraphExpressionClause {
-    /// Parsed graph expression kind.
-    pub kind: GraphExpressionKind,
-    /// Original graph expression text.
-    pub text: String,
-    /// Parsed reference when kind is GraphReference.
-    pub graph_reference: Option<String>,
-    /// Parsed name/variable when kind is ObjectNameOrBindingVariable.
-    pub object_name_or_binding_variable: Option<String>,
-    /// Source span for the graph expression.
-    pub span: Span,
-}
-
-/// Represents the different kinds of graph expressions that can be used.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum GraphExpressionKind {
-    /// Graph reference expression.
-    GraphReference,
-    /// Object expression primary.
-    ObjectExpressionPrimary,
-    /// Object name or binding variable expression.
-    ObjectNameOrBindingVariable,
-    /// CURRENT GRAPH expression.
-    CurrentGraph,
-}
-
-/// Represents a session command statement.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SessionStatement {
-    /// Parsed session command kind.
-    pub kind: SessionCommandKind,
-    /// Optional typed payload for SESSION SET clauses.
-    pub set_clauses: Vec<SessionSetClause>,
-    /// Optional typed payload for SESSION RESET clauses.
-    pub reset_clauses: Vec<SessionResetClause>,
-}
-
-/// Represents supported session command kinds.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum SessionCommandKind {
-    /// SESSION SET command.
-    Set,
-    /// SESSION RESET command.
-    Reset,
-    /// SESSION CLOSE command.
-    Close,
-    /// Generic session activity command.
-    Activity,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PropertyTypeMarker {
+    Typed,
+    DoubleColon,
 }
 
 /// Represents a SESSION SET clause payload.
@@ -416,20 +393,20 @@ pub enum SessionCommandKind {
 pub enum SessionSetClause {
     /// SESSION SET SCHEMA \<schema reference\>
     Schema {
-        /// Schema reference text.
-        schema_reference: String,
+        schema_reference: SchemaReference,
+        schema_span: Span,
     },
     /// SESSION SET \[PROPERTY\] GRAPH \<graph expression\>
     Graph {
         /// True when PROPERTY keyword is present.
         property_graph_keyword: bool,
         /// Target graph expression.
-        graph_expression: GraphExpressionClause,
+        graph_expression: GraphExpression,
     },
     /// SESSION SET TIME ZONE \<value\>
     TimeZone {
-        /// Time zone value payload.
-        value: SessionTimeZoneValue,
+        value: String,
+        value_span: Span,
     },
     /// SESSION SET \<parameter clause\>
     Parameter(Box<SessionSetParameterClause>),
@@ -440,11 +417,14 @@ pub enum SessionSetClause {
 pub struct SessionResetClause {
     /// Reset target payload.
     pub target: SessionResetTarget,
+    pub span: Span,
 }
 
 /// Represents a SESSION RESET target.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SessionResetTarget {
+    /// SESSION RESET without a written target.
+    Unspecified,
     /// RESET \[ALL\] PARAMETERS|CHARACTERISTICS
     ParametersOrCharacteristics {
         /// True when ALL is present.
@@ -465,8 +445,7 @@ pub enum SessionResetTarget {
     Parameter {
         /// True when PARAMETER keyword is present.
         has_parameter_keyword: bool,
-        /// Parameter specification text.
-        parameter_specification: String,
+        parameter: SessionParameterReference,
     },
 }
 
@@ -482,35 +461,37 @@ pub enum SessionResetCollectionTarget {
 /// Represents a SESSION SET parameter clause payload.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionSetParameterClause {
-    /// Parameter clause kind.
-    pub kind: SessionSetParameterKind,
-    /// Parameter name and options.
     pub parameter_name: SessionSetParameterName,
-    /// Optional initializer text.
-    pub initializer: Option<String>,
-    /// Optional initializer parsed as graph expression.
-    pub graph_initializer: Option<GraphExpressionClause>,
-    /// Optional initializer parsed as value expression.
-    pub value_initializer: Option<Expression>,
-    /// Optional initializer parsed as binding table expression text.
-    pub binding_table_initializer: Option<String>,
+    pub declared_type: Option<SessionParameterType>,
+    pub initializer: SessionParameterInitializer,
+    pub span: Span,
 }
 
-/// Represents SESSION SET parameter clause kinds.
+/// The declared type and the spelling of its optional marker.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum SessionSetParameterKind {
+pub struct SessionParameterType {
+    pub value_type: ValueType,
+    pub marker: Option<PropertyTypeMarker>,
+    pub span: Span,
+}
+
+/// Typed expression selected by the SESSION SET parameter clause.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum SessionParameterInitializer {
     /// \[PROPERTY\] GRAPH parameter clause.
     Graph {
         /// True when PROPERTY keyword is present.
         property_graph_keyword: bool,
+        expression: GraphExpression,
     },
     /// \[BINDING\] TABLE parameter clause.
     BindingTable {
         /// True when BINDING keyword is present.
         binding_keyword: bool,
+        expression: BindingTableExpression,
     },
     /// VALUE parameter clause.
-    Value,
+    Value { expression: Expression, span: Span },
 }
 
 /// Represents SESSION SET parameter name metadata.
@@ -518,47 +499,20 @@ pub enum SessionSetParameterKind {
 pub struct SessionSetParameterName {
     /// True when IF NOT EXISTS is present.
     pub if_not_exists: bool,
-    /// Parameter specification text.
-    pub parameter_specification: String,
+    pub parameter: SessionParameterReference,
     /// Source span for the parameter name.
     pub span: Span,
 }
 
-/// Represents a SESSION TIME ZONE value.
+/// A session parameter name without its leading dollar sign.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum SessionTimeZoneValue {
-    /// Time zone string literal.
-    Literal(String),
-}
-
-/// Represents a transaction command statement.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TransactionStatement {
-    /// Parsed transaction command kind.
-    pub kind: TransactionCommandKind,
-    /// Optional transaction mode for START TRANSACTION.
-    pub mode: Option<TransactionMode>,
-    /// Optional transaction characteristics for START TRANSACTION.
-    pub body: Option<Box<Statement>>,
-    /// Optional end command kind for START TRANSACTION to link with its closing command in the AST.
-    pub end_command: Option<TransactionCommandKind>,
-}
-
-/// Represents supported transaction command kinds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TransactionCommandKind {
-    /// START TRANSACTION command.
-    Start,
-    /// COMMIT command.
-    Commit,
-    /// ROLLBACK command.
-    Rollback,
-    /// Generic transaction activity command.
-    Activity,
+pub struct SessionParameterReference {
+    pub name: String,
+    pub span: Span,
 }
 
 /// Represents supported transaction access modes.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TransactionMode {
     /// READ ONLY
     ReadOnly,

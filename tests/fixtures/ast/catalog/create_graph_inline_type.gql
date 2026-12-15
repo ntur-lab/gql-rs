@@ -1,0 +1,4 @@
+CREATE GRAPH social TYPED PROPERTY GRAPH {
+    NODE TYPE Person (p LABEL Person {id INT NOT NULL}),
+    (p)-[LABEL Knows {since DATE}]->(p)
+}

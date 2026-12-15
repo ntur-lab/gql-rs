@@ -1,0 +1,10 @@
+CREATE GRAPH TYPE phrase_types {
+    NODE Person LABEL Person IMPLIES LABEL Human {id INTEGER NOT NULL} AS p,
+    NODE Company AS c,
+    NODE LABEL Place,
+    DIRECTED EDGE WorksAt LABEL WorksAt IMPLIES LABEL Employment {since DATE} CONNECTING (p TO c),
+    DIRECTED EDGE Employs LABEL Employs CONNECTING (c <- p),
+    DIRECTED EDGE Visits CONNECTING (p -> c),
+    UNDIRECTED EDGE Knows CONNECTING (p ~ p),
+    UNDIRECTED EDGE Partners CONNECTING (p TO c)
+}

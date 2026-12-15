@@ -1,0 +1,407 @@
+{
+  "body": {
+    "Activity": {
+      "activity": {
+        "Transaction": {
+          "WithBody": {
+            "body": {
+              "at_schema": null,
+              "definitions": [],
+              "span": {
+                "end_col": 8,
+                "end_line": 2,
+                "start_col": 0,
+                "start_line": 1
+              },
+              "statements": {
+                "continuations": [],
+                "first": {
+                  "Query": {
+                    "Basic": {
+                      "pipeline": [
+                        {
+                          "Match": {
+                            "Required": {
+                              "pattern": {
+                                "patterns": [
+                                  {
+                                    "alternation": null,
+                                    "elements": [
+                                      {
+                                        "Quantified": {
+                                          "operand": {
+                                            "Group": {
+                                              "pattern": {
+                                                "alternation": {
+                                                  "alternatives": [
+                                                    [
+                                                      {
+                                                        "Group": {
+                                                          "pattern": {
+                                                            "alternation": null,
+                                                            "elements": [
+                                                              {
+                                                                "Node": {
+                                                                  "id": "a",
+                                                                  "labels": null,
+                                                                  "properties": null,
+                                                                  "span": {
+                                                                    "end_col": 21,
+                                                                    "end_line": 1,
+                                                                    "start_col": 18,
+                                                                    "start_line": 1
+                                                                  },
+                                                                  "where_clause": null
+                                                                }
+                                                              },
+                                                              {
+                                                                "Edge": {
+                                                                  "direction": "Outgoing",
+                                                                  "id": "e",
+                                                                  "labels": null,
+                                                                  "properties": null,
+                                                                  "quantifier": null,
+                                                                  "span": {
+                                                                    "end_col": 27,
+                                                                    "end_line": 1,
+                                                                    "start_col": 21,
+                                                                    "start_line": 1
+                                                                  },
+                                                                  "where_clause": null
+                                                                }
+                                                              },
+                                                              {
+                                                                "Node": {
+                                                                  "id": "b",
+                                                                  "labels": null,
+                                                                  "properties": null,
+                                                                  "span": {
+                                                                    "end_col": 30,
+                                                                    "end_line": 1,
+                                                                    "start_col": 27,
+                                                                    "start_line": 1
+                                                                  },
+                                                                  "where_clause": null
+                                                                }
+                                                              }
+                                                            ],
+                                                            "path_mode": "Trail",
+                                                            "path_search": null,
+                                                            "span": {
+                                                              "end_col": 30,
+                                                              "end_line": 1,
+                                                              "start_col": 18,
+                                                              "start_line": 1
+                                                            },
+                                                            "variable": "s"
+                                                          },
+                                                          "span": {
+                                                            "end_col": 46,
+                                                            "end_line": 1,
+                                                            "start_col": 7,
+                                                            "start_line": 1
+                                                          },
+                                                          "where_clause": {
+                                                            "condition": {
+                                                              "PropertyAccess": {
+                                                                "object": "a",
+                                                                "property": "active",
+                                                                "span": {
+                                                                  "end_col": 45,
+                                                                  "end_line": 1,
+                                                                  "start_col": 37,
+                                                                  "start_line": 1
+                                                                }
+                                                              }
+                                                            },
+                                                            "span": {
+                                                              "end_col": 45,
+                                                              "end_line": 1,
+                                                              "start_col": 31,
+                                                              "start_line": 1
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    ],
+                                                    [
+                                                      {
+                                                        "Group": {
+                                                          "pattern": {
+                                                            "alternation": {
+                                                              "alternatives": [
+                                                                [
+                                                                  {
+                                                                    "Node": {
+                                                                      "id": "c",
+                                                                      "labels": null,
+                                                                      "properties": null,
+                                                                      "span": {
+                                                                        "end_col": 55,
+                                                                        "end_line": 1,
+                                                                        "start_col": 52,
+                                                                        "start_line": 1
+                                                                      },
+                                                                      "where_clause": null
+                                                                    }
+                                                                  },
+                                                                  {
+                                                                    "Edge": {
+                                                                      "direction": "Outgoing",
+                                                                      "id": "f",
+                                                                      "labels": null,
+                                                                      "properties": null,
+                                                                      "quantifier": null,
+                                                                      "span": {
+                                                                        "end_col": 61,
+                                                                        "end_line": 1,
+                                                                        "start_col": 55,
+                                                                        "start_line": 1
+                                                                      },
+                                                                      "where_clause": null
+                                                                    }
+                                                                  },
+                                                                  {
+                                                                    "Node": {
+                                                                      "id": "d",
+                                                                      "labels": null,
+                                                                      "properties": null,
+                                                                      "span": {
+                                                                        "end_col": 64,
+                                                                        "end_line": 1,
+                                                                        "start_col": 61,
+                                                                        "start_line": 1
+                                                                      },
+                                                                      "where_clause": null
+                                                                    }
+                                                                  }
+                                                                ],
+                                                                [
+                                                                  {
+                                                                    "Node": {
+                                                                      "id": "x",
+                                                                      "labels": null,
+                                                                      "properties": null,
+                                                                      "span": {
+                                                                        "end_col": 70,
+                                                                        "end_line": 1,
+                                                                        "start_col": 67,
+                                                                        "start_line": 1
+                                                                      },
+                                                                      "where_clause": null
+                                                                    }
+                                                                  },
+                                                                  {
+                                                                    "Edge": {
+                                                                      "direction": "Outgoing",
+                                                                      "id": "g",
+                                                                      "labels": null,
+                                                                      "properties": null,
+                                                                      "quantifier": null,
+                                                                      "span": {
+                                                                        "end_col": 76,
+                                                                        "end_line": 1,
+                                                                        "start_col": 70,
+                                                                        "start_line": 1
+                                                                      },
+                                                                      "where_clause": null
+                                                                    }
+                                                                  },
+                                                                  {
+                                                                    "Node": {
+                                                                      "id": "y",
+                                                                      "labels": null,
+                                                                      "properties": null,
+                                                                      "span": {
+                                                                        "end_col": 79,
+                                                                        "end_line": 1,
+                                                                        "start_col": 76,
+                                                                        "start_line": 1
+                                                                      },
+                                                                      "where_clause": null
+                                                                    }
+                                                                  }
+                                                                ]
+                                                              ],
+                                                              "operator": "Union",
+                                                              "span": {
+                                                                "end_col": 79,
+                                                                "end_line": 1,
+                                                                "start_col": 52,
+                                                                "start_line": 1
+                                                              }
+                                                            },
+                                                            "elements": [],
+                                                            "path_mode": null,
+                                                            "path_search": null,
+                                                            "span": {
+                                                              "end_col": 79,
+                                                              "end_line": 1,
+                                                              "start_col": 52,
+                                                              "start_line": 1
+                                                            },
+                                                            "variable": null
+                                                          },
+                                                          "span": {
+                                                            "end_col": 80,
+                                                            "end_line": 1,
+                                                            "start_col": 51,
+                                                            "start_line": 1
+                                                          },
+                                                          "where_clause": null
+                                                        }
+                                                      }
+                                                    ]
+                                                  ],
+                                                  "operator": "MultisetAlternation",
+                                                  "span": {
+                                                    "end_col": 80,
+                                                    "end_line": 1,
+                                                    "start_col": 7,
+                                                    "start_line": 1
+                                                  }
+                                                },
+                                                "elements": [],
+                                                "path_mode": null,
+                                                "path_search": null,
+                                                "span": {
+                                                  "end_col": 80,
+                                                  "end_line": 1,
+                                                  "start_col": 7,
+                                                  "start_line": 1
+                                                },
+                                                "variable": null
+                                              },
+                                              "span": {
+                                                "end_col": 81,
+                                                "end_line": 1,
+                                                "start_col": 6,
+                                                "start_line": 1
+                                              },
+                                              "where_clause": null
+                                            }
+                                          },
+                                          "quantifier": {
+                                            "Exact": 2
+                                          },
+                                          "span": {
+                                            "end_col": 84,
+                                            "end_line": 1,
+                                            "start_col": 6,
+                                            "start_line": 1
+                                          }
+                                        }
+                                      }
+                                    ],
+                                    "path_mode": null,
+                                    "path_search": null,
+                                    "span": {
+                                      "end_col": 84,
+                                      "end_line": 1,
+                                      "start_col": 6,
+                                      "start_line": 1
+                                    },
+                                    "variable": null
+                                  }
+                                ],
+                                "span": {
+                                  "end_col": 84,
+                                  "end_line": 1,
+                                  "start_col": 6,
+                                  "start_line": 1
+                                }
+                              },
+                              "span": {
+                                "end_col": 84,
+                                "end_line": 1,
+                                "start_col": 0,
+                                "start_line": 1
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "result_statement": {
+                        "Return": {
+                          "group_clause": null,
+                          "page_clause": null,
+                          "return_clause": {
+                            "distinct": "None",
+                            "projection": {
+                              "items": [
+                                {
+                                  "alias": null,
+                                  "expression": {
+                                    "Variable": {
+                                      "name": "a",
+                                      "span": {
+                                        "end_col": 8,
+                                        "end_line": 2,
+                                        "start_col": 7,
+                                        "start_line": 2
+                                      }
+                                    }
+                                  },
+                                  "span": {
+                                    "end_col": 8,
+                                    "end_line": 2,
+                                    "start_col": 7,
+                                    "start_line": 2
+                                  }
+                                }
+                              ],
+                              "kind": "items"
+                            },
+                            "span": {
+                              "end_col": 8,
+                              "end_line": 2,
+                              "start_col": 0,
+                              "start_line": 2
+                            }
+                          },
+                          "span": {
+                            "end_col": 8,
+                            "end_line": 2,
+                            "start_col": 0,
+                            "start_line": 2
+                          }
+                        }
+                      },
+                      "span": {
+                        "end_col": 8,
+                        "end_line": 2,
+                        "start_col": 0,
+                        "start_line": 1
+                      }
+                    }
+                  }
+                },
+                "span": {
+                  "end_col": 8,
+                  "end_line": 2,
+                  "start_col": 0,
+                  "start_line": 1
+                }
+              }
+            },
+            "end": null,
+            "span": {
+              "end_col": 8,
+              "end_line": 2,
+              "start_col": 0,
+              "start_line": 1
+            },
+            "start": null
+          }
+        }
+      },
+      "session_close": null
+    }
+  },
+  "span": {
+    "end_col": 8,
+    "end_line": 2,
+    "start_col": 0,
+    "start_line": 1
+  }
+}

@@ -1,0 +1,2 @@
+OPTIONAL CALL $$proc(1, GRAPH CURRENT_GRAPH) YIELD amount AS score
+RETURN score

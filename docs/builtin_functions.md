@@ -36,8 +36,8 @@ as string-literal arguments are listed among the arguments (`NORMALIZE`'s normal
 | `COUNT` | Aggregate | COUNT | 1 | any | DISTINCT / ALL | INTEGER | Complete |
 | `SUM` | Aggregate | SUM | 1 | numeric or duration | DISTINCT / ALL | type of argument 1 | Complete |
 | `AVG` | Aggregate | AVG | 1 | numeric or duration | DISTINCT / ALL | FLOAT, or DURATION for durations | Complete |
-| `MIN` | Aggregate | MIN | 1 | any | DISTINCT / ALL | type of argument 1 | Partial — comparable-type constraints need the typed semantic context of issue #12 |
-| `MAX` | Aggregate | MAX | 1 | any | DISTINCT / ALL | type of argument 1 | Partial — comparable-type constraints need the typed semantic context of issue #12 |
+| `MIN` | Aggregate | MIN | 1 | any | DISTINCT / ALL | type of argument 1 | Partial — comparability is unchecked |
+| `MAX` | Aggregate | MAX | 1 | any | DISTINCT / ALL | type of argument 1 | Partial — comparability is unchecked |
 | `COLLECT_LIST` | Aggregate | COLLECT_LIST | 1 | any | DISTINCT / ALL | LIST<type of argument 1> | Complete |
 | `STDDEV_SAMP` | Aggregate | STDDEV_SAMP | 1 | numeric | DISTINCT / ALL | FLOAT | Complete |
 | `STDDEV_POP` | Aggregate | STDDEV_POP | 1 | numeric | DISTINCT / ALL | FLOAT | Complete |
@@ -77,11 +77,11 @@ as string-literal arguments are listed among the arguments (`NORMALIZE`'s normal
 | `OCTET_LENGTH` | Byte string | OCTET_LENGTH | 1 | byte string | — | INTEGER | Complete |
 | `LEFT` | Character or byte string | LEFT | 2 | string or byte string, non-negative integer | — | STRING or BYTES (as argument 1) | Complete |
 | `RIGHT` | Character or byte string | RIGHT | 2 | string or byte string, non-negative integer | — | STRING or BYTES (as argument 1) | Complete |
-| `TRIM` | Character or byte string | TRIM | 1–3 | string form: [spec] [char] source; list form: list, non-negative integer | — | STRING/BYTES, or the list type | Partial — TRIM(spec FROM source) and TRIM('x' FROM source) share one argument shape until the expression redesign of 0.1.0 |
+| `TRIM` | Character or byte string | TRIM | 1–3 | String form takes [spec] [char] source. List form takes a list and a non-negative integer. | — | STRING/BYTES, or the list type | Partial — some forms share the same argument shape. [Details](#validation-limitations-by-signature-family) |
 | `SIZE` | List | SIZE | 1 | list, string, path or binding table | — | INTEGER | Complete |
 | `CARDINALITY` | List | CARDINALITY | 1 | list, string, path or binding table | — | INTEGER | Complete |
-| `ELEMENTS` | Path | ELEMENTS | 1 | path | — | LIST<ANY> | Partial — path variables are not typed until the semantic context of issue #12 |
-| `PATH_LENGTH` | Path | PATH_LENGTH | 1 | path | — | INTEGER | Partial — path variables are not typed until the semantic context of issue #12 |
+| `ELEMENTS` | Path | ELEMENTS | 1 | path | — | LIST<ANY> | Complete |
+| `PATH_LENGTH` | Path | PATH_LENGTH | 1 | path | — | INTEGER | Complete |
 | `CURRENT_DATE` | Temporal | CURRENT_DATE | 0 | — | — | DATE | Complete |
 | `DATE` | Temporal | DATE | 0–1 | string or record | — | DATE | Partial — the contents of temporal strings and the fields of temporal records are not checked |
 | `CURRENT_TIME` | Temporal | CURRENT_TIME | 0 | — | — | ZONED TIME | Complete |
@@ -102,53 +102,36 @@ as string-literal arguments are listed among the arguments (`NORMALIZE`'s normal
 | `ALL_DIFFERENT` | Graph element / predicate | ALL_DIFFERENT | ≥ 2 | each: element variable | — | BOOLEAN | Complete |
 | `SAME` | Graph element / predicate | SAME | ≥ 2 | each: element variable | — | BOOLEAN | Complete |
 | `IS_NORMALIZED` | Character string | NORMALIZED | 1–2 | string, NFC/NFD/NFKC/NFKD | — | BOOLEAN | Complete |
-| `COALESCE` | CASE abbreviation | COALESCE | ≥ 2 | each: any | — | common argument type | Partial — comparable-type constraints need the typed semantic context of issue #12 |
-| `NULLIF` | CASE abbreviation | NULLIF | 2 | each: any | — | type of argument 1 | Partial — comparable-type constraints need the typed semantic context of issue #12 |
+| `COALESCE` | CASE abbreviation | COALESCE | ≥ 2 | each: any | — | common argument type | Partial — checks compatibility of known argument types |
+| `NULLIF` | CASE abbreviation | NULLIF | 2 | each: any | — | type of argument 1 | Partial — comparability is unchecked |
 | `SESSION_USER` | Session | SESSION_USER | 0 | — | — | STRING | Complete |
 
 ## Validation limitations by signature family
 
-Registry coverage does not imply complete GQL function semantics. The following checks are
-not possible with the 0.0.4 models and are deferred to 0.1.0:
+`SemanticContext` propagates known binding types through the query pipeline.
+`ELEMENTS` and `PATH_LENGTH` can check a top-level path binding. Functions
+that require a single graph element reject a group binding of a known list
+type. Property types can remain unknown when they depend on the graph schema.
+[Validator guide](gql_validator.md#variable-scope-management)
 
-- **Aggregates `MIN`, `MAX` and CASE abbreviations `COALESCE`, `NULLIF`**: comparable-type constraints need the typed semantic context of issue #12. Arguments of known, incompatible
-  types are rejected for `COALESCE`; otherwise any value is accepted.
-- **`TRIM`**: TRIM(spec FROM source) and TRIM('x' FROM source) share one argument shape until the expression redesign of 0.1.0. The list form `TRIM(list, count)` is
-  recognized only when the first argument is known to be a list.
-- **Path functions `ELEMENTS`, `PATH_LENGTH`**: path variables are not typed until the semantic context of issue #12. Arguments of a known, non-path type are rejected.
-- **Temporal constructors `DATE`, `ZONED_TIME`, `LOCAL_TIME`, `ZONED_DATETIME`,
-  `LOCAL_DATETIME` and `DURATION`**: the contents of temporal strings and the fields of temporal records are not checked. Only the argument shape (string or record) is
-  checked.
-
-Further limitations that apply to every family:
-
-- Declared types carry nullability, reference, record and list-element structure
-  (`ValueType`, issue #10), but inferred types are not refined with them: expression
-  inference stays at the level of the base `TypeSpec` (issue #12).
-- Declared or inferred variable types are not propagated across query steps (issue #12),
-  so most variable and property arguments have an unknown type.
-- `FunctionCall` does not record whether a call was written as a built-in form or as a
-  user-defined function call. An unqualified user-defined function whose name equals a
-  registered name (for example `"IS_DIRECTED"(e)`) is validated as the built-in. Recording
-  the origin requires a new AST field and is deferred to 0.1.0.
-- `COUNT(*)` keeps its established representation: a single `Literal::String("*")`
-  argument.
-- `COLLECT_SET` is not part of the grammar and is not registered; a call to it is a
-  user-defined function and is no longer treated as an aggregate.
+- `TRIM(spec FROM source)` and `TRIM('x' FROM source)` share a two-argument
+  shape. The validator recognizes `TRIM(list, count)` when the first argument
+  has a known list type.
+- Temporal constructors check whether their argument has the expected string
+  or record type. String contents and record fields are unchecked.
+- An unqualified name matching a built-in, including a delimited name such
+  as `"IS_DIRECTED"(e)`, follows the built-in signature because
+  `FunctionCall` stores the name without the grammar origin.
+- `COUNT(*)` uses one `Literal::String("*")` argument.
+- Calls to `COLLECT_SET` are treated as user-defined calls because the grammar
+  has no built-in `COLLECT_SET` form.
 
 ## Expressions that fail explicitly
 
-Since issue #9 the builder builds every expression structurally from its CST. Syntactically
-valid expressions that the current AST cannot represent faithfully fail with a
-`GqlError::Parse` whose context code is `GqlError::UNSUPPORTED_CONSTRUCT`, instead of
-being turned into strings or reconstructed from source text:
-
-| Expression | Example | Tracked by |
-|---|---|---|
-| Property reference on a non-variable expression | `n.address.city`, `$p.name`, `(1 + 2).x` | 0.1.0 expression redesign |
-| Catalog, delimited or home graph references | `GRAPH cat.g`, ``GRAPH `g` ``, `GRAPH HOME_GRAPH` | issue #15 |
-| Current graph | `GRAPH CURRENT_GRAPH` | issue #15 |
-| Catalog or delimited binding table references | `TABLE /t`, ``TABLE `t` `` | issue #15 |
+The AST models a property reference by binding variable name. Property
+references on other expressions, such as `n.address.city`, `$p.name`, and
+`(1 + 2).x`, fail with `GqlError::Parse` and diagnostic code
+`GqlError::UNSUPPORTED_CONSTRUCT`.
 
 Related representations chosen with the existing AST:
 
@@ -159,5 +142,7 @@ Related representations chosen with the existing AST:
   (issue #10).
 - `UNKNOWN` becomes `Literal::Null`, the null value of the boolean type.
 - `SESSION_USER` becomes a niladic `SESSION_USER` built-in call.
-- `GRAPH $$g` and `TABLE $$t` become `Literal::Parameter`.
-- `GRAPH VARIABLE g`, `GRAPH g`, `TABLE t` become the corresponding variable or expression.
+- Graph and table expressions use `Expression::Graph` and
+  `Expression::BindingTable`. These nodes carry catalog, parameter, and
+  object operands, as well as current or home graph forms where allowed.
+  [AST guide](gql_query_ast.md#graph-and-binding-table-expressions)

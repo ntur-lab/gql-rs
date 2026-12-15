@@ -19,12 +19,12 @@
 
 ## Features
 
-- **Lexical & syntactic analysis:** ANTLR-based GQL parser with case-insensitive keywords, preserved identifier spelling, and structured error positions.
-- **Typed AST:** Structural conversion from the ANTLR concrete syntax tree into a typed Rust AST covering queries, graph patterns, expressions, declared value types, DML, and catalog/session statements.
-- **Semantic validation:** Static checks for variable scopes, expressions, type compatibility, built-in function signatures, graph patterns, and query clauses.
-- **Stateless & stateful APIs:** One-shot parsing/analysis via `parse()` and `analyze()`, or stateful session tracking via `DefaultGQLQueryAnalyzer`.
-- **Diagnostics & serialization:** Source spans on AST nodes and errors, optional diagnostic codes, transaction intent classification, and full Serde support.
-- **Compatibility:** Verified against the GQL Technology Compatibility Kit (TCK).
+- **GQL parsing.** ANTLR-based parser with case-insensitive keywords, preserved identifier spelling, and source locations for syntax errors.
+- **Typed Rust AST.** Preserves complete programs, structured graph patterns, and the order of read and mutation clauses in a single pipeline.
+- **Semantic validation.** Checks variable scope, type compatibility, built-in function signatures, and graph-pattern constraints.
+- **Diagnostics and serialization.** AST nodes and errors carry source spans. The public AST and diagnostic types support Serde.
+- **Stateless and stateful APIs.** One-shot analysis with `parse()` and `analyze()`, or `DefaultGQLQueryAnalyzer` to keep the last successful query and its AST.
+- **Compatibility.** Verified against all 558 scenarios of the GQL Technology Compatibility Kit (TCK).
 
 ## Installation
 
@@ -32,7 +32,7 @@ Add the crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gql-rs = "0.0.6"
+gql-rs = "0.1.0"
 ```
 
 The Cargo package is named `gql-rs` and its Rust library is imported as `gql_rs`.
@@ -112,7 +112,9 @@ fn main() -> Result<(), GqlError> {
 - catalog DDL, session commands, transactions, and procedure calls;
 - ordering, grouping, and pagination.
 
-Syntactically valid constructs without a dedicated AST representation either fail explicitly during AST construction (`GqlError::UNSUPPORTED_CONSTRUCT`) or, for unmapped catalog statements, fall back to `CatalogStatement::Raw`.
+The builder returns a parse error for constructs it cannot represent, including
+unmapped catalog statements. Some unsupported expressions carry the
+`GqlError::UNSUPPORTED_CONSTRUCT` diagnostic code.
 
 See [Supported features](docs/supported_features.md), [Built-in functions](docs/builtin_functions.md), and the [GQL validation rules](docs/gql_validation_rules.md) for detailed coverage.
 
