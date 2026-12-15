@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - 2026-12-10
+## [0.1.0] - 2026-12-15
 
 This release changes the Rust AST and its JSON form. A migration guide from 0.0.x is
 published in the repository's GitHub Discussions.
