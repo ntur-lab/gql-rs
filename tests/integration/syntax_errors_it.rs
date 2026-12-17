@@ -180,7 +180,11 @@ mod syntax_error_hint_tests {
         let started = std::time::Instant::now();
         let message = parse_error_message(&query);
         assert!(message.contains("Hint: GQL has no IN predicate"), "{message}");
-        assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "took {:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
@@ -192,7 +196,10 @@ mod syntax_error_hint_tests {
             "MATCH (a)-[from:KNOWS]->(b) RETURN a",
         ] {
             let message = parse_error_message(query);
-            assert!(message.contains("Hint: 'from' is a reserved word"), "{query}: {message}");
+            assert!(
+                message.contains("Hint: 'from' is a reserved word"),
+                "{query}: {message}"
+            );
         }
     }
 
@@ -220,10 +227,11 @@ mod syntax_error_hint_tests {
 
     #[test]
     fn optional_block_without_match_gets_a_hint() {
-        let message = parse_error_message(
-            "MATCH (n) OPTIONAL { FOR relId IN [1, 2] MATCH (n)-[r]-(m) } RETURN n",
+        let message = parse_error_message("MATCH (n) OPTIONAL { FOR relId IN [1, 2] MATCH (n)-[r]-(m) } RETURN n");
+        assert!(
+            message.contains("Hint: an OPTIONAL { ... } block may only contain MATCH statements"),
+            "{message}"
         );
-        assert!(message.contains("Hint: an OPTIONAL { ... } block may only contain MATCH statements"), "{message}");
     }
 
     #[test]

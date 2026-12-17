@@ -488,23 +488,35 @@ impl GQLAstBuilder {
 
     pub(super) fn build_graph_reference_type(graph: &GraphReferenceValueTypeContextAll) -> GqlResult<ValueType> {
         if let Some(open) = graph.openGraphReferenceValueType() {
-            return Ok(ValueType::new(TypeSpec::Graph { graph_type_spec: None }, open.notNull().is_some()));
+            return Ok(ValueType::new(
+                TypeSpec::Graph { graph_type_spec: None },
+                open.notNull().is_some(),
+            ));
         }
 
-        let closed = graph.closedGraphReferenceValueType()
+        let closed = graph
+            .closedGraphReferenceValueType()
             .ok_or_else(|| Self::parse_err("CST not valid: graph reference without alternative".into()))?;
         let spec = Self::build_graph_type_spec_from_closed_graph_reference(&closed)?;
         Ok(ValueType::new(
-            TypeSpec::Graph { graph_type_spec: Some(Box::new(spec)) },
+            TypeSpec::Graph {
+                graph_type_spec: Some(Box::new(spec)),
+            },
             closed.notNull().is_some(),
         ))
     }
 
-    pub(super) fn build_binding_table_reference_type(table: &BindingTableReferenceValueTypeContextAll) -> GqlResult<ValueType> {
-        let fields = table.bindingTableType().and_then(|t| t.fieldTypesSpecification())
+    pub(super) fn build_binding_table_reference_type(
+        table: &BindingTableReferenceValueTypeContextAll,
+    ) -> GqlResult<ValueType> {
+        let fields = table
+            .bindingTableType()
+            .and_then(|t| t.fieldTypesSpecification())
             .ok_or_else(|| Self::parse_err("CST not valid: binding table type without fields".into()))?;
         Ok(ValueType::new(
-            TypeSpec::BindingTable { fields: Some(Self::build_field_types(&fields)?) },
+            TypeSpec::BindingTable {
+                fields: Some(Self::build_field_types(&fields)?),
+            },
             table.notNull().is_some(),
         ))
     }
@@ -527,15 +539,13 @@ impl GQLAstBuilder {
     /// Parses a precision, which must be at least 1.
     fn precision_parameter(text: &str, what: &str, span: Span) -> GqlResult<u32> {
         let value = Self::length_parameter(text, what, span.clone(), 1)?;
-        u32::try_from(value)
-            .map_err(|_| GqlError::invalid_type_parameter(format!("The {what} {value} is too large"), span))
+        u32::try_from(value).map_err(|_| GqlError::invalid_type_parameter(format!("The {what} {value} is too large"), span))
     }
 
     /// Parses a scale, which may be 0.
     fn scale_parameter(text: &str, what: &str, span: Span) -> GqlResult<u32> {
         let value = Self::length_parameter(text, what, span.clone(), 0)?;
-        u32::try_from(value)
-            .map_err(|_| GqlError::invalid_type_parameter(format!("The {what} {value} is too large"), span))
+        u32::try_from(value).map_err(|_| GqlError::invalid_type_parameter(format!("The {what} {value} is too large"), span))
     }
 
     fn check_scale(precision: Option<u32>, scale: Option<u32>, span: Span) -> GqlResult<()> {

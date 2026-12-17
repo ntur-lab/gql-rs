@@ -44,7 +44,10 @@ fn read_only_query_statement() -> Statement {
 
 fn write_data_statement() -> Statement {
     Statement::Query(Query::Basic(QueryClauses {
-        pipeline: vec![QueryClause::Set(SetStatement { items: vec![], span: span() })],
+        pipeline: vec![QueryClause::Set(SetStatement {
+            items: vec![],
+            span: span(),
+        })],
         result_statement: None,
         span: span(),
     }))

@@ -31,8 +31,8 @@ mod context;
 mod data;
 mod expression;
 mod pattern;
-mod query;
 mod program;
+mod query;
 mod statements;
 #[cfg(test)]
 mod tests;
@@ -42,8 +42,8 @@ use context::*;
 use data::*;
 use expression::*;
 use pattern::*;
-use query::*;
 use program::*;
+use query::*;
 use statements::*;
 
 /// Validates the complete QueryAST semantic invariants.

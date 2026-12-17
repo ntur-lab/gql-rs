@@ -41,29 +41,47 @@ impl GQLAstBuilder {
             if statements.is_empty() {
                 return Self::parse_error("CST not valid: empty matchStatementBlock in OPTIONAL MATCH");
             }
-            statements.iter().map(|statement| Self::build_match_statement(statement))
+            statements
+                .iter()
+                .map(|statement| Self::build_match_statement(statement))
                 .collect::<GqlResult<Vec<_>>>()?
         } else {
             return Self::parse_error("CST not valid: unsupported OPTIONAL operand");
         };
-        Ok(MatchClause::Optional { matches, span: Self::extract_span(statement) })
+        Ok(MatchClause::Optional {
+            matches,
+            span: Self::extract_span(statement),
+        })
     }
 
     fn build_simple_match(statement: &SimpleMatchStatementContextAll) -> GqlResult<MatchClause> {
-        let table = Self::required(statement.graphPatternBindingTable(), "MATCH graph pattern binding table")?;
+        let table = Self::required(
+            statement.graphPatternBindingTable(),
+            "MATCH graph pattern binding table",
+        )?;
         let pattern = Self::required(table.graphPattern(), "MATCH graph pattern")?;
-        let yields = table.graphPatternYieldClause().map(|clause| {
-            let items = Self::required(clause.graphPatternYieldItemList(), "graph pattern YIELD list")?;
-            items.graphPatternYieldItem_all().iter().map(|item| {
-                let variable = Self::required(item.bindingVariableReference(), "graph pattern YIELD variable")?;
-                Ok(GraphPatternYieldItem {
-                    variable: Self::identifier_text(&variable.get_text()),
-                    span: Self::extract_span(&**item),
-                })
-            }).collect::<GqlResult<Vec<_>>>()
-        }).transpose()?;
+        let yields = table
+            .graphPatternYieldClause()
+            .map(|clause| {
+                let items = Self::required(clause.graphPatternYieldItemList(), "graph pattern YIELD list")?;
+                items
+                    .graphPatternYieldItem_all()
+                    .iter()
+                    .map(|item| {
+                        let variable = Self::required(item.bindingVariableReference(), "graph pattern YIELD variable")?;
+                        Ok(GraphPatternYieldItem {
+                            variable: Self::identifier_text(&variable.get_text()),
+                            span: Self::extract_span(&**item),
+                        })
+                    })
+                    .collect::<GqlResult<Vec<_>>>()
+            })
+            .transpose()?;
         let pattern = Self::build_graph_match_item(&pattern, yields, Self::extract_span(&*table))?;
-        Ok(MatchClause::Required { pattern, span: Self::extract_span(statement) })
+        Ok(MatchClause::Required {
+            pattern,
+            span: Self::extract_span(statement),
+        })
     }
 
     pub(super) fn build_graph_match_item(
@@ -72,35 +90,63 @@ impl GQLAstBuilder {
         span: Span,
     ) -> GqlResult<MatchClauseItem> {
         let paths = Self::required(pattern.pathPatternList(), "graph pattern path list")?;
-        let patterns = paths.pathPattern_all().iter().map(|path| {
-            Self::build_path_pattern_from_context(path)
-        }).collect::<GqlResult<Vec<_>>>()?;
-        let match_mode = pattern.matchMode().map(|mode| {
-            if mode.repeatableElementsMatchMode().is_some() {
-                Ok(GraphMatchMode::RepeatableElements)
-            } else if mode.differentEdgesMatchMode().is_some() {
-                Ok(GraphMatchMode::DifferentEdges)
-            } else {
-                Self::parse_error("Unsupported graph match mode")
-            }
-        }).transpose()?;
-        let keep = pattern.keepClause().map(|keep| {
-            let prefix = Self::required(keep.pathPatternPrefix(), "KEEP path prefix")?;
-            let (path_mode, path_search) = Self::build_path_prefix(&prefix)?;
-            Ok(KeepClause { path_mode, path_search, span: Self::extract_span(&*keep) })
-        }).transpose()?;
-        let where_clause = pattern.graphPatternWhereClause().as_deref()
-            .map(Self::build_where_clause_from_context).transpose()?;
+        let patterns = paths
+            .pathPattern_all()
+            .iter()
+            .map(|path| Self::build_path_pattern_from_context(path))
+            .collect::<GqlResult<Vec<_>>>()?;
+        let match_mode = pattern
+            .matchMode()
+            .map(|mode| {
+                if mode.repeatableElementsMatchMode().is_some() {
+                    Ok(GraphMatchMode::RepeatableElements)
+                } else if mode.differentEdgesMatchMode().is_some() {
+                    Ok(GraphMatchMode::DifferentEdges)
+                } else {
+                    Self::parse_error("Unsupported graph match mode")
+                }
+            })
+            .transpose()?;
+        let keep = pattern
+            .keepClause()
+            .map(|keep| {
+                let prefix = Self::required(keep.pathPatternPrefix(), "KEEP path prefix")?;
+                let (path_mode, path_search) = Self::build_path_prefix(&prefix)?;
+                Ok(KeepClause {
+                    path_mode,
+                    path_search,
+                    span: Self::extract_span(&*keep),
+                })
+            })
+            .transpose()?;
+        let where_clause = pattern
+            .graphPatternWhereClause()
+            .as_deref()
+            .map(Self::build_where_clause_from_context)
+            .transpose()?;
 
-        Ok(MatchClauseItem { patterns, match_mode, keep, where_clause, yield_items, span })
+        Ok(MatchClauseItem {
+            patterns,
+            match_mode,
+            keep,
+            where_clause,
+            yield_items,
+            span,
+        })
     }
 
     pub(super) fn build_path_pattern_from_context(path: &PathPatternContextAll) -> GqlResult<PathPattern> {
         let expression = Self::required(path.pathPatternExpression(), "path pattern expression")?;
-        let (path_mode, path_search) = path.pathPatternPrefix().as_deref()
-            .map(Self::build_path_prefix).transpose()?.unwrap_or_default();
+        let (path_mode, path_search) = path
+            .pathPatternPrefix()
+            .as_deref()
+            .map(Self::build_path_prefix)
+            .transpose()?
+            .unwrap_or_default();
         let mut pattern = Self::build_path_expression(&expression)?;
-        pattern.variable = path.pathVariableDeclaration().and_then(|declaration| declaration.pathVariable())
+        pattern.variable = path
+            .pathVariableDeclaration()
+            .and_then(|declaration| declaration.pathVariable())
             .map(|variable| Self::identifier_text(&variable.get_text()));
         pattern.path_mode = path_mode;
         pattern.path_search = path_search;
@@ -110,13 +156,21 @@ impl GQLAstBuilder {
 
     fn build_path_expression(expression: &PathPatternExpressionContextAll) -> GqlResult<PathPattern> {
         let span = Self::extract_span(expression);
-        let mut alternatives = Self::extract_path_terms_from_expression(expression)?.iter().map(|term| {
-            term.pathFactor_all().iter().map(|factor| Self::build_element_from_factor(factor)).collect()
-        }).collect::<GqlResult<Vec<Vec<PatternElement>>>>()?;
+        let mut alternatives = Self::extract_path_terms_from_expression(expression)?
+            .iter()
+            .map(|term| {
+                term.pathFactor_all()
+                    .iter()
+                    .map(|factor| Self::build_element_from_factor(factor))
+                    .collect()
+            })
+            .collect::<GqlResult<Vec<Vec<PatternElement>>>>()?;
 
         let (elements, alternation) = match Self::path_expression_flavor(expression) {
             PathExpressionFlavor::Single => {
-                let elements = alternatives.pop().ok_or_else(|| Self::parse_err("Missing path term".into()))?;
+                let elements = alternatives
+                    .pop()
+                    .ok_or_else(|| Self::parse_err("Missing path term".into()))?;
                 (elements, None)
             }
             flavor => {
@@ -125,12 +179,25 @@ impl GQLAstBuilder {
                 } else {
                     PathAlternationOperator::MultisetAlternation
                 };
-                (Vec::new(), Some(PathAlternation { operator, alternatives, span: span.clone() }))
+                (
+                    Vec::new(),
+                    Some(PathAlternation {
+                        operator,
+                        alternatives,
+                        span: span.clone(),
+                    }),
+                )
             }
         };
 
-        Ok(PathPattern { variable: None, path_mode: None, path_search: None,
-            alternation, elements, span })
+        Ok(PathPattern {
+            variable: None,
+            path_mode: None,
+            path_search: None,
+            alternation,
+            elements,
+            span,
+        })
     }
 
     fn build_path_prefix(prefix: &PathPatternPrefixContextAll) -> GqlResult<(Option<PathMode>, Option<PathSearch>)> {
@@ -161,10 +228,20 @@ impl GQLAstBuilder {
             any.pathMode()
         } else {
             let shortest = prefix.shortestPathSearch()?;
-            shortest.allShortestPathSearch().and_then(|search| search.pathMode())
+            shortest
+                .allShortestPathSearch()
+                .and_then(|search| search.pathMode())
                 .or_else(|| shortest.anyShortestPathSearch().and_then(|search| search.pathMode()))
-                .or_else(|| shortest.countedShortestPathSearch().and_then(|search| search.pathMode()))
-                .or_else(|| shortest.countedShortestGroupSearch().and_then(|search| search.pathMode()))
+                .or_else(|| {
+                    shortest
+                        .countedShortestPathSearch()
+                        .and_then(|search| search.pathMode())
+                })
+                .or_else(|| {
+                    shortest
+                        .countedShortestGroupSearch()
+                        .and_then(|search| search.pathMode())
+                })
         };
         mode.as_deref().map(Self::build_path_mode)
     }
@@ -187,10 +264,14 @@ impl GQLAstBuilder {
                 PathSearch::AnyShortest
             } else if let Some(counted) = shortest.countedShortestPathSearch() {
                 let paths = Self::required(counted.numberOfPaths(), "shortest path count")?;
-                PathSearch::CountedShortestPaths { count: Some(Self::build_path_count(paths.nonNegativeIntegerSpecification())?) }
+                PathSearch::CountedShortestPaths {
+                    count: Some(Self::build_path_count(paths.nonNegativeIntegerSpecification())?),
+                }
             } else if let Some(grouped) = shortest.countedShortestGroupSearch() {
-                let groups = grouped.numberOfGroups()
-                    .map(|groups| Self::build_path_count(groups.nonNegativeIntegerSpecification())).transpose()?;
+                let groups = grouped
+                    .numberOfGroups()
+                    .map(|groups| Self::build_path_count(groups.nonNegativeIntegerSpecification()))
+                    .transpose()?;
                 PathSearch::CountedShortestGroups { groups }
             } else {
                 return Self::parse_error("Unsupported shortest path search");
@@ -202,7 +283,10 @@ impl GQLAstBuilder {
     fn build_path_count(count: Option<Rc<NonNegativeIntegerSpecificationContextAll>>) -> GqlResult<PathCount> {
         let count = Self::required(count, "path search count")?;
         if let Some(integer) = count.unsignedInteger() {
-            integer.get_text().parse().map(PathCount::Literal)
+            integer
+                .get_text()
+                .parse()
+                .map(PathCount::Literal)
                 .map_err(|_| Self::parse_err("Path search count is out of range".into()))
         } else if let Some(parameter) = count.dynamicParameterSpecification() {
             Ok(PathCount::Parameter(parameter.get_text()))
@@ -270,16 +354,36 @@ impl GQLAstBuilder {
                 let group = Self::required(ctx.parenthesizedPathPatternExpression(), "parenthesized path")?;
                 let expression = Self::required(group.pathPatternExpression(), "subpath expression")?;
                 let mut pattern = Self::build_path_expression(&expression)?;
-                pattern.variable = group.subpathVariableDeclaration().and_then(|declaration| declaration.subpathVariable())
+                pattern.variable = group
+                    .subpathVariableDeclaration()
+                    .and_then(|declaration| declaration.subpathVariable())
                     .map(|variable| Self::identifier_text(&variable.get_text()));
-                pattern.path_mode = group.pathModePrefix().and_then(|prefix| prefix.pathMode())
-                    .as_deref().map(Self::build_path_mode);
-                let where_clause = group.parenthesizedPathPatternWhereClause().map(|clause| {
-                    let condition = Self::required(clause.searchCondition().and_then(|expr| expr.booleanValueExpression())
-                        .and_then(|expr| expr.valueExpression()), "subpath WHERE condition")?;
-                    Ok(WhereClause { condition: Self::build_expression_from_context(&condition)?, span: Self::extract_span(&*clause) })
-                }).transpose()?;
-                Ok(PatternElement::Group(PathGroup { pattern, where_clause, span: Self::extract_span(&*group) }))
+                pattern.path_mode = group
+                    .pathModePrefix()
+                    .and_then(|prefix| prefix.pathMode())
+                    .as_deref()
+                    .map(Self::build_path_mode);
+                let where_clause = group
+                    .parenthesizedPathPatternWhereClause()
+                    .map(|clause| {
+                        let condition = Self::required(
+                            clause
+                                .searchCondition()
+                                .and_then(|expr| expr.booleanValueExpression())
+                                .and_then(|expr| expr.valueExpression()),
+                            "subpath WHERE condition",
+                        )?;
+                        Ok(WhereClause {
+                            condition: Self::build_expression_from_context(&condition)?,
+                            span: Self::extract_span(&*clause),
+                        })
+                    })
+                    .transpose()?;
+                Ok(PatternElement::Group(PathGroup {
+                    pattern,
+                    where_clause,
+                    span: Self::extract_span(&*group),
+                }))
             }
             PathPrimaryContextAll::PpSimplifiedPathPatternExpressionContext(ctx) => {
                 let simplified = Self::required(ctx.simplifiedPathPatternExpression(), "simplified path")?;
@@ -316,9 +420,7 @@ impl GQLAstBuilder {
         })
     }
 
-    fn build_simplified_contents(
-        contents: &SimplifiedContentsContextAll,
-    ) -> GqlResult<SimplifiedPathExpression> {
+    fn build_simplified_contents(contents: &SimplifiedContentsContextAll) -> GqlResult<SimplifiedPathExpression> {
         if let Some(term) = contents.simplifiedTerm() {
             return Self::build_simplified_term(&term);
         }
@@ -326,24 +428,38 @@ impl GQLAstBuilder {
         let (operator, terms) = if let Some(union) = contents.simplifiedPathUnion() {
             (PathAlternationOperator::Union, union.simplifiedTerm_all())
         } else if let Some(alternation) = contents.simplifiedMultisetAlternation() {
-            (PathAlternationOperator::MultisetAlternation, alternation.simplifiedTerm_all())
+            (
+                PathAlternationOperator::MultisetAlternation,
+                alternation.simplifiedTerm_all(),
+            )
         } else {
             return Self::parse_error("Unsupported simplified path contents");
         };
-        let operands = terms.iter().map(|term| Self::build_simplified_term(term))
+        let operands = terms
+            .iter()
+            .map(|term| Self::build_simplified_term(term))
             .collect::<GqlResult<Vec<_>>>()?;
-        Ok(SimplifiedPathExpression::Alternation { operator, operands, span: Self::extract_span(contents) })
+        Ok(SimplifiedPathExpression::Alternation {
+            operator,
+            operands,
+            span: Self::extract_span(contents),
+        })
     }
 
     fn build_simplified_term(term: &SimplifiedTermContextAll) -> GqlResult<SimplifiedPathExpression> {
         let mut terms = Vec::new();
         Self::collect_simplified_terms(term, &mut terms)?;
-        let mut sequence = terms.iter().map(|term| Self::build_simplified_low(term))
+        let mut sequence = terms
+            .iter()
+            .map(|term| Self::build_simplified_low(term))
             .collect::<GqlResult<Vec<_>>>()?;
         Ok(if sequence.len() == 1 {
             sequence.remove(0)
         } else {
-            SimplifiedPathExpression::Concatenation { operands: sequence, span: Self::extract_span(term) }
+            SimplifiedPathExpression::Concatenation {
+                operands: sequence,
+                span: Self::extract_span(term),
+            }
         })
     }
 
@@ -388,9 +504,15 @@ impl GQLAstBuilder {
             (tertiary, None)
         } else if let Some(quantified) = factor.simplifiedQuantified() {
             let context = Self::required(quantified.graphPatternQuantifier(), "simplified path quantifier")?;
-            (Self::required(quantified.simplifiedTertiary(), "quantified simplified path")?, Some(Self::build_quantifier_from_context(&context)?))
+            (
+                Self::required(quantified.simplifiedTertiary(), "quantified simplified path")?,
+                Some(Self::build_quantifier_from_context(&context)?),
+            )
         } else if let Some(questioned) = factor.simplifiedQuestioned() {
-            (Self::required(questioned.simplifiedTertiary(), "optional simplified path")?, Some(PathQuantifier::Optional))
+            (
+                Self::required(questioned.simplifiedTertiary(), "optional simplified path")?,
+                Some(PathQuantifier::Optional),
+            )
         } else {
             return Self::parse_error("Unsupported simplified path quantifier");
         };
@@ -407,25 +529,29 @@ impl GQLAstBuilder {
         };
         Ok(match quantifier {
             Some(quantifier) => SimplifiedPathExpression::Quantified {
-                operand: Box::new(expression), quantifier, span: Self::extract_span(factor),
+                operand: Box::new(expression),
+                quantifier,
+                span: Self::extract_span(factor),
             },
             None => expression,
         })
     }
 
-    fn build_simplified_secondary(
-        secondary: &SimplifiedSecondaryContextAll,
-    ) -> GqlResult<SimplifiedPathExpression> {
+    fn build_simplified_secondary(secondary: &SimplifiedSecondaryContextAll) -> GqlResult<SimplifiedPathExpression> {
         let span = Self::extract_span(secondary);
         let (primary, negated) = if let Some(primary) = secondary.simplifiedPrimary() {
             (primary, false)
         } else {
             let negation = Self::required(secondary.simplifiedNegation(), "simplified path negation")?;
-            (Self::required(negation.simplifiedPrimary(), "negated simplified path")?, true)
+            (
+                Self::required(negation.simplifiedPrimary(), "negated simplified path")?,
+                true,
+            )
         };
         let expression = if let Some(label) = primary.labelName() {
             SimplifiedPathExpression::Edge {
-                label: Self::identifier_text(&label.get_text()), span: Self::extract_span(&*primary),
+                label: Self::identifier_text(&label.get_text()),
+                span: Self::extract_span(&*primary),
             }
         } else {
             let contents = Self::required(primary.simplifiedContents(), "simplified path group contents")?;
@@ -435,7 +561,10 @@ impl GQLAstBuilder {
             }
         };
         Ok(if negated {
-            SimplifiedPathExpression::Negated { operand: Box::new(expression), span }
+            SimplifiedPathExpression::Negated {
+                operand: Box::new(expression),
+                span,
+            }
         } else {
             expression
         })
@@ -462,7 +591,10 @@ impl GQLAstBuilder {
         } else {
             return Self::parse_error("Unknown simplified path direction override");
         };
-        Ok((Self::required(secondary, "simplified path direction operand")?, direction))
+        Ok((
+            Self::required(secondary, "simplified path direction operand")?,
+            direction,
+        ))
     }
 
     pub(super) fn path_expression_flavor<'input>(
@@ -495,7 +627,10 @@ impl GQLAstBuilder {
             PathFactorContextAll::PfPathPrimaryContext(ctx) => (ctx.pathPrimary(), None),
             PathFactorContextAll::PfQuantifiedPathPrimaryContext(ctx) => {
                 let quantifier = Self::required(ctx.graphPatternQuantifier(), "graph pattern quantifier")?;
-                (ctx.pathPrimary(), Some(Self::build_quantifier_from_context(&quantifier)?))
+                (
+                    ctx.pathPrimary(),
+                    Some(Self::build_quantifier_from_context(&quantifier)?),
+                )
             }
             PathFactorContextAll::PfQuestionedPathPrimaryContext(ctx) => {
                 (ctx.pathPrimary(), Some(PathQuantifier::Optional))
@@ -511,7 +646,9 @@ impl GQLAstBuilder {
                 PatternElement::Edge(edge)
             }
             (operand, Some(quantifier)) => PatternElement::Quantified(QuantifiedPath {
-                operand: Box::new(operand), quantifier, span: Self::extract_span(factor),
+                operand: Box::new(operand),
+                quantifier,
+                span: Self::extract_span(factor),
             }),
             (operand, None) => operand,
         })

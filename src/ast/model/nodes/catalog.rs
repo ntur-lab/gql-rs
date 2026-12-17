@@ -43,10 +43,14 @@ impl Statement {
     pub(crate) fn is_query_without_known_writes(&self) -> bool {
         match self {
             Self::Query(query) => !query.transaction_intent().has_known_write(),
-            Self::Focused(focused) => focused.statement.is_query_without_known_writes()
-                && !focused.graph_expression.transaction_intent().has_known_write(),
-            Self::Nested(body) => body.statements.iter().all(Self::is_query_without_known_writes)
-                && !body.transaction_intent().has_known_write(),
+            Self::Focused(focused) => {
+                focused.statement.is_query_without_known_writes()
+                    && !focused.graph_expression.transaction_intent().has_known_write()
+            }
+            Self::Nested(body) => {
+                body.statements.iter().all(Self::is_query_without_known_writes)
+                    && !body.transaction_intent().has_known_write()
+            }
             _ => false,
         }
     }
@@ -55,16 +59,19 @@ impl Statement {
     pub fn transaction_intent(&self) -> TransactionIntent {
         match self {
             Statement::Query(query) => query.transaction_intent(),
-            Statement::Focused(focused) => focused.graph_expression.transaction_intent()
+            Statement::Focused(focused) => focused
+                .graph_expression
+                .transaction_intent()
                 .merge(focused.statement.transaction_intent()),
             Statement::Nested(body) => body.transaction_intent(),
             Statement::Let(let_stmt) => let_stmt.transaction_intent(),
-            Statement::Catalog(block) => block.statements.iter().fold(TransactionIntent::ReadOnly, |intent, statement| {
-                match statement {
+            Statement::Catalog(block) => block
+                .statements
+                .iter()
+                .fold(TransactionIntent::ReadOnly, |intent, statement| match statement {
                     CatalogStatement::Call(call) => intent.merge(call.transaction_intent()),
                     _ => intent.merge(TransactionIntent::CatalogWrite),
-                }
-            }),
+                }),
         }
     }
 
@@ -342,8 +349,14 @@ impl EdgeTypeDirection {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum EdgeTypeEndpoint {
-    Alias { name: String, span: Span },
-    Inline { filler: Option<ElementTypeFiller>, span: Span },
+    Alias {
+        name: String,
+        span: Span,
+    },
+    Inline {
+        filler: Option<ElementTypeFiller>,
+        span: Span,
+    },
 }
 
 /// Labels and property declarations shared by nodes, edges and inline endpoints.
@@ -404,10 +417,7 @@ pub enum SessionSetClause {
         graph_expression: GraphExpression,
     },
     /// SESSION SET TIME ZONE \<value\>
-    TimeZone {
-        value: String,
-        value_span: Span,
-    },
+    TimeZone { value: String, value_span: Span },
     /// SESSION SET \<parameter clause\>
     Parameter(Box<SessionSetParameterClause>),
 }

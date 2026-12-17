@@ -137,7 +137,10 @@ pub(super) fn validate_scoped_expression(expression: &Expression, scope: &Semant
             for def in &expr.variable_definitions {
                 let name = def.variable_name.trim();
                 if name.is_empty() || !local_names.insert(name) {
-                    return Err(validation_err(format!("Invalid or duplicate inline LET variable '{name}'"), Some(&def.span)));
+                    return Err(validation_err(
+                        format!("Invalid or duplicate inline LET variable '{name}'"),
+                        Some(&def.span),
+                    ));
                 }
                 validate_let_definition(def, &mut local_scope)?;
             }
@@ -344,9 +347,7 @@ pub(super) fn validate_function_call_signature(
     inferred_types: &HashMap<String, TypeSpec>,
 ) -> Result<(), GqlError> {
     match lookup_builtin(&function_call.name) {
-        Some(entry) => {
-            validate_builtin_call(entry, function_call, declared_variables, inferred_types)
-        }
+        Some(entry) => validate_builtin_call(entry, function_call, declared_variables, inferred_types),
         None => Ok(()),
     }
 }
@@ -404,14 +405,14 @@ pub(super) fn contains_aggregate_function(expression: &Expression) -> bool {
                 CaseType::Simple(simple) => {
                     contains_aggregate_function(&simple.test_expression)
                         || simple.when_branches.iter().any(|b| {
-                        b.when_values.iter().any(contains_aggregate_function)
-                            || contains_aggregate_function(&b.then_expression)
-                    })
+                            b.when_values.iter().any(contains_aggregate_function)
+                                || contains_aggregate_function(&b.then_expression)
+                        })
                         || simple
-                        .else_expression
-                        .as_ref()
-                        .map(|e| contains_aggregate_function(e))
-                        .unwrap_or(false)
+                            .else_expression
+                            .as_ref()
+                            .map(|e| contains_aggregate_function(e))
+                            .unwrap_or(false)
                 }
                 CaseType::Searched(searched) => {
                     searched.when_branches.iter().any(|b| {
@@ -467,7 +468,9 @@ pub(super) fn are_comparison_types_compatible(left: &TypeSpec, right: &TypeSpec)
 
     matches!(
         (left, right),
-        (TypeSpec::Boolean, TypeSpec::Boolean) | (TypeSpec::Path, TypeSpec::Path) | (TypeSpec::Record { .. }, TypeSpec::Record { .. })
+        (TypeSpec::Boolean, TypeSpec::Boolean)
+            | (TypeSpec::Path, TypeSpec::Path)
+            | (TypeSpec::Record { .. }, TypeSpec::Record { .. })
     )
 }
 
@@ -628,7 +631,11 @@ pub(super) fn validate_declared_variable_type(
     };
     validate_initializer_type(
         &format!("LET variable '{}'", definition.variable_name.trim()),
-        &definition.expression, declared, &definition.span, declared_variables, inferred_types,
+        &definition.expression,
+        declared,
+        &definition.span,
+        declared_variables,
+        inferred_types,
     )
 }
 
@@ -641,8 +648,8 @@ pub(super) fn validate_initializer_type(
     inferred_types: &HashMap<String, TypeSpec>,
 ) -> Result<(), GqlError> {
     let source_type = infer_expression_type(expression, inferred_types, Some(declared_variables));
-    let source_is_null = matches!(expression, Expression::Literal(Literal::Null))
-        || matches!(source_type, Some(TypeSpec::Null));
+    let source_is_null =
+        matches!(expression, Expression::Literal(Literal::Null)) || matches!(source_type, Some(TypeSpec::Null));
 
     if declared.not_null && source_is_null {
         return Err(validation_err(
@@ -711,7 +718,10 @@ pub(super) fn validate_cast_target(
 
     if cast_expression.target_type.not_null && source_is_null {
         return Err(validation_err(
-            format!("Invalid CAST target: cannot cast NULL to {} NOT NULL", type_name(target_type)),
+            format!(
+                "Invalid CAST target: cannot cast NULL to {} NOT NULL",
+                type_name(target_type)
+            ),
             Some(&cast_expression.span.clone()),
         ));
     }
@@ -910,11 +920,18 @@ fn infer_scalar_subquery_type(
                 return None;
             }
 
-            let changes_scope = basic.pipeline.iter().any(|clause| matches!(
-                clause,
-                QueryClause::Match(_) | QueryClause::Let(_) | QueryClause::For(_) | QueryClause::Call(_)
-                    | QueryClause::DataModifyingCall(_) | QueryClause::FromSubquery(_) | QueryClause::Insert(_)
-            ));
+            let changes_scope = basic.pipeline.iter().any(|clause| {
+                matches!(
+                    clause,
+                    QueryClause::Match(_)
+                        | QueryClause::Let(_)
+                        | QueryClause::For(_)
+                        | QueryClause::Call(_)
+                        | QueryClause::DataModifyingCall(_)
+                        | QueryClause::FromSubquery(_)
+                        | QueryClause::Insert(_)
+                )
+            });
             if changes_scope {
                 // The validated projection sees the inner scope. Do not infer it from shadowed caller symbols.
                 infer_expression_type(&items[0].expression, &HashMap::new(), None)
@@ -923,7 +940,9 @@ fn infer_scalar_subquery_type(
             }
         }
         Query::Nested(nested) => {
-            let Statement::Query(query) = nested.body.statements.last() else { return None };
+            let Statement::Query(query) = nested.body.statements.last() else {
+                return None;
+            };
             if nested.body.definitions.is_empty() && nested.body.statements.continuations.is_empty() {
                 infer_scalar_subquery_type(query, inferred_types, declared_variables)
             } else {
@@ -1197,14 +1216,14 @@ pub(super) fn contains_dynamic_parameter_reference(expression: &Expression) -> b
             CaseType::Simple(simple_case) => {
                 contains_dynamic_parameter_reference(&simple_case.test_expression)
                     || simple_case.when_branches.iter().any(|branch| {
-                    branch.when_values.iter().any(contains_dynamic_parameter_reference)
-                        || contains_dynamic_parameter_reference(&branch.then_expression)
-                })
+                        branch.when_values.iter().any(contains_dynamic_parameter_reference)
+                            || contains_dynamic_parameter_reference(&branch.then_expression)
+                    })
                     || simple_case
-                    .else_expression
-                    .as_ref()
-                    .map(|expr| contains_dynamic_parameter_reference(expr))
-                    .unwrap_or(false)
+                        .else_expression
+                        .as_ref()
+                        .map(|expr| contains_dynamic_parameter_reference(expr))
+                        .unwrap_or(false)
             }
             CaseType::Searched(searched_case) => {
                 searched_case.when_branches.iter().any(|branch| {
@@ -1219,10 +1238,18 @@ pub(super) fn contains_dynamic_parameter_reference(expression: &Expression) -> b
         },
         Expression::Subquery(_) => false,
         Expression::Cast(cast_expression) => contains_dynamic_parameter_reference(&cast_expression.expression),
-        Expression::Graph(graph) => matches!(&graph.value, GraphExpressionValue::Parameter(_))
-            || expression.object_operand().is_some_and(contains_dynamic_parameter_reference),
-        Expression::BindingTable(table) => matches!(&table.value, BindingTableExpressionValue::Parameter(_))
-            || expression.object_operand().is_some_and(contains_dynamic_parameter_reference),
+        Expression::Graph(graph) => {
+            matches!(&graph.value, GraphExpressionValue::Parameter(_))
+                || expression
+                    .object_operand()
+                    .is_some_and(contains_dynamic_parameter_reference)
+        }
+        Expression::BindingTable(table) => {
+            matches!(&table.value, BindingTableExpressionValue::Parameter(_))
+                || expression
+                    .object_operand()
+                    .is_some_and(contains_dynamic_parameter_reference)
+        }
         Expression::InlineLet(expr) => {
             expr.variable_definitions
                 .iter()
@@ -1249,10 +1276,7 @@ pub(super) fn promote_numeric_type(left: &TypeSpec, right: &TypeSpec) -> TypeSpe
 
 /// Helper function to determine if a type is considered "float-like" for the purposes of type promotion and compatibility checks. This function checks if the type is any of the floating-point types defined in the TypeSpec enum, which is used to determine how numeric types should be promoted when combined in expressions.
 pub(super) fn is_float_like_type(t: &TypeSpec) -> bool {
-    matches!(
-        t,
-        TypeSpec::Float { .. } | TypeSpec::Decimal { .. }
-    )
+    matches!(t, TypeSpec::Float { .. } | TypeSpec::Decimal { .. })
 }
 
 /// Helper function to determine if a type is considered "numeric" for the purposes of type checking and validation. This function checks if the type is any of the numeric types defined in the TypeSpec enum, which is used to validate operations that require numeric operands and to enforce type rules in expressions that involve numbers.
@@ -1451,15 +1475,19 @@ fn validate_named_call(call: &NamedProcedureCall, scope: &SemanticContext) -> Re
 
     // No procedure registry is available at analysis time. The aliases are known,
     // but the source columns and their types must be resolved by the caller.
-    let columns = yield_clause.items.iter().map(|item| {
-        let name = item.alias.as_deref().unwrap_or(&item.column_name).trim().to_owned();
-        let span = item.alias_span.as_ref().unwrap_or(&item.column_span);
-        OutputColumn {
-            names: vec![name],
-            symbol: Symbol::new(None, call.is_optional.then_some(true), span),
-            explicit_alias: item.alias.is_some(),
-        }
-    }).collect();
+    let columns = yield_clause
+        .items
+        .iter()
+        .map(|item| {
+            let name = item.alias.as_deref().unwrap_or(&item.column_name).trim().to_owned();
+            let span = item.alias_span.as_ref().unwrap_or(&item.column_span);
+            OutputColumn {
+                names: vec![name],
+                symbol: Symbol::new(None, call.is_optional.then_some(true), span),
+                explicit_alias: item.alias.is_some(),
+            }
+        })
+        .collect();
     Ok(QueryOutput::projected(columns))
 }
 
@@ -1477,7 +1505,10 @@ fn validate_inline_call(call: &InlineProcedureCall, scope: &SemanticContext) -> 
                     ));
                 }
                 let symbol = scope.get(name).ok_or_else(|| {
-                    validation_err(format!("Unknown variable '{name}' in inline CALL capture"), Some(&capture.span))
+                    validation_err(
+                        format!("Unknown variable '{name}' in inline CALL capture"),
+                        Some(&capture.span),
+                    )
                 })?;
                 let mut symbol = symbol.clone();
                 symbol.span = capture.span.clone();
@@ -1488,7 +1519,9 @@ fn validate_inline_call(call: &InlineProcedureCall, scope: &SemanticContext) -> 
     };
 
     let mut output = validate_procedure_body(&call.body, &inner)?;
-    if call.is_optional && let Some(mut columns) = output.columns.take() {
+    if call.is_optional
+        && let Some(mut columns) = output.columns.take()
+    {
         for column in &mut columns {
             column.symbol.nullable = Some(true);
         }

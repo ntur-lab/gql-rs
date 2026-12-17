@@ -32,7 +32,10 @@ fn finish_statement() -> Statement {
 
 fn data_statement() -> Statement {
     Statement::Query(Query::Basic(QueryClauses {
-        pipeline: vec![QueryClause::Set(SetStatement { items: vec![], span: Span::default() })],
+        pipeline: vec![QueryClause::Set(SetStatement {
+            items: vec![],
+            span: Span::default(),
+        })],
         result_statement: None,
         span: Span::default(),
     }))
@@ -60,7 +63,11 @@ fn program(first: Statement, continuations: Vec<NextContinuation>) -> QueryAST {
                 body: ProcedureBody {
                     at_schema: None,
                     definitions: vec![],
-                    statements: StatementBlock { first, continuations, span: span.clone() },
+                    statements: StatementBlock {
+                        first,
+                        continuations,
+                        span: span.clone(),
+                    },
                     span: span.clone(),
                 },
                 end: None,
@@ -81,7 +88,8 @@ fn validate_accepts_valid_query() {
 
 #[test]
 fn validate_rejects_unknown_return_variable() {
-    let ast = program(Statement::Query(Query::Basic(QueryClauses {
+    let ast = program(
+        Statement::Query(Query::Basic(QueryClauses {
             pipeline: vec![],
             result_statement: Some(PrimitiveResultStatement::Return {
                 return_clause: ReturnClause {
@@ -101,7 +109,9 @@ fn validate_rejects_unknown_return_variable() {
                 span: Span::default(),
             }),
             span: Span::default(),
-        })), vec![]);
+        })),
+        vec![],
+    );
 
     let error = ast
         .validate()
@@ -152,25 +162,31 @@ fn transaction_intent_returns_catalog_write_for_catalog_statement() {
 
 #[test]
 fn transaction_intent_combines_data_and_catalog_writes() {
-    let ast = program(data_statement(), vec![NextContinuation {
-        statement: catalog_statement(),
-        yield_clause: None,
-        span: Span::default(),
-    }]);
+    let ast = program(
+        data_statement(),
+        vec![NextContinuation {
+            statement: catalog_statement(),
+            yield_clause: None,
+            span: Span::default(),
+        }],
+    );
 
     assert_eq!(ast.transaction_intent(), TransactionIntent::DataAndCatalogWrite);
 }
 
 #[test]
 fn transaction_intent_preserves_intent_through_focused_statement() {
-    let ast = program(Statement::Focused(FocusedStatement {
+    let ast = program(
+        Statement::Focused(FocusedStatement {
             graph_expression: GraphExpression {
                 value: GraphExpressionValue::NameOrVariable("social".to_owned()),
                 span: Span::default(),
             },
             statement: Box::new(data_statement()),
             span: Span::default(),
-        }), vec![]);
+        }),
+        vec![],
+    );
 
     assert_eq!(ast.transaction_intent(), TransactionIntent::DataWrite);
 }

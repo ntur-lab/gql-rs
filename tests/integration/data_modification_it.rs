@@ -21,8 +21,8 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use gql_rs::ast::{
-    DeleteMode, GraphExpressionValue, MatchClause, PatternElement, PrimitiveResultStatement, ProgramActivity, ProgramBody, Query,
-    QueryClause, QueryClauses, Statement, TransactionActivity, TransactionIntent,
+    DeleteMode, GraphExpressionValue, MatchClause, PatternElement, PrimitiveResultStatement, ProgramActivity, ProgramBody,
+    Query, QueryClause, QueryClauses, Statement, TransactionActivity, TransactionIntent,
 };
 use gql_rs::{QueryAST, analyze, parse};
 
@@ -35,11 +35,18 @@ fn clauses(statement: &Statement) -> &QueryClauses {
 
 #[test]
 fn match_insert_reuses_matched_node_bindings() {
-    let ast = analyze("MATCH (a:Person), (b:Person)\n\
+    let ast = analyze(
+        "MATCH (a:Person), (b:Person)\n\
                        WHERE a.name = 'P1' AND b.name = 'P3'\n\
-                       INSERT (a)-[:LIKES]->(b)").unwrap();
+                       INSERT (a)-[:LIKES]->(b)",
+    )
+    .unwrap();
     let query = clauses(ast.single_statement().unwrap());
-    let [QueryClause::Match(MatchClause::Required { pattern, .. }), QueryClause::Insert(insert)] = query.pipeline.as_slice() else {
+    let [
+        QueryClause::Match(MatchClause::Required { pattern, .. }),
+        QueryClause::Insert(insert),
+    ] = query.pipeline.as_slice()
+    else {
         panic!("expected MATCH and INSERT");
     };
     assert!(pattern.where_clause.is_some());
@@ -55,10 +62,22 @@ fn match_insert_reuses_matched_node_bindings() {
 fn mutation_pipeline_preserves_order_and_clause_spans() {
     let ast = analyze("MATCH (n)\nSET n.active = TRUE\nREMOVE n.oldProperty\nDELETE n").unwrap();
     let query = clauses(ast.single_statement().unwrap());
-    let [QueryClause::Match(MatchClause::Required { span, .. }), QueryClause::Set(set), QueryClause::Remove(remove), QueryClause::Delete(delete)] =
-        query.pipeline.as_slice() else { panic!("expected MATCH, SET, REMOVE, DELETE in source order") };
+    let [
+        QueryClause::Match(MatchClause::Required { span, .. }),
+        QueryClause::Set(set),
+        QueryClause::Remove(remove),
+        QueryClause::Delete(delete),
+    ] = query.pipeline.as_slice()
+    else {
+        panic!("expected MATCH, SET, REMOVE, DELETE in source order")
+    };
     assert_eq!(
-        [span.start_line, set.span.start_line, remove.span.start_line, delete.span.start_line],
+        [
+            span.start_line,
+            set.span.start_line,
+            remove.span.start_line,
+            delete.span.start_line
+        ],
         [1, 2, 3, 4]
     );
     assert_eq!(span.start_col, 0);
@@ -71,11 +90,20 @@ fn mutation_pipeline_preserves_order_and_clause_spans() {
 fn reads_and_repeated_mutations_can_follow_insert() {
     let ast = analyze("MATCH (n) INSERT (m) SET m.name = 'Nicola' INSERT (p) MATCH (q) RETURN p, q").unwrap();
     let query = clauses(ast.single_statement().unwrap());
-    assert!(matches!(query.pipeline.as_slice(), [
-        QueryClause::Match(_), QueryClause::Insert(_), QueryClause::Set(_),
-        QueryClause::Insert(_), QueryClause::Match(_),
-    ]));
-    assert!(matches!(query.result_statement, Some(PrimitiveResultStatement::Return { .. })));
+    assert!(matches!(
+        query.pipeline.as_slice(),
+        [
+            QueryClause::Match(_),
+            QueryClause::Insert(_),
+            QueryClause::Set(_),
+            QueryClause::Insert(_),
+            QueryClause::Match(_),
+        ]
+    ));
+    assert!(matches!(
+        query.result_statement,
+        Some(PrimitiveResultStatement::Return { .. })
+    ));
     assert!(analyze("MATCH (n) INSERT (m) RETURN missing").is_err());
     assert!(analyze("MATCH (n) SET m.name = 'Nicola' INSERT (m)").is_err());
     assert!(analyze("REMOVE m.name INSERT (m)").is_err());
@@ -90,7 +118,12 @@ fn focused_insert_keeps_graph_context_and_write_intent() {
             panic!("expected graph focus for {source}");
         };
         assert!(matches!(&focused.graph_expression.value, GraphExpressionValue::NameOrVariable(name) if name == "social"));
-        assert!(clauses(&focused.statement).pipeline.iter().any(|clause| matches!(clause, QueryClause::Insert(_))));
+        assert!(
+            clauses(&focused.statement)
+                .pipeline
+                .iter()
+                .any(|clause| matches!(clause, QueryClause::Insert(_)))
+        );
         assert_eq!(ast.transaction_intent(), TransactionIntent::DataWrite);
     }
 }
@@ -99,11 +132,16 @@ fn focused_insert_keeps_graph_context_and_write_intent() {
 fn pagination_and_explicit_next_stay_at_their_respective_levels() {
     let ast = analyze("MATCH (n) ORDER BY n.name LIMIT 1 INSERT (m) RETURN m NEXT YIELD m RETURN m").unwrap();
     let ProgramBody::Activity {
-        activity: ProgramActivity::Transaction(TransactionActivity::WithBody { body, .. }), ..
-    } = &ast.body else { panic!("expected transaction body") };
-    assert!(matches!(clauses(&body.statements.first).pipeline.as_slice(), [
-        QueryClause::Match(_), QueryClause::Page(_), QueryClause::Insert(_),
-    ]));
+        activity: ProgramActivity::Transaction(TransactionActivity::WithBody { body, .. }),
+        ..
+    } = &ast.body
+    else {
+        panic!("expected transaction body")
+    };
+    assert!(matches!(
+        clauses(&body.statements.first).pipeline.as_slice(),
+        [QueryClause::Match(_), QueryClause::Page(_), QueryClause::Insert(_),]
+    ));
     assert_eq!(body.statements.continuations.len(), 1);
     assert!(body.statements.continuations[0].yield_clause.is_some());
     assert!(analyze("INSERT (m) NEXT YIELD m RETURN m").is_err());
@@ -119,7 +157,9 @@ fn delete_modes_are_preserved_for_standalone_and_pipeline_statements() {
         for source in [format!("{modifier}DELETE n"), format!("MATCH (n) {modifier}DELETE n")] {
             let ast = parse(&source).unwrap();
             let query = clauses(ast.single_statement().unwrap());
-            let Some(QueryClause::Delete(delete)) = query.pipeline.last() else { panic!("expected DELETE") };
+            let Some(QueryClause::Delete(delete)) = query.pipeline.last() else {
+                panic!("expected DELETE")
+            };
             assert_eq!(delete.delete_clause.mode, expected_mode);
             assert_eq!(ast.transaction_intent(), TransactionIntent::DataWrite);
         }
@@ -131,8 +171,8 @@ fn omitted_result_and_explicit_finish_survive_json_round_trip() {
     for (source, explicit_finish) in [("INSERT (m)", false), ("INSERT (m) FINISH", true)] {
         let ast = analyze(source).unwrap();
         let json = serde_json::to_value(&ast).unwrap();
-        let query = &json["body"]["Activity"]["activity"]["Transaction"]["WithBody"]["body"]["statements"]
-            ["first"]["Query"]["Basic"];
+        let query = &json["body"]["Activity"]["activity"]["Transaction"]["WithBody"]["body"]["statements"]["first"]["Query"]
+            ["Basic"];
         assert!(query["pipeline"][0]["Insert"].is_object());
         if explicit_finish {
             assert!(query["result_statement"]["Finish"].is_object());

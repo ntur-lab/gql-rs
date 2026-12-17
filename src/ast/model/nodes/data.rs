@@ -161,19 +161,22 @@ impl SetStatement {
 
 impl RemoveStatement {
     pub(super) fn transaction_intent(&self) -> TransactionIntent {
-        TransactionIntent::DataWrite.merge(TransactionIntent::combine(self.remove_clause.iter().filter_map(|item| {
-            match item {
+        TransactionIntent::DataWrite.merge(TransactionIntent::combine(self.remove_clause.iter().filter_map(
+            |item| match item {
                 RemoveItem::Label { labels, .. } => Some(labels.transaction_intent()),
                 _ => None,
-            }
-        })))
+            },
+        )))
     }
 }
 
 impl DeleteStatement {
     pub(super) fn transaction_intent(&self) -> TransactionIntent {
         TransactionIntent::DataWrite.merge(TransactionIntent::combine(
-            self.delete_clause.expressions.iter().map(Expression::transaction_intent),
+            self.delete_clause
+                .expressions
+                .iter()
+                .map(Expression::transaction_intent),
         ))
     }
 }
@@ -220,14 +223,16 @@ impl MatchClause {
     pub(crate) fn transaction_intent(&self) -> TransactionIntent {
         match self {
             Self::Required { pattern, .. } => {
-                TransactionIntent::combine(pattern.patterns.iter().map(PathPattern::transaction_intent))
-                    .merge(pattern.where_clause.as_ref().map_or(TransactionIntent::ReadOnly, |predicate| {
-                        predicate.condition.transaction_intent()
-                    }))
+                TransactionIntent::combine(pattern.patterns.iter().map(PathPattern::transaction_intent)).merge(
+                    pattern
+                        .where_clause
+                        .as_ref()
+                        .map_or(TransactionIntent::ReadOnly, |predicate| {
+                            predicate.condition.transaction_intent()
+                        }),
+                )
             }
-            Self::Optional { matches, .. } => {
-                TransactionIntent::combine(matches.iter().map(Self::transaction_intent))
-            }
+            Self::Optional { matches, .. } => TransactionIntent::combine(matches.iter().map(Self::transaction_intent)),
         }
     }
 }

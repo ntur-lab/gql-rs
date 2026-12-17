@@ -261,7 +261,11 @@ fn test_delimited_qualified_procedure_names_are_unquoted() {
         }
         other => panic!("expected CALL statement, got: {other:?}"),
     };
-    let CallClause::Named(NamedProcedureCall { reference: ProcedureReference::Catalog(reference), .. }) = call else {
+    let CallClause::Named(NamedProcedureCall {
+        reference: ProcedureReference::Catalog(reference),
+        ..
+    }) = call
+    else {
         panic!("expected a named catalog reference");
     };
     assert_eq!(reference.parent, ["db"]);

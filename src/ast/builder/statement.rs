@@ -97,7 +97,11 @@ impl GQLAstBuilder {
             let Some(nested) = ambient.nestedQuerySpecification() else {
                 return Ok(None);
             };
-            return Ok(Some(Self::build_nested_statement(&nested, None, Self::extract_span(&*nested))?));
+            return Ok(Some(Self::build_nested_statement(
+                &nested,
+                None,
+                Self::extract_span(&*nested),
+            )?));
         }
 
         let Some(focused) = linear.focusedLinearQueryStatement() else {
@@ -118,7 +122,9 @@ impl GQLAstBuilder {
         let graph_clause = Self::build_graph_expression(&graph_expression)?;
 
         Ok(Some(Self::build_nested_statement(
-            &nested, Some(graph_clause), Self::extract_span(&*focused_nested),
+            &nested,
+            Some(graph_clause),
+            Self::extract_span(&*focused_nested),
         )?))
     }
 
@@ -167,7 +173,8 @@ impl GQLAstBuilder {
 
         if let Some(zone) = cst.sessionSetTimeZoneClause() {
             let literal = Self::required(
-                zone.setTimeZoneValue().and_then(|value| value.timeZoneString())
+                zone.setTimeZoneValue()
+                    .and_then(|value| value.timeZoneString())
                     .and_then(|zone| zone.characterStringLiteral()),
                 "session time zone literal",
             )?;
@@ -178,21 +185,32 @@ impl GQLAstBuilder {
         }
 
         let parameter = Self::required(cst.sessionSetParameterClause(), "session parameter clause")?;
-        Ok(SessionSetClause::Parameter(Box::new(Self::build_session_set_parameter_clause(&parameter)?)))
+        Ok(SessionSetClause::Parameter(Box::new(
+            Self::build_session_set_parameter_clause(&parameter)?,
+        )))
     }
 
-    fn build_session_set_parameter_clause(cst: &SessionSetParameterClauseContextAll) -> GqlResult<SessionSetParameterClause> {
+    fn build_session_set_parameter_clause(
+        cst: &SessionSetParameterClauseContextAll,
+    ) -> GqlResult<SessionSetParameterClause> {
         let (name, declared_type, initializer) = if let Some(graph) = cst.sessionSetGraphParameterClause() {
             let typed = Self::required(graph.optTypedGraphInitializer(), "session graph initializer")?;
             let initializer = Self::required(
-                typed.graphInitializer().and_then(|initializer| initializer.graphExpression()),
+                typed
+                    .graphInitializer()
+                    .and_then(|initializer| initializer.graphExpression()),
                 "session graph expression",
             )?;
-            let declared_type = typed.graphReferenceValueType().map(|value_type| {
-                Ok(Self::build_session_parameter_type(
-                    Self::build_graph_reference_type(&value_type)?, Self::extract_span(&*value_type), typed.typed().as_deref(),
-                ))
-            }).transpose()?;
+            let declared_type = typed
+                .graphReferenceValueType()
+                .map(|value_type| {
+                    Ok(Self::build_session_parameter_type(
+                        Self::build_graph_reference_type(&value_type)?,
+                        Self::extract_span(&*value_type),
+                        typed.typed().as_deref(),
+                    ))
+                })
+                .transpose()?;
             (
                 graph.sessionSetParameterName(),
                 declared_type,
@@ -204,14 +222,21 @@ impl GQLAstBuilder {
         } else if let Some(table) = cst.sessionSetBindingTableParameterClause() {
             let typed = Self::required(table.optTypedBindingTableInitializer(), "session table initializer")?;
             let initializer = Self::required(
-                typed.bindingTableInitializer().and_then(|initializer| initializer.bindingTableExpression()),
+                typed
+                    .bindingTableInitializer()
+                    .and_then(|initializer| initializer.bindingTableExpression()),
                 "session binding table expression",
             )?;
-            let declared_type = typed.bindingTableReferenceValueType().map(|value_type| {
-                Ok(Self::build_session_parameter_type(
-                    Self::build_binding_table_reference_type(&value_type)?, Self::extract_span(&*value_type), typed.typed().as_deref(),
-                ))
-            }).transpose()?;
+            let declared_type = typed
+                .bindingTableReferenceValueType()
+                .map(|value_type| {
+                    Ok(Self::build_session_parameter_type(
+                        Self::build_binding_table_reference_type(&value_type)?,
+                        Self::extract_span(&*value_type),
+                        typed.typed().as_deref(),
+                    ))
+                })
+                .transpose()?;
             (
                 table.sessionSetParameterName(),
                 declared_type,
@@ -224,14 +249,21 @@ impl GQLAstBuilder {
             let value = Self::required(cst.sessionSetValueParameterClause(), "session value parameter clause")?;
             let typed = Self::required(value.optTypedValueInitializer(), "session value initializer")?;
             let initializer = Self::required(
-                typed.valueInitializer().and_then(|initializer| initializer.valueExpression()),
+                typed
+                    .valueInitializer()
+                    .and_then(|initializer| initializer.valueExpression()),
                 "session value expression",
             )?;
-            let declared_type = typed.valueType().map(|value_type| {
-                Ok(Self::build_session_parameter_type(
-                    Self::build_value_type(&value_type)?, Self::extract_span(&*value_type), typed.typed().as_deref(),
-                ))
-            }).transpose()?;
+            let declared_type = typed
+                .valueType()
+                .map(|value_type| {
+                    Ok(Self::build_session_parameter_type(
+                        Self::build_value_type(&value_type)?,
+                        Self::extract_span(&*value_type),
+                        typed.typed().as_deref(),
+                    ))
+                })
+                .transpose()?;
             (
                 value.sessionSetParameterName(),
                 declared_type,
@@ -256,25 +288,47 @@ impl GQLAstBuilder {
         })
     }
 
-    fn build_session_parameter_type(value_type: ValueType, mut span: Span, marker: Option<&TypedContextAll>) -> SessionParameterType {
+    fn build_session_parameter_type(
+        value_type: ValueType,
+        mut span: Span,
+        marker: Option<&TypedContextAll>,
+    ) -> SessionParameterType {
         let marker = marker.map(|marker| {
             let marker_span = Self::extract_span(marker);
             span.start_line = marker_span.start_line;
             span.start_col = marker_span.start_col;
-            if marker.DOUBLE_COLON().is_some() { PropertyTypeMarker::DoubleColon } else { PropertyTypeMarker::Typed }
+            if marker.DOUBLE_COLON().is_some() {
+                PropertyTypeMarker::DoubleColon
+            } else {
+                PropertyTypeMarker::Typed
+            }
         });
-        SessionParameterType { value_type, marker, span }
+        SessionParameterType {
+            value_type,
+            marker,
+            span,
+        }
     }
 
-    fn build_session_parameter_reference(cst: &SessionParameterSpecificationContextAll) -> GqlResult<SessionParameterReference> {
+    fn build_session_parameter_reference(
+        cst: &SessionParameterSpecificationContextAll,
+    ) -> GqlResult<SessionParameterReference> {
         let token = cst.get_text();
-        let name = token.strip_prefix('$').ok_or_else(|| Self::parse_err("Invalid session parameter reference".into()))?;
-        Ok(SessionParameterReference { name: Self::identifier_text(name), span: Self::extract_span(cst) })
+        let name = token
+            .strip_prefix('$')
+            .ok_or_else(|| Self::parse_err("Invalid session parameter reference".into()))?;
+        Ok(SessionParameterReference {
+            name: Self::identifier_text(name),
+            span: Self::extract_span(cst),
+        })
     }
 
     pub(super) fn build_session_reset_clause(cst: &SessionResetCommandContextAll) -> GqlResult<SessionResetClause> {
         let Some(args) = cst.sessionResetArguments() else {
-            return Ok(SessionResetClause { target: SessionResetTarget::Unspecified, span: Self::extract_span(cst) });
+            return Ok(SessionResetClause {
+                target: SessionResetTarget::Unspecified,
+                span: Self::extract_span(cst),
+            });
         };
 
         let target = if args.PARAMETERS().is_some() || args.CHARACTERISTICS().is_some() {
@@ -289,7 +343,9 @@ impl GQLAstBuilder {
         } else if args.SCHEMA().is_some() {
             SessionResetTarget::Schema
         } else if args.GRAPH().is_some() {
-            SessionResetTarget::Graph { property_graph_keyword: args.PROPERTY().is_some() }
+            SessionResetTarget::Graph {
+                property_graph_keyword: args.PROPERTY().is_some(),
+            }
         } else if args.TIME().is_some() {
             SessionResetTarget::TimeZone
         } else {
@@ -300,7 +356,10 @@ impl GQLAstBuilder {
             }
         };
 
-        Ok(SessionResetClause { target, span: Self::extract_span(&*args) })
+        Ok(SessionResetClause {
+            target,
+            span: Self::extract_span(&*args),
+        })
     }
 
     /// Build a Query-like Statement from a LinearDataModifyingStatementContext, handling specific cases where certain data modifying statements are represented as queries in the AST for compatibility reasons. It checks for the presence of specific CST patterns that correspond to these special cases and constructs the corresponding Query AST nodes if a match is found, returning None if the LinearDataModifyingStatement does not match any of the special cases.
@@ -634,11 +693,15 @@ impl GQLAstBuilder {
                 Self::parse_err("Query not valid: missing nestedQuerySpecification in focused nested query".into())
             })?;
             let graph = Self::required(
-                focused_nested.useGraphClause().and_then(|clause| clause.graphExpression()),
+                focused_nested
+                    .useGraphClause()
+                    .and_then(|clause| clause.graphExpression()),
                 "focused nested query graph",
             )?;
             return match Self::build_nested_statement(
-                &nested, Some(Self::build_graph_expression(&graph)?), Self::extract_span(&*focused_nested),
+                &nested,
+                Some(Self::build_graph_expression(&graph)?),
+                Self::extract_span(&*focused_nested),
             )? {
                 Statement::Query(query) => Ok(query),
                 _ => Self::parse_error("Focused nested query specification must contain query statements"),
@@ -748,7 +811,10 @@ impl GQLAstBuilder {
                     span: Self::extract_span(&*p),
                 }));
             } else {
-                return Self::parse_error(format!("Unsupported primitive query statement: {}", primitive.get_text()));
+                return Self::parse_error(format!(
+                    "Unsupported primitive query statement: {}",
+                    primitive.get_text()
+                ));
             }
         } else if let Some(call_query) = simple_query_statement.callQueryStatement() {
             let call_proc = call_query
@@ -819,9 +885,7 @@ impl GQLAstBuilder {
             if let Some(graph_matches) = body.selectGraphMatchList() {
                 for select_graph_match in graph_matches.selectGraphMatch_all() {
                     if let Some(graph_expression) = select_graph_match.graphExpression() {
-                        pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(
-                            &graph_expression,
-                        )?));
+                        pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(&graph_expression)?));
                     }
 
                     let match_statement = select_graph_match
@@ -832,9 +896,7 @@ impl GQLAstBuilder {
                 }
             } else if let Some(query_spec) = body.selectQuerySpecification() {
                 if let Some(graph_expression) = query_spec.graphExpression() {
-                    pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(
-                        &graph_expression,
-                    )?));
+                    pipeline.push(QueryClause::UseGraph(Self::build_graph_expression(&graph_expression)?));
                 }
 
                 if let Some(nested_query_spec) = query_spec.nestedQuerySpecification() {
@@ -866,29 +928,31 @@ impl GQLAstBuilder {
         };
 
         let projection = if let Some(select_item_list) = select_stmt.selectItemList() {
-            ReturnProjection::Items(select_item_list
-                .selectItem_all()
-                .into_iter()
-                .map(|item| {
-                    let expression = item
-                        .aggregatingValueExpression()
-                        .ok_or_else(|| {
-                            Self::parse_err("CST not valid: aggregatingValueExpression missing in SELECT item".into())
+            ReturnProjection::Items(
+                select_item_list
+                    .selectItem_all()
+                    .into_iter()
+                    .map(|item| {
+                        let expression = item
+                            .aggregatingValueExpression()
+                            .ok_or_else(|| {
+                                Self::parse_err("CST not valid: aggregatingValueExpression missing in SELECT item".into())
+                            })
+                            .and_then(|agg| Self::build_expression_from_aggregating_value_expression(&agg))?;
+
+                        let alias = item
+                            .selectItemAlias()
+                            .and_then(|alias_ctx| alias_ctx.identifier())
+                            .map(|id| Self::identifier_text(&id.get_text()));
+
+                        Ok(ReturnItem {
+                            expression,
+                            alias,
+                            span: span.clone(),
                         })
-                        .and_then(|agg| Self::build_expression_from_aggregating_value_expression(&agg))?;
-
-                    let alias = item
-                        .selectItemAlias()
-                        .and_then(|alias_ctx| alias_ctx.identifier())
-                        .map(|id| Self::identifier_text(&id.get_text()));
-
-                    Ok(ReturnItem {
-                        expression,
-                        alias,
-                        span: span.clone(),
                     })
-                })
-                .collect::<GqlResult<Vec<_>>>()?)
+                    .collect::<GqlResult<Vec<_>>>()?,
+            )
         } else {
             ReturnProjection::Wildcard
         };
@@ -1089,13 +1153,19 @@ impl GQLAstBuilder {
             let body = Self::build_procedure_body(&procedure_body)?;
 
             let captures = inline_call.variableScopeClause().map(|scope| {
-                let bindings = scope.bindingVariableReferenceList().into_iter()
+                let bindings = scope
+                    .bindingVariableReferenceList()
+                    .into_iter()
                     .flat_map(|list| list.bindingVariableReference_all())
                     .map(|binding| ProcedureCapture {
                         name: Self::identifier_text(&binding.get_text()),
                         span: Self::extract_span(&*binding),
-                    }).collect();
-                ProcedureCaptureScope { bindings, span: Self::extract_span(&*scope) }
+                    })
+                    .collect();
+                ProcedureCaptureScope {
+                    bindings,
+                    span: Self::extract_span(&*scope),
+                }
             });
 
             Ok(CallClause::Inline(InlineProcedureCall {
@@ -1115,7 +1185,10 @@ impl GQLAstBuilder {
     fn build_procedure_reference(reference: &ProcedureReferenceContextAll) -> GqlResult<ProcedureReference> {
         let span = Self::extract_span(reference);
         if let Some(parameter) = reference.referenceParameterSpecification() {
-            return Ok(ProcedureReference::Parameter { name: parameter.get_text(), span });
+            return Ok(ProcedureReference::Parameter {
+                name: parameter.get_text(),
+                span,
+            });
         }
 
         let catalog = Self::required(reference.catalogProcedureParentAndName(), "catalog procedure reference")?;
@@ -1198,9 +1271,7 @@ impl GQLAstBuilder {
                     .and_then(|n| n.fieldName())
                     .ok_or_else(|| Self::parse_err("CST not valid: yieldItemName missing".into()))?;
 
-                let alias = it
-                    .yieldItemAlias()
-                    .and_then(|a| a.bindingVariable());
+                let alias = it.yieldItemAlias().and_then(|a| a.bindingVariable());
 
                 Ok(YieldItem {
                     column_name: Self::identifier_text(&column.get_text()),

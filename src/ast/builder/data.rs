@@ -24,15 +24,27 @@ use super::*;
 
 impl GQLAstBuilder {
     /// Builds one ordered pipeline for the ambient or focused data-access body.
-    pub(super) fn build_data_access_pipeline(
-        cst: &LinearDataModifyingStatementContextAll,
-    ) -> GqlResult<Statement> {
+    pub(super) fn build_data_access_pipeline(cst: &LinearDataModifyingStatementContextAll) -> GqlResult<Statement> {
         let (clauses, result, span) = if let Some(ambient) = cst.ambientLinearDataModifyingStatement() {
-            let body = Self::required(ambient.ambientLinearDataModifyingStatementBody(), "ambient data-access body")?;
-            (body.simpleLinearDataAccessingStatement(), body.primitiveResultStatement(), Self::extract_span(&*body))
+            let body = Self::required(
+                ambient.ambientLinearDataModifyingStatementBody(),
+                "ambient data-access body",
+            )?;
+            (
+                body.simpleLinearDataAccessingStatement(),
+                body.primitiveResultStatement(),
+                Self::extract_span(&*body),
+            )
         } else if let Some(focused) = cst.focusedLinearDataModifyingStatement() {
-            let body = Self::required(focused.focusedLinearDataModifyingStatementBody(), "focused data-access body")?;
-            (body.simpleLinearDataAccessingStatement(), body.primitiveResultStatement(), Self::extract_span(&*body))
+            let body = Self::required(
+                focused.focusedLinearDataModifyingStatementBody(),
+                "focused data-access body",
+            )?;
+            (
+                body.simpleLinearDataAccessingStatement(),
+                body.primitiveResultStatement(),
+                Self::extract_span(&*body),
+            )
         } else {
             return Self::parse_error("Expected ambient or focused data-access statement");
         };
@@ -49,10 +61,15 @@ impl GQLAstBuilder {
             }
         }
 
-        let result_statement = result.as_deref()
+        let result_statement = result
+            .as_deref()
             .map(Self::build_result_statement_from_primitive_result_statement)
             .transpose()?;
-        let statement = Statement::Query(Query::Basic(QueryClauses { pipeline, result_statement, span }));
+        let statement = Statement::Query(Query::Basic(QueryClauses {
+            pipeline,
+            result_statement,
+            span,
+        }));
         Self::wrap_focused_linear_data_statement(cst, statement)
     }
 
@@ -67,7 +84,10 @@ impl GQLAstBuilder {
         if let Some(insert) = primitive.insertStatement() {
             Self::build_insert_statement_from_context(&insert).map(QueryClause::Insert)
         } else if let Some(set) = primitive.setStatement() {
-            Ok(QueryClause::Set(SetStatement { items: Self::build_set_items_from_context(&set)?, span }))
+            Ok(QueryClause::Set(SetStatement {
+                items: Self::build_set_items_from_context(&set)?,
+                span,
+            }))
         } else if let Some(remove) = primitive.removeStatement() {
             Ok(QueryClause::Remove(RemoveStatement {
                 remove_clause: Self::build_remove_items_from_context(&remove)?,
@@ -335,10 +355,7 @@ impl GQLAstBuilder {
                 span: span.clone(),
             })
         } else {
-            Self::parse_error(format!(
-                "CST not valid: unsupported SET item: {}",
-                cst.get_text()
-            ))
+            Self::parse_error(format!("CST not valid: unsupported SET item: {}", cst.get_text()))
         }
     }
 
@@ -395,10 +412,7 @@ impl GQLAstBuilder {
                 span: span.clone(),
             })
         } else {
-            Self::parse_error(format!(
-                "CST not valid: unsupported REMOVE item: {}",
-                cst.get_text()
-            ))
+            Self::parse_error(format!("CST not valid: unsupported REMOVE item: {}", cst.get_text()))
         }
     }
 

@@ -31,8 +31,15 @@ macro_rules! test_session_statement {
 
             let ast = gql_rs::analyze($query).expect("SESSION statement should analyze");
             let (sets, resets) = match &ast.body {
-                ProgramBody::Activity { activity: ProgramActivity::Session(session), .. } => {
-                    let sets = session.commands.iter().filter(|cmd| matches!(cmd, SessionCommand::Set { .. })).count();
+                ProgramBody::Activity {
+                    activity: ProgramActivity::Session(session),
+                    ..
+                } => {
+                    let sets = session
+                        .commands
+                        .iter()
+                        .filter(|cmd| matches!(cmd, SessionCommand::Set { .. }))
+                        .count();
                     (sets, session.commands.len() - sets)
                 }
                 ProgramBody::CloseOnly(_) => (0, 0),

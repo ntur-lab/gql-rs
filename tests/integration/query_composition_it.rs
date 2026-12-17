@@ -42,8 +42,14 @@ fn focused_nested_data_modifying_procedure_preserves_graph_scope() {
     let Statement::Query(Query::Basic(query)) = &body.statements.first else {
         panic!("expected a data-access pipeline");
     };
-    assert!(matches!(query.pipeline.as_slice(), [QueryClause::Match(_), QueryClause::Set(_)]));
-    assert!(matches!(query.result_statement, Some(PrimitiveResultStatement::Finish { .. })));
+    assert!(matches!(
+        query.pipeline.as_slice(),
+        [QueryClause::Match(_), QueryClause::Set(_)]
+    ));
+    assert!(matches!(
+        query.result_statement,
+        Some(PrimitiveResultStatement::Finish { .. })
+    ));
     assert!(body.statements.continuations.is_empty());
 }
 
