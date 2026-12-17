@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: ["dev", "main"]
+  pull_request:
+    branches: ["dev", "main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+# Superseded runs are cancelled on pull requests only: every push to dev/main keeps its own result.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          components: rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-key: test
+          save-cache: ${{ github.event_name == 'push' }}
+
+      # Compiles the crate once and reuses it for every suite.
+      - name: Build tests
+        run: cargo test --locked --all-features --no-run
+
+      - name: Unit tests
+        run: cargo test --locked --all-features --lib
+
+      - name: Integration tests
+        run: cargo test --locked --all-features --test integration
+
+      - name: TCK
+        run: cargo test --locked --all-features --test gql_tck
+
+      - name: AST fixtures
+        run: cargo test --locked --all-features --test ast_conformance
+
+      - name: Documentation tests
+        run: cargo test --locked --all-features --doc
+
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+
+    env:
+      RUSTDOCFLAGS: -D warnings
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-key: docs
+          save-cache: ${{ github.event_name == 'push' }}
+
+      - name: Build documentation
+        run: cargo doc --locked --all-features --no-deps
+
+  # Single status to mark as required in the branch protection rules.
+  ci-success:
+    name: CI success
+    if: always()
+    needs: [fmt, test, docs]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              exit 1
+            fi
+          done

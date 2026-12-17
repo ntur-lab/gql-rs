@@ -1,0 +1,58 @@
+name: Set up Rust
+description: >
+  Installs the Rust toolchain declared by `rust-version` in Cargo.toml (the single
+  source of truth for the MSRV) and restores the Cargo cache.
+
+inputs:
+  components:
+    description: Space-separated list of rustup components to install (e.g. "clippy rustfmt").
+    required: false
+    default: ""
+  cache-key:
+    description: Shared key for Swatinem/rust-cache. Leave empty to skip caching.
+    required: false
+    default: ""
+  save-cache:
+    description: Whether this run may save the cache ("true"/"false").
+    required: false
+    default: "false"
+
+outputs:
+  toolchain:
+    description: The installed toolchain version.
+    value: ${{ steps.version.outputs.toolchain }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read toolchain version from Cargo.toml
+      id: version
+      shell: bash
+      run: |
+        toolchain=$(sed -n 's/^rust-version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+        if [ -z "$toolchain" ]; then
+          echo "::error file=Cargo.toml::rust-version is missing from Cargo.toml"
+          exit 1
+        fi
+        echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+
+    - name: Install Rust ${{ steps.version.outputs.toolchain }}
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ steps.version.outputs.toolchain }}
+        COMPONENTS: ${{ inputs.components }}
+      run: |
+        args=(--profile minimal)
+        for component in $COMPONENTS; do
+          args+=(--component "$component")
+        done
+        rustup toolchain install "$TOOLCHAIN" "${args[@]}"
+        rustup default "$TOOLCHAIN"
+        rustc --version
+
+    - name: Restore Cargo cache
+      if: inputs.cache-key != ''
+      uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      with:
+        shared-key: ${{ inputs.cache-key }}
+        save-if: ${{ inputs.save-cache }}

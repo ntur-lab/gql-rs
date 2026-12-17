@@ -22,10 +22,7 @@
 
 use super::*;
 
-pub(super) fn validate_match_clause(
-    clause: &MatchClause,
-    scope: &mut SemanticContext,
-) -> Result<(), GqlError> {
+pub(super) fn validate_match_clause(clause: &MatchClause, scope: &mut SemanticContext) -> Result<(), GqlError> {
     match clause {
         MatchClause::Required { pattern, .. } => validate_graph_match(pattern, scope),
         MatchClause::Optional { matches, span } => {
@@ -40,7 +37,13 @@ pub(super) fn validate_match_clause(
 
             for (name, symbol) in local.iter() {
                 if scope.get(name).is_none() {
-                    scope.bind(name, Symbol { nullable: Some(true), ..symbol.clone() });
+                    scope.bind(
+                        name,
+                        Symbol {
+                            nullable: Some(true),
+                            ..symbol.clone()
+                        },
+                    );
                 }
             }
             Ok(())
@@ -53,7 +56,11 @@ fn validate_graph_match(graph: &MatchClauseItem, scope: &mut SemanticContext) ->
         return Err(validation_err("Graph pattern cannot be empty", Some(&graph.span)));
     }
 
-    let paths = graph.patterns.iter().map(|path| collect_path_bindings(path, None)).collect::<Result<Vec<_>, _>>()?;
+    let paths = graph
+        .patterns
+        .iter()
+        .map(|path| collect_path_bindings(path, None))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut bindings = PatternBindings::default();
     for path in &paths {
         bindings.extend(path)?;
@@ -84,13 +91,24 @@ fn validate_graph_match(graph: &MatchClauseItem, scope: &mut SemanticContext) ->
             let name = item.variable.trim();
             match bindings.get(name) {
                 Some(binding) if binding.kind.is_none() => {
-                    return Err(validation_err(format!("Cannot YIELD subpath marker '{name}'"), Some(&item.span)));
+                    return Err(validation_err(
+                        format!("Cannot YIELD subpath marker '{name}'"),
+                        Some(&item.span),
+                    ));
                 }
-                None => return Err(validation_err(format!("Unknown graph pattern YIELD variable '{name}'"), Some(&item.span))),
+                None => {
+                    return Err(validation_err(
+                        format!("Unknown graph pattern YIELD variable '{name}'"),
+                        Some(&item.span),
+                    ));
+                }
                 Some(_) => {}
             }
             if !yielded.insert(name.to_owned()) {
-                return Err(validation_err(format!("Duplicate graph pattern YIELD variable '{name}'"), Some(&item.span)));
+                return Err(validation_err(
+                    format!("Duplicate graph pattern YIELD variable '{name}'"),
+                    Some(&item.span),
+                ));
             }
         }
         for item in items {
@@ -101,7 +119,9 @@ fn validate_graph_match(graph: &MatchClauseItem, scope: &mut SemanticContext) ->
         }
     } else {
         for binding in bindings.ordered {
-            if binding.kind.is_some() && let Some(symbol) = pattern_scope.get(binding.name) {
+            if binding.kind.is_some()
+                && let Some(symbol) = pattern_scope.get(binding.name)
+            {
                 scope.bind(binding.name, symbol.clone());
             }
         }
@@ -131,18 +151,28 @@ impl<'a> PatternBindings<'a> {
     }
 
     fn insert(&mut self, binding: PatternBinding<'a>, alternative: bool) -> Result<(), GqlError> {
-        let PatternBinding { name, kind, grouped, conditional, span } = binding;
+        let PatternBinding {
+            name,
+            kind,
+            grouped,
+            conditional,
+            span,
+        } = binding;
         if name.is_empty() {
             return Err(validation_err("Pattern variable cannot be empty", Some(span)));
         }
         if let Some(&index) = self.by_name.get(name) {
             let existing = &mut self.ordered[index];
             let element = matches!(kind, Some(SymbolKind::Node | SymbolKind::Edge));
-            if existing.kind != kind || existing.grouped != grouped
+            if existing.kind != kind
+                || existing.grouped != grouped
                 || (!alternative && (!element || grouped || conditional || existing.conditional))
             {
                 return Err(validation_err(
-                    format!("Conflicting declaration of pattern variable '{name}' (first declaration at {}:{})", existing.span.start_line, existing.span.start_col),
+                    format!(
+                        "Conflicting declaration of pattern variable '{name}' (first declaration at {}:{})",
+                        existing.span.start_line, existing.span.start_col
+                    ),
                     Some(span),
                 ));
             }
@@ -165,7 +195,10 @@ impl<'a> PatternBindings<'a> {
         let mut scope = outer.clone();
         for binding in &self.ordered {
             if let Some(kind) = binding.kind {
-                scope.bind_pattern(binding.name, Symbol::pattern(kind, binding.conditional, binding.grouped, binding.span))?;
+                scope.bind_pattern(
+                    binding.name,
+                    Symbol::pattern(kind, binding.conditional, binding.grouped, binding.span),
+                )?;
             }
         }
         Ok(scope)
@@ -173,10 +206,19 @@ impl<'a> PatternBindings<'a> {
 }
 
 fn pattern_binding<'a>(name: &'a str, kind: Option<SymbolKind>, span: &'a Span) -> PatternBinding<'a> {
-    PatternBinding { name: name.trim(), kind, grouped: false, conditional: false, span }
+    PatternBinding {
+        name: name.trim(),
+        kind,
+        grouped: false,
+        conditional: false,
+        span,
+    }
 }
 
-fn collect_path_bindings<'a>(path: &'a PathPattern, subpath_span: Option<&'a Span>) -> Result<PatternBindings<'a>, GqlError> {
+fn collect_path_bindings<'a>(
+    path: &'a PathPattern,
+    subpath_span: Option<&'a Span>,
+) -> Result<PatternBindings<'a>, GqlError> {
     let terms = path_pattern_term_slices(path);
     let mut bindings = PatternBindings::default();
     let mut occurrences = HashMap::new();
@@ -204,7 +246,10 @@ fn collect_element_bindings(element: &PatternElement) -> Result<PatternBindings<
     let mut bindings = PatternBindings::default();
     let declaration = match element {
         PatternElement::Node(node) => node.id.as_ref().map(|name| (name, SymbolKind::Node, &node.span, None)),
-        PatternElement::Edge(edge) => edge.id.as_ref().map(|name| (name, SymbolKind::Edge, &edge.span, edge.quantifier.as_ref())),
+        PatternElement::Edge(edge) => edge
+            .id
+            .as_ref()
+            .map(|name| (name, SymbolKind::Edge, &edge.span, edge.quantifier.as_ref())),
         PatternElement::Group(group) => return collect_path_bindings(&group.pattern, Some(&group.span)),
         PatternElement::Quantified(path) => {
             bindings = collect_element_bindings(&path.operand)?;
@@ -240,9 +285,12 @@ fn outside_operand(
     let mut external = scope.clone();
     for binding in &siblings[index].ordered {
         let element = matches!(binding.kind, Some(SymbolKind::Node | SymbolKind::Edge));
-        if element && !siblings.iter().enumerate().any(|(other, bindings)| {
-            other != index && bindings.get(binding.name).is_some()
-        }) {
+        if element
+            && !siblings
+                .iter()
+                .enumerate()
+                .any(|(other, bindings)| other != index && bindings.get(binding.name).is_some())
+        {
             if let Some(previous) = outer.get(binding.name) {
                 external.bind(binding.name, previous.clone());
             } else {
@@ -264,10 +312,18 @@ fn match_path_prefix<'a>(path: &'a PathPattern, graph: &'a MatchClauseItem) -> R
     let mut search = path.path_search.as_ref();
     if let Some(keep) = &graph.keep {
         if let Some(local) = search {
-            return Err(validation_err(format!("KEEP cannot be combined with a path search prefix ({local:?})"), Some(&keep.span)));
+            return Err(validation_err(
+                format!("KEEP cannot be combined with a path search prefix ({local:?})"),
+                Some(&keep.span),
+            ));
         }
-        if let (Some(local), Some(global)) = (mode, keep.path_mode.as_ref()) && local != global {
-            return Err(validation_err(format!("KEEP path mode {global:?} conflicts with path mode {local:?}"), Some(&keep.span)));
+        if let (Some(local), Some(global)) = (mode, keep.path_mode.as_ref())
+            && local != global
+        {
+            return Err(validation_err(
+                format!("KEEP path mode {global:?} conflicts with path mode {local:?}"),
+                Some(&keep.span),
+            ));
         }
         mode = mode.or(keep.path_mode.as_ref());
         search = keep.path_search.as_ref();
@@ -290,12 +346,15 @@ fn validate_match_path(
     let local = path.path_mode.as_ref();
     // Any restrictive mode bounds repetitions. Node restrictions also let us
     // diagnose cycles forced by the pattern.
-    let mode = [local, constraints.mode].into_iter().flatten().max_by_key(|mode| match mode {
-        PathMode::Walk => 0,
-        PathMode::Trail => 1,
-        PathMode::Simple => 2,
-        PathMode::Acyclic => 3,
-    });
+    let mode = [local, constraints.mode]
+        .into_iter()
+        .flatten()
+        .max_by_key(|mode| match mode {
+            PathMode::Walk => 0,
+            PathMode::Trail => 1,
+            PathMode::Simple => 2,
+            PathMode::Acyclic => 3,
+        });
     let constraints = PathConstraints { mode, ..constraints };
     validate_path_cycles(path, mode)?;
 
@@ -304,7 +363,10 @@ fn validate_match_path(
         return Err(validation_err("Path pattern cannot be empty", Some(&path.span)));
     }
     for term in terms {
-        let siblings = term.iter().map(collect_element_bindings).collect::<Result<Vec<_>, _>>()?;
+        let siblings = term
+            .iter()
+            .map(collect_element_bindings)
+            .collect::<Result<Vec<_>, _>>()?;
         let mut bindings = PatternBindings::default();
         for sibling in &siblings {
             bindings.extend(sibling)?;
@@ -349,9 +411,17 @@ fn validate_match_element(
         PatternElement::Quantified(path) => {
             validate_match_quantifier(&path.quantifier, &path.span, constraints, in_repetition)?;
             if path.quantifier != PathQuantifier::Optional && !has_required_edge(&path.operand) {
-                return Err(validation_err("A repeated path operand must contain an edge in every alternative", Some(&path.span)));
+                return Err(validation_err(
+                    "A repeated path operand must contain an edge in every alternative",
+                    Some(&path.span),
+                ));
             }
-            validate_match_element(&path.operand, outer, constraints, in_repetition || path.quantifier != PathQuantifier::Optional)
+            validate_match_element(
+                &path.operand,
+                outer,
+                constraints,
+                in_repetition || path.quantifier != PathQuantifier::Optional,
+            )
         }
         PatternElement::Simplified(path) => validate_simplified_path(&path.expression, constraints, in_repetition),
     }
@@ -365,15 +435,32 @@ fn validate_simplified_path(
     use SimplifiedPathExpression::*;
     match expression {
         Edge { .. } => {}
-        Group { expression, .. } | Negated { operand: expression, .. } | DirectionOverride { operand: expression, .. } => {
+        Group { expression, .. }
+        | Negated {
+            operand: expression, ..
+        }
+        | DirectionOverride {
+            operand: expression, ..
+        } => {
             validate_simplified_path(expression, constraints, in_repetition)?;
         }
-        Quantified { operand, quantifier, span } => {
+        Quantified {
+            operand,
+            quantifier,
+            span,
+        } => {
             validate_match_quantifier(quantifier, span, constraints, in_repetition)?;
             if *quantifier != PathQuantifier::Optional && !simplified_has_required_edge(operand) {
-                return Err(validation_err("A repeated path operand must contain an edge in every alternative", Some(span)));
+                return Err(validation_err(
+                    "A repeated path operand must contain an edge in every alternative",
+                    Some(span),
+                ));
             }
-            validate_simplified_path(operand, constraints, in_repetition || *quantifier != PathQuantifier::Optional)?;
+            validate_simplified_path(
+                operand,
+                constraints,
+                in_repetition || *quantifier != PathQuantifier::Optional,
+            )?;
         }
         Concatenation { operands, .. } | Alternation { operands, .. } => {
             for operand in operands {
@@ -388,11 +475,7 @@ fn validate_simplified_path(
     Ok(())
 }
 
-fn validate_pattern_predicate(
-    predicate: &WhereClause,
-    scope: &SemanticContext,
-    name: &str,
-) -> Result<(), GqlError> {
+fn validate_pattern_predicate(predicate: &WhereClause, scope: &SemanticContext, name: &str) -> Result<(), GqlError> {
     validate_condition(&predicate.condition, scope, name, &predicate.span)?;
     check_no_aggregates_in_where(&predicate.condition)
 }
@@ -426,11 +509,16 @@ fn validate_path_cycles(pattern: &PathPattern, mode: Option<&PathMode>) -> Resul
         for element in term {
             position += usize::from(has_required_edge(element));
             let PatternElement::Node(node) = element else { continue };
-            let Some(name) = node.id.as_deref().map(str::trim).filter(|name| !name.is_empty()) else { continue };
+            let Some(name) = node.id.as_deref().map(str::trim).filter(|name| !name.is_empty()) else {
+                continue;
+            };
             let first = *seen.entry(name).or_insert(position);
             let closes_simple_path = *mode == PathMode::Simple && first == 0 && position == last_position;
             if first < position && !closes_simple_path {
-                return Err(validation_err(format!("Path mode {mode:?} forbids repeating node '{name}' at distinct path positions"), Some(&node.span)));
+                return Err(validation_err(
+                    format!("Path mode {mode:?} forbids repeating node '{name}' at distinct path positions"),
+                    Some(&node.span),
+                ));
             }
         }
     }
@@ -442,7 +530,8 @@ fn has_required_edge(element: &PatternElement) -> bool {
         PatternElement::Node(_) => false,
         PatternElement::Edge(edge) => edge.quantifier.as_ref().is_none_or(requires_repetition),
         PatternElement::Group(group) => path_pattern_term_slices(&group.pattern)
-            .into_iter().all(|term| term.iter().any(has_required_edge)),
+            .into_iter()
+            .all(|term| term.iter().any(has_required_edge)),
         PatternElement::Quantified(path) => requires_repetition(&path.quantifier) && has_required_edge(&path.operand),
         PatternElement::Simplified(path) => simplified_has_required_edge(&path.expression),
     }
@@ -452,8 +541,13 @@ fn simplified_has_required_edge(expression: &SimplifiedPathExpression) -> bool {
     use SimplifiedPathExpression::*;
     match expression {
         Edge { .. } | Negated { .. } => true,
-        Group { expression: operand, .. } | DirectionOverride { operand, .. } => simplified_has_required_edge(operand),
-        Quantified { operand, quantifier, .. } => requires_repetition(quantifier) && simplified_has_required_edge(operand),
+        Group {
+            expression: operand, ..
+        }
+        | DirectionOverride { operand, .. } => simplified_has_required_edge(operand),
+        Quantified {
+            operand, quantifier, ..
+        } => requires_repetition(quantifier) && simplified_has_required_edge(operand),
         Concatenation { operands, .. } => operands.iter().any(simplified_has_required_edge),
         Alternation { operands, .. } => operands.iter().all(simplified_has_required_edge),
         Conjunction { left, right, .. } => simplified_has_required_edge(left) || simplified_has_required_edge(right),
@@ -461,7 +555,10 @@ fn simplified_has_required_edge(expression: &SimplifiedPathExpression) -> bool {
 }
 
 fn requires_repetition(quantifier: &PathQuantifier) -> bool {
-    matches!(quantifier, PathQuantifier::Exact(1..) | PathQuantifier::AtLeast(1..) | PathQuantifier::Range { min: 1.., .. })
+    matches!(
+        quantifier,
+        PathQuantifier::Exact(1..) | PathQuantifier::AtLeast(1..) | PathQuantifier::Range { min: 1.., .. }
+    )
 }
 
 /// Function to validate node pattern content and register node variables into scope.
@@ -494,7 +591,6 @@ pub(super) fn validate_node(node: &Node, scope: &mut SemanticContext) -> Result<
 }
 /// Validates edge predicates with the edge variable bound to a single edge.
 pub(super) fn validate_edge(edge: &Edge, scope: &mut SemanticContext) -> Result<(), GqlError> {
-
     if let Some(id) = &edge.id {
         let trimmed = id.trim();
         if trimmed.is_empty() {
@@ -542,23 +638,27 @@ fn validate_match_quantifier(
 ) -> Result<(), GqlError> {
     validate_path_quantifier(quantifier, span)?;
     if in_repetition && *quantifier != PathQuantifier::Optional {
-        return Err(validation_err("A repeated path operand cannot contain another repetition", Some(span)));
+        return Err(validation_err(
+            "A repeated path operand cannot contain another repetition",
+            Some(span),
+        ));
     }
 
     let unbounded = matches!(quantifier, PathQuantifier::AtLeast(_));
-    if unbounded && matches!(constraints.mode, None | Some(PathMode::Walk))
+    if unbounded
+        && matches!(constraints.mode, None | Some(PathMode::Walk))
         && matches!(constraints.search, None | Some(PathSearch::All))
     {
-        return Err(validation_err("An unbounded REPEATABLE ELEMENTS path needs a restrictive path mode or search", Some(span)));
+        return Err(validation_err(
+            "An unbounded REPEATABLE ELEMENTS path needs a restrictive path mode or search",
+            Some(span),
+        ));
     }
     Ok(())
 }
 
 /// Function to validate key/value pairs of a property map expression.
-pub(super) fn validate_property_map(
-    property_map: &PropertyMap,
-    scope: &SemanticContext,
-) -> Result<(), GqlError> {
+pub(super) fn validate_property_map(property_map: &PropertyMap, scope: &SemanticContext) -> Result<(), GqlError> {
     for prop in &property_map.properties {
         if prop.key.trim().is_empty() {
             return Err(validation_err(

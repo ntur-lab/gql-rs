@@ -103,19 +103,24 @@ fn test_session_activity_followed_by_close_preserves_source_order() {
     let ProgramBody::Activity {
         activity: ProgramActivity::Session(activity),
         session_close: Some(close),
-    } = &ast.body else {
+    } = &ast.body
+    else {
         panic!("expected session activity followed by SESSION CLOSE");
     };
     let [
         SessionCommand::Set { span: set_span, .. },
         SessionCommand::Reset {
             span: reset_span,
-            clause: SessionResetClause { target: SessionResetTarget::Unspecified, .. },
+            clause:
+                SessionResetClause {
+                    target: SessionResetTarget::Unspecified,
+                    ..
+                },
         },
-    ] =
-        activity.commands.as_slice() else {
-            panic!("expected ordered SET and bare RESET");
-        };
+    ] = activity.commands.as_slice()
+    else {
+        panic!("expected ordered SET and bare RESET");
+    };
     assert!(set_span.end_col < reset_span.start_col);
     assert!(reset_span.end_col < close.span.start_col);
 }
@@ -125,20 +130,32 @@ fn session_parameters_and_reset_targets_keep_their_structure() {
     use gql_rs::ast::*;
 
     let ast = gql_rs::analyze(include_str!("../fixtures/ast/session/typed_commands_and_resets.gql")).unwrap();
-    let ProgramBody::Activity { activity: ProgramActivity::Session(activity), session_close: Some(_) } = &ast.body else {
+    let ProgramBody::Activity {
+        activity: ProgramActivity::Session(activity),
+        session_close: Some(_),
+    } = &ast.body
+    else {
         panic!("expected session activity");
     };
     let [schema, zone, graph, table, value, resets @ ..] = activity.commands.as_slice() else {
         panic!("expected five set commands");
     };
-    assert!(matches!(schema, SessionCommand::Set { clause: SessionSetClause::Schema {
+    assert!(
+        matches!(schema, SessionCommand::Set { clause: SessionSetClause::Schema {
         schema_reference: SchemaReference::Absolute { path },
         ..
-    }, .. } if path == &["example", "social"]));
-    assert!(matches!(zone, SessionCommand::Set { clause: SessionSetClause::TimeZone { value, .. }, .. } if value == "Europe/Rome"));
+    }, .. } if path == &["example", "social"])
+    );
+    assert!(
+        matches!(zone, SessionCommand::Set { clause: SessionSetClause::TimeZone { value, .. }, .. } if value == "Europe/Rome")
+    );
 
     fn parameter(command: &SessionCommand) -> &SessionSetParameterClause {
-        let SessionCommand::Set { clause: SessionSetClause::Parameter(parameter), .. } = command else {
+        let SessionCommand::Set {
+            clause: SessionSetClause::Parameter(parameter),
+            ..
+        } = command
+        else {
             panic!("expected a session parameter");
         };
         parameter
@@ -146,23 +163,57 @@ fn session_parameters_and_reset_targets_keep_their_structure() {
     let graph = parameter(graph);
     assert!(graph.parameter_name.if_not_exists);
     assert_eq!(graph.parameter_name.parameter.name, "g");
-    assert!(matches!(&graph.initializer, SessionParameterInitializer::Graph {
-        property_graph_keyword: true,
-        expression: GraphExpression { value: GraphExpressionValue::Current { property: true }, .. },
-    }));
+    assert!(matches!(
+        &graph.initializer,
+        SessionParameterInitializer::Graph {
+            property_graph_keyword: true,
+            expression: GraphExpression {
+                value: GraphExpressionValue::Current { property: true },
+                ..
+            },
+        }
+    ));
     let table = parameter(table);
-    assert!(matches!(&table.declared_type, Some(SessionParameterType { marker: Some(PropertyTypeMarker::DoubleColon), .. })));
-    assert!(matches!(&table.initializer, SessionParameterInitializer::BindingTable { binding_keyword: true, .. }));
+    assert!(matches!(
+        &table.declared_type,
+        Some(SessionParameterType {
+            marker: Some(PropertyTypeMarker::DoubleColon),
+            ..
+        })
+    ));
+    assert!(matches!(
+        &table.initializer,
+        SessionParameterInitializer::BindingTable {
+            binding_keyword: true,
+            ..
+        }
+    ));
     let value = parameter(value);
-    assert!(matches!(&value.declared_type, Some(SessionParameterType {
-        value_type: ValueType { not_null: true, .. }, marker: Some(PropertyTypeMarker::Typed), ..
-    })));
-    assert!(matches!(&value.initializer, SessionParameterInitializer::Value { expression: Expression::Binary(_), .. }));
+    assert!(matches!(
+        &value.declared_type,
+        Some(SessionParameterType {
+            value_type: ValueType { not_null: true, .. },
+            marker: Some(PropertyTypeMarker::Typed),
+            ..
+        })
+    ));
+    assert!(matches!(
+        &value.initializer,
+        SessionParameterInitializer::Value {
+            expression: Expression::Binary(_),
+            ..
+        }
+    ));
 
-    let targets: Vec<_> = resets.iter().map(|command| {
-        let SessionCommand::Reset { clause, .. } = command else { panic!("expected reset") };
-        &clause.target
-    }).collect();
+    let targets: Vec<_> = resets
+        .iter()
+        .map(|command| {
+            let SessionCommand::Reset { clause, .. } = command else {
+                panic!("expected reset")
+            };
+            &clause.target
+        })
+        .collect();
     assert!(matches!(targets.as_slice(), [
         SessionResetTarget::Unspecified,
         SessionResetTarget::ParametersOrCharacteristics { all: false, target: SessionResetCollectionTarget::Parameters },
@@ -181,11 +232,20 @@ fn session_parameters_and_reset_targets_keep_their_structure() {
 fn session_initializer_validation_checks_known_types_and_scope() {
     for (source, message) in [
         ("SESSION SET VALUE $v :: INTEGER = 'text'", "cannot be initialized"),
-        ("SESSION SET VALUE $v :: INTEGER NOT NULL = NULL", "cannot be initialized with NULL"),
+        (
+            "SESSION SET VALUE $v :: INTEGER NOT NULL = NULL",
+            "cannot be initialized with NULL",
+        ),
         ("SESSION SET VALUE $v = missing", "Unknown variable"),
         ("SESSION SET GRAPH $g = VARIABLE 1", "cannot be initialized"),
-        ("SESSION SET TABLE $t :: TABLE { score INTEGER } = { RETURN 'text' AS score }", "table column 1 expects"),
-        ("SESSION SET TABLE $t :: TABLE { score INTEGER } = { RETURN 1, 2 }", "projects 2 columns"),
+        (
+            "SESSION SET TABLE $t :: TABLE { score INTEGER } = { RETURN 'text' AS score }",
+            "table column 1 expects",
+        ),
+        (
+            "SESSION SET TABLE $t :: TABLE { score INTEGER } = { RETURN 1, 2 }",
+            "projects 2 columns",
+        ),
     ] {
         gql_rs::parse(source).expect(source);
         let error = gql_rs::analyze(source).expect_err(source);
@@ -278,11 +338,17 @@ fn test_create_graph_of_typed_reference_maps_to_of_typed_reference_clause() {
 
 fn nested_catalog_type(ast: &gql_rs::QueryAST) -> &gql_rs::ast::NestedGraphTypeSpecification {
     use gql_rs::ast::GraphTypeSourceClause;
-    let Some(Statement::Catalog(block)) = ast.single_statement() else { panic!("expected catalog block") };
+    let Some(Statement::Catalog(block)) = ast.single_statement() else {
+        panic!("expected catalog block")
+    };
     let [CatalogStatement::CreateGraphType(create)] = block.statements.as_slice() else {
         panic!("expected CREATE GRAPH TYPE");
     };
-    let GraphTypeSourceClause::NestedSpecification { nested_graph_type_specification, .. } = &create.source else {
+    let GraphTypeSourceClause::NestedSpecification {
+        nested_graph_type_specification,
+        ..
+    } = &create.source
+    else {
         panic!("expected nested specification");
     };
     nested_graph_type_specification
@@ -297,17 +363,32 @@ fn graph_type_preserves_label_sets_property_types_and_inline_endpoints() {
            DIRECTED EDGE TYPE Knows (p)-[LABEL Knows IMPLIES LABEL Relation {weight DECIMAL(8, 2) NOT NULL}]->\n\
              (LABEL Profile {tags LIST<STRING NOT NULL>[8] NOT NULL})\n\
          }",
-    ).unwrap();
-    let [ElementTypeSpecification::Node(node), ElementTypeSpecification::Edge(edge)] =
-        nested_catalog_type(&ast).element_type_specifications.as_slice() else { panic!("expected node and edge") };
+    )
+    .unwrap();
+    let [
+        ElementTypeSpecification::Node(node),
+        ElementTypeSpecification::Edge(edge),
+    ] = nested_catalog_type(&ast).element_type_specifications.as_slice()
+    else {
+        panic!("expected node and edge")
+    };
 
     let filler = node.filler.as_ref().unwrap();
     assert_eq!(node.type_name.as_deref(), Some("Person"));
     assert_eq!(node.local_alias.as_deref(), Some("p"));
     assert_eq!(filler.key_labels.as_ref().unwrap().items[0].name, "Person");
-    let labels: Vec<_> = filler.labels.as_ref().unwrap().items.iter().map(|label| label.name.as_str()).collect();
+    let labels: Vec<_> = filler
+        .labels
+        .as_ref()
+        .unwrap()
+        .items
+        .iter()
+        .map(|label| label.name.as_str())
+        .collect();
     assert_eq!(labels, ["Employee", "Member"]);
-    let [id, name] = filler.property_types.as_ref().unwrap().properties.as_slice() else { panic!("expected two properties") };
+    let [id, name] = filler.property_types.as_ref().unwrap().properties.as_slice() else {
+        panic!("expected two properties")
+    };
     assert_eq!(id.marker, Some(PropertyTypeMarker::DoubleColon));
     assert_eq!(name.marker, Some(PropertyTypeMarker::Typed));
     assert!(id.value_type.not_null);
@@ -316,12 +397,28 @@ fn graph_type_preserves_label_sets_property_types_and_inline_endpoints() {
 
     assert_eq!(edge.direction, EdgeTypeDirection::PointingRight);
     assert!(matches!(&edge.source, EdgeTypeEndpoint::Alias { name, .. } if name == "p"));
-    let EdgeTypeEndpoint::Inline { filler: Some(endpoint), .. } = &edge.destination else {
+    let EdgeTypeEndpoint::Inline {
+        filler: Some(endpoint), ..
+    } = &edge.destination
+    else {
         panic!("expected inline endpoint");
     };
     assert_eq!(endpoint.labels.as_ref().unwrap().items[0].name, "Profile");
-    let weight = &edge.filler.as_ref().unwrap().property_types.as_ref().unwrap().properties[0];
-    assert!(matches!(weight.value_type.base, TypeSpec::Decimal { precision: Some(8), scale: Some(2) }));
+    let weight = &edge
+        .filler
+        .as_ref()
+        .unwrap()
+        .property_types
+        .as_ref()
+        .unwrap()
+        .properties[0];
+    assert!(matches!(
+        weight.value_type.base,
+        TypeSpec::Decimal {
+            precision: Some(8),
+            scale: Some(2)
+        }
+    ));
     assert!(weight.value_type.not_null);
     let tags = &endpoint.property_types.as_ref().unwrap().properties[0];
     assert!(tags.value_type.not_null);
@@ -332,14 +429,42 @@ fn graph_type_preserves_label_sets_property_types_and_inline_endpoints() {
 fn graph_type_preserves_source_and_destination_for_each_connector() {
     use gql_rs::ast::{EdgeTypeDirection::*, EdgeTypeEndpoint, EdgeTypeKind, ElementTypeSpecification};
     for (definition, expected, kind) in [
-        ("DIRECTED EDGE TYPE E (s)-[:Link]->(d)", PointingRight, Some(EdgeTypeKind::Directed)),
+        (
+            "DIRECTED EDGE TYPE E (s)-[:Link]->(d)",
+            PointingRight,
+            Some(EdgeTypeKind::Directed),
+        ),
         ("EDGE TYPE E (d)<-[:Link]-(s)", PointingLeft, None),
-        ("UNDIRECTED EDGE TYPE E (s)~[:Link]~(d)", Undirected, Some(EdgeTypeKind::Undirected)),
-        ("DIRECTED EDGE E CONNECTING (s TO d)", PointingRight, Some(EdgeTypeKind::Directed)),
-        ("DIRECTED EDGE E CONNECTING (s -> d)", PointingRight, Some(EdgeTypeKind::Directed)),
-        ("DIRECTED EDGE E CONNECTING (d <- s)", PointingLeft, Some(EdgeTypeKind::Directed)),
-        ("UNDIRECTED EDGE E CONNECTING (s TO d)", Undirected, Some(EdgeTypeKind::Undirected)),
-        ("UNDIRECTED EDGE E CONNECTING (s ~ d)", Undirected, Some(EdgeTypeKind::Undirected)),
+        (
+            "UNDIRECTED EDGE TYPE E (s)~[:Link]~(d)",
+            Undirected,
+            Some(EdgeTypeKind::Undirected),
+        ),
+        (
+            "DIRECTED EDGE E CONNECTING (s TO d)",
+            PointingRight,
+            Some(EdgeTypeKind::Directed),
+        ),
+        (
+            "DIRECTED EDGE E CONNECTING (s -> d)",
+            PointingRight,
+            Some(EdgeTypeKind::Directed),
+        ),
+        (
+            "DIRECTED EDGE E CONNECTING (d <- s)",
+            PointingLeft,
+            Some(EdgeTypeKind::Directed),
+        ),
+        (
+            "UNDIRECTED EDGE E CONNECTING (s TO d)",
+            Undirected,
+            Some(EdgeTypeKind::Undirected),
+        ),
+        (
+            "UNDIRECTED EDGE E CONNECTING (s ~ d)",
+            Undirected,
+            Some(EdgeTypeKind::Undirected),
+        ),
     ] {
         let source = format!("CREATE GRAPH TYPE social {{ {definition}, NODE Source AS s, NODE Destination AS d }}");
         let ast = gql_rs::analyze(&source).unwrap_or_else(|error| panic!("{source}: {error}"));
@@ -357,18 +482,45 @@ fn graph_type_preserves_source_and_destination_for_each_connector() {
 fn graph_type_rejects_duplicate_declarations_and_bad_endpoint_references() {
     for (elements, expected) in [
         ("NODE Person AS p, NODE Person AS other", "Duplicate node type 'Person'"),
-        ("NODE Person AS p, NODE Company AS p", "Duplicate local node type alias 'p'"),
-        ("(LABEL Person IMPLIES), (LABEL Person IMPLIES)", "Duplicate node type key label set"),
+        (
+            "NODE Person AS p, NODE Company AS p",
+            "Duplicate local node type alias 'p'",
+        ),
+        (
+            "(LABEL Person IMPLIES), (LABEL Person IMPLIES)",
+            "Duplicate node type key label set",
+        ),
         ("(LABELS Person & Person IMPLIES)", "Duplicate key label 'Person'"),
         ("(LABELS Person & Person)", "Duplicate label 'Person'"),
         ("(:Person {id INT, id STRING})", "Duplicate property type 'id'"),
-        ("(:Person)-[:Knows]->(:Company {id INT, id STRING})", "Duplicate property type 'id'"),
-        ("NODE Person AS p, DIRECTED EDGE E CONNECTING (p TO missing)", "Unknown endpoint node type alias 'missing'"),
-        ("NODE Person AS p, UNDIRECTED EDGE E CONNECTING (p -> p)", "Declared edge kind conflicts"),
-        ("DIRECTED EDGE E (:Person)~[:Link]~(:Company)", "Declared edge kind conflicts"),
-        ("EDGE TYPE E (:Person)-[:Link]->(:Company), EDGE TYPE E (:Company)-[:Link]->(:Person)", "Duplicate edge type 'E'"),
-        ("(:Person)-[:Link]->(:Company), (:Company)<-[:Link]-(:Person)", "Duplicate endpoints"),
-        ("(:Person)~[:Link]~(:Company), (:Company)~[:Link]~(:Person)", "Duplicate endpoints"),
+        (
+            "(:Person)-[:Knows]->(:Company {id INT, id STRING})",
+            "Duplicate property type 'id'",
+        ),
+        (
+            "NODE Person AS p, DIRECTED EDGE E CONNECTING (p TO missing)",
+            "Unknown endpoint node type alias 'missing'",
+        ),
+        (
+            "NODE Person AS p, UNDIRECTED EDGE E CONNECTING (p -> p)",
+            "Declared edge kind conflicts",
+        ),
+        (
+            "DIRECTED EDGE E (:Person)~[:Link]~(:Company)",
+            "Declared edge kind conflicts",
+        ),
+        (
+            "EDGE TYPE E (:Person)-[:Link]->(:Company), EDGE TYPE E (:Company)-[:Link]->(:Person)",
+            "Duplicate edge type 'E'",
+        ),
+        (
+            "(:Person)-[:Link]->(:Company), (:Company)<-[:Link]-(:Person)",
+            "Duplicate endpoints",
+        ),
+        (
+            "(:Person)~[:Link]~(:Company), (:Company)~[:Link]~(:Person)",
+            "Duplicate endpoints",
+        ),
     ] {
         let source = format!("CREATE GRAPH TYPE g {{ {elements} }}");
         let ast = gql_rs::parse(&source).unwrap_or_else(|error| panic!("{source}: {error}"));
@@ -391,7 +543,11 @@ fn graph_type_rejects_duplicate_declarations_and_bad_endpoint_references() {
 fn invalid_catalog_type_fails_the_whole_statement_block_at_build_time() {
     let source = "CREATE SCHEMA /valid\nCREATE GRAPH TYPE g { (:Person)-[:Knows {weight DECIMAL(3, 5)}]->(:Person) }";
     let error = gql_rs::parse(source).expect_err("a malformed catalog type must fail AST construction");
-    assert_eq!(error.context().code.as_deref(), Some(gql_rs::GqlError::INVALID_TYPE_PARAMETER), "{error}");
+    assert_eq!(
+        error.context().code.as_deref(),
+        Some(gql_rs::GqlError::INVALID_TYPE_PARAMETER),
+        "{error}"
+    );
     assert_eq!(error.context().span.as_ref().unwrap().start_line, 2);
 }
 

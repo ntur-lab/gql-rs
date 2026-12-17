@@ -230,8 +230,7 @@ const TRIM_SPECIFICATIONS: &[&str] = &["LEADING", "TRAILING", "BOTH"];
 const DURATION_QUALIFIERS: &[&str] = &["YEAR TO MONTH", "DAY TO SECOND"];
 
 const COMPARABLE_TYPING: &str = "comparability is unchecked";
-const TEMPORAL_STRING: &str =
-    "the contents of temporal strings and the fields of temporal records are not checked";
+const TEMPORAL_STRING: &str = "the contents of temporal strings and the fields of temporal records are not checked";
 
 macro_rules! builtin {
     (
@@ -948,8 +947,7 @@ fn known_type(
     declared_variables: &HashSet<String>,
     inferred_types: &HashMap<String, TypeSpec>,
 ) -> Option<TypeSpec> {
-    infer_expression_type(argument, inferred_types, Some(declared_variables))
-        .filter(|t| !matches!(t, TypeSpec::Any))
+    infer_expression_type(argument, inferred_types, Some(declared_variables)).filter(|t| !matches!(t, TypeSpec::Any))
 }
 
 fn is_integral_type(t: &TypeSpec) -> bool {
@@ -1041,9 +1039,7 @@ fn validate_argument(
 ) -> Result<(), GqlError> {
     let argument = &call.arguments[position];
     let reject = |requirement: String, found: Option<&TypeSpec>| {
-        let detail = found
-            .map(|t| format!(", got {}", type_name(t)))
-            .unwrap_or_default();
+        let detail = found.map(|t| format!(", got {}", type_name(t))).unwrap_or_default();
         let message = if call.arguments.len() == 1 || matches!(kind, A::Datetime) {
             format!("{} requires {requirement}{detail}", entry.name)
         } else {
@@ -1077,17 +1073,12 @@ fn validate_argument(
                 return reject(kind_description(kind), None);
             }
         }
-        A::NonNegativeInteger
-        if numeric_literal_value(argument).is_some_and(|value| value < 0.0) =>
-            {
-                return reject(kind_description(kind), None);
-            }
-        A::Fraction
-        if numeric_literal_value(argument)
-            .is_some_and(|value| !(0.0..=1.0).contains(&value)) =>
-            {
-                return reject(kind_description(kind), None);
-            }
+        A::NonNegativeInteger if numeric_literal_value(argument).is_some_and(|value| value < 0.0) => {
+            return reject(kind_description(kind), None);
+        }
+        A::Fraction if numeric_literal_value(argument).is_some_and(|value| !(0.0..=1.0).contains(&value)) => {
+            return reject(kind_description(kind), None);
+        }
         _ => {}
     }
 
@@ -1116,10 +1107,7 @@ fn validate_trim_arguments(
         .arguments
         .first()
         .and_then(|argument| known_type(argument, declared_variables, inferred_types));
-    let list_form = call.arguments.len() == 2
-        && first_type
-        .as_ref()
-        .is_some_and(|t| matches!(t, TypeSpec::List { .. }));
+    let list_form = call.arguments.len() == 2 && first_type.as_ref().is_some_and(|t| matches!(t, TypeSpec::List { .. }));
 
     let kinds: &[ArgKind] = match call.arguments.len() {
         1 => &[A::CharacterOrByteString],
@@ -1133,14 +1121,7 @@ fn validate_trim_arguments(
     };
 
     for (position, kind) in kinds.iter().enumerate() {
-        validate_argument(
-            entry,
-            call,
-            position,
-            *kind,
-            declared_variables,
-            inferred_types,
-        )?;
+        validate_argument(entry, call, position, *kind, declared_variables, inferred_types)?;
     }
     Ok(())
 }
@@ -1163,10 +1144,7 @@ pub(crate) fn validate_builtin_call(
 
     if !entry.set_quantifier && !matches!(call.distinct, DistinctQualifier::None) {
         return Err(validation_err(
-            format!(
-                "{} does not accept a DISTINCT or ALL set quantifier",
-                entry.name
-            ),
+            format!("{} does not accept a DISTINCT or ALL set quantifier", entry.name),
             Some(&call.span.clone()),
         ));
     }
@@ -1184,36 +1162,18 @@ pub(crate) fn validate_builtin_call(
     match entry.parameters {
         Parameters::Positional(kinds) => {
             for (position, kind) in kinds.iter().enumerate().take(call.arguments.len()) {
-                validate_argument(
-                    entry,
-                    call,
-                    position,
-                    *kind,
-                    declared_variables,
-                    inferred_types,
-                )?;
+                validate_argument(entry, call, position, *kind, declared_variables, inferred_types)?;
             }
         }
         Parameters::Repeated(kind) => {
             for position in 0..call.arguments.len() {
-                validate_argument(
-                    entry,
-                    call,
-                    position,
-                    kind,
-                    declared_variables,
-                    inferred_types,
-                )?;
+                validate_argument(entry, call, position, kind, declared_variables, inferred_types)?;
             }
         }
-        Parameters::Trim => {
-            validate_trim_arguments(entry, call, declared_variables, inferred_types)?
-        }
+        Parameters::Trim => validate_trim_arguments(entry, call, declared_variables, inferred_types)?,
     }
 
-    if entry.returns == ReturnRule::CommonArgumentType
-        && entry.family == FunctionFamily::Conditional
-    {
+    if entry.returns == ReturnRule::CommonArgumentType && entry.family == FunctionFamily::Conditional {
         let mut accumulated: Option<TypeSpec> = None;
         for argument in &call.arguments {
             let Some(t) = known_type(argument, declared_variables, inferred_types) else {
@@ -1243,9 +1203,9 @@ pub(crate) fn infer_builtin_return_type(
     declared_variables: Option<&HashSet<String>>,
 ) -> Option<TypeSpec> {
     let argument_type = |position: usize| {
-        call.arguments.get(position).and_then(|argument| {
-            infer_expression_type(argument, inferred_types, declared_variables)
-        })
+        call.arguments
+            .get(position)
+            .and_then(|argument| infer_expression_type(argument, inferred_types, declared_variables))
     };
 
     match entry.returns {
@@ -1261,20 +1221,16 @@ pub(crate) fn infer_builtin_return_type(
         ReturnRule::Duration => Some(TypeSpec::duration()),
         ReturnRule::DurationWithQualifier => Some(TypeSpec::Duration {
             qualifier: match call.arguments.get(2) {
-                Some(Expression::Literal(Literal::String(qualifier))) => {
-                    match qualifier.to_ascii_uppercase().as_str() {
-                        "YEAR TO MONTH" => Some(DurationQualifier::YearToMonth),
-                        "DAY TO SECOND" => Some(DurationQualifier::DayToSecond),
-                        _ => None,
-                    }
-                }
+                Some(Expression::Literal(Literal::String(qualifier))) => match qualifier.to_ascii_uppercase().as_str() {
+                    "YEAR TO MONTH" => Some(DurationQualifier::YearToMonth),
+                    "DAY TO SECOND" => Some(DurationQualifier::DayToSecond),
+                    _ => None,
+                },
                 _ => None,
             },
         }),
         ReturnRule::AnyList => Some(TypeSpec::list_of(TypeSpec::Any)),
-        ReturnRule::ListOfArgument(position) => {
-            Some(TypeSpec::list_of(argument_type(position).unwrap_or(TypeSpec::Any)))
-        }
+        ReturnRule::ListOfArgument(position) => Some(TypeSpec::list_of(argument_type(position).unwrap_or(TypeSpec::Any))),
         ReturnRule::SameAsArgument(position) => argument_type(position),
         ReturnRule::StringLikeArgument(position) => match argument_type(position) {
             Some(bytes @ TypeSpec::Bytes { .. }) => Some(bytes),
@@ -1288,10 +1244,7 @@ pub(crate) fn infer_builtin_return_type(
             let types = (0..call.arguments.len())
                 .map(argument_type)
                 .collect::<Option<Vec<_>>>()?;
-            let known = types
-                .iter()
-                .filter(|t| !matches!(t, TypeSpec::Any))
-                .collect::<Vec<_>>();
+            let known = types.iter().filter(|t| !matches!(t, TypeSpec::Any)).collect::<Vec<_>>();
             match known.as_slice() {
                 [] => Some(TypeSpec::Any),
                 [first, rest @ ..] if rest.iter().all(|t| t == first) => Some((*first).clone()),
@@ -1311,9 +1264,11 @@ pub(crate) fn infer_builtin_return_type(
             {
                 return Some(list);
             }
-            match call.arguments.last().and_then(|argument| {
-                infer_expression_type(argument, inferred_types, declared_variables)
-            }) {
+            match call
+                .arguments
+                .last()
+                .and_then(|argument| infer_expression_type(argument, inferred_types, declared_variables))
+            {
                 Some(bytes @ TypeSpec::Bytes { .. }) => Some(bytes),
                 _ => Some(TypeSpec::string()),
             }

@@ -23,7 +23,11 @@
 use gql_rs::{analyze, ast::*};
 
 fn transaction(ast: &QueryAST) -> (&TransactionActivity, Option<&SessionCloseCommand>) {
-    let ProgramBody::Activity { activity: ProgramActivity::Transaction(activity), session_close } = &ast.body else {
+    let ProgramBody::Activity {
+        activity: ProgramActivity::Transaction(activity),
+        session_close,
+    } = &ast.body
+    else {
         panic!("expected transaction activity");
     };
     (activity, session_close.as_ref())
@@ -45,17 +49,34 @@ fn standalone_transaction_commands_preserve_their_modes_and_spans() {
 
     let commit = analyze("COMMIT").unwrap();
     let rollback = analyze("ROLLBACK").unwrap();
-    assert!(matches!(transaction(&commit), (TransactionActivity::EndOnly(EndTransactionCommand::Commit { .. }), None)));
-    assert!(matches!(transaction(&rollback), (TransactionActivity::EndOnly(EndTransactionCommand::Rollback { .. }), None)));
+    assert!(matches!(
+        transaction(&commit),
+        (TransactionActivity::EndOnly(EndTransactionCommand::Commit { .. }), None)
+    ));
+    assert!(matches!(
+        transaction(&rollback),
+        (
+            TransactionActivity::EndOnly(EndTransactionCommand::Rollback { .. }),
+            None
+        )
+    ));
 }
 
 #[test]
 fn test_transaction_activity_start_body_commit_preserved_in_ast() {
     let ast = analyze("START TRANSACTION RETURN 1 COMMIT").unwrap();
-    let (TransactionActivity::WithBody { start: Some(start), body, end: Some(EndTransactionCommand::Commit { span }), .. }, None) =
-        transaction(&ast) else {
-            panic!("expected transaction body with START and COMMIT");
-        };
+    let (
+        TransactionActivity::WithBody {
+            start: Some(start),
+            body,
+            end: Some(EndTransactionCommand::Commit { span }),
+            ..
+        },
+        None,
+    ) = transaction(&ast)
+    else {
+        panic!("expected transaction body with START and COMMIT");
+    };
     assert!(matches!(body.statements.first, Statement::Query(Query::Basic(_))));
     assert!(body.statements.continuations.is_empty());
     assert!(start.span.end_col < body.span.start_col);
@@ -66,8 +87,16 @@ fn test_transaction_activity_start_body_commit_preserved_in_ast() {
 #[test]
 fn test_transaction_activity_body_rollback_preserved_in_ast() {
     let ast = analyze("RETURN 1 ROLLBACK").unwrap();
-    assert!(matches!(transaction(&ast),
-        (TransactionActivity::WithBody { start: None, end: Some(EndTransactionCommand::Rollback { .. }), .. }, None)
+    assert!(matches!(
+        transaction(&ast),
+        (
+            TransactionActivity::WithBody {
+                start: None,
+                end: Some(EndTransactionCommand::Rollback { .. }),
+                ..
+            },
+            None
+        )
     ));
     assert!(analyze("START TRANSACTION COMMIT").is_err());
     assert!(analyze("").is_err());
@@ -76,10 +105,16 @@ fn test_transaction_activity_body_rollback_preserved_in_ast() {
 #[test]
 fn test_write_transaction_activity_followed_by_close_preserves_both_nodes_and_intent() {
     let ast = analyze("START TRANSACTION MATCH (n) SET n.active = TRUE FINISH COMMIT SESSION CLOSE").unwrap();
-    let (TransactionActivity::WithBody { end: Some(EndTransactionCommand::Commit { .. }), .. }, Some(close)) =
-        transaction(&ast) else {
-            panic!("expected transaction body with COMMIT and trailing SESSION CLOSE");
-        };
+    let (
+        TransactionActivity::WithBody {
+            end: Some(EndTransactionCommand::Commit { .. }),
+            ..
+        },
+        Some(close),
+    ) = transaction(&ast)
+    else {
+        panic!("expected transaction body with COMMIT and trailing SESSION CLOSE");
+    };
     assert_eq!(close.span.end_col, ast.span.end_col);
     assert_eq!(ast.transaction_intent(), TransactionIntent::DataWrite);
 }
@@ -92,13 +127,23 @@ fn transaction_validation_rejects_conflicting_access_characteristics() {
         panic!("expected standalone START");
     };
     let [
-        TransactionCharacteristic::AccessMode { mode: TransactionMode::ReadOnly, span: first },
-        TransactionCharacteristic::AccessMode { mode: TransactionMode::ReadWrite, span: second },
-    ] = start.characteristics.as_ref().unwrap().items.as_slice() else {
+        TransactionCharacteristic::AccessMode {
+            mode: TransactionMode::ReadOnly,
+            span: first,
+        },
+        TransactionCharacteristic::AccessMode {
+            mode: TransactionMode::ReadWrite,
+            span: second,
+        },
+    ] = start.characteristics.as_ref().unwrap().items.as_slice()
+    else {
         panic!("expected both characteristics in source order");
     };
     assert_eq!(&source[first.start_col as usize..first.end_col as usize], "READ ONLY");
-    assert_eq!(&source[second.start_col as usize..second.end_col as usize], "READ WRITE");
+    assert_eq!(
+        &source[second.start_col as usize..second.end_col as usize],
+        "READ WRITE"
+    );
     let error = gql_rs::analyze(source).expect_err("conflicting characteristics must fail validation");
     assert!(error.to_string().contains("Conflicting transaction access"), "{error}");
     let error = analyze("START TRANSACTION READ WRITE, READ WRITE").expect_err("duplicate access mode");
@@ -108,8 +153,15 @@ fn transaction_validation_rejects_conflicting_access_characteristics() {
 #[test]
 fn declared_access_mode_stays_separate_from_body_intent() {
     let unspecified = analyze("START TRANSACTION").unwrap();
-    assert!(matches!(transaction(&unspecified),
-        (TransactionActivity::StartOnly(StartTransactionCommand { characteristics: None, .. }), None)
+    assert!(matches!(
+        transaction(&unspecified),
+        (
+            TransactionActivity::StartOnly(StartTransactionCommand {
+                characteristics: None,
+                ..
+            }),
+            None
+        )
     ));
     let read = analyze("START TRANSACTION READ WRITE RETURN 1 COMMIT").unwrap();
     assert_eq!(read.transaction_intent(), TransactionIntent::ReadOnly);
@@ -119,7 +171,12 @@ fn declared_access_mode_stays_separate_from_body_intent() {
     ] {
         gql_rs::parse(source).expect(source);
         let error = analyze(source).expect_err(source);
-        assert!(error.to_string().contains("READ ONLY transaction body contains a write"), "{error}");
+        assert!(
+            error
+                .to_string()
+                .contains("READ ONLY transaction body contains a write"),
+            "{error}"
+        );
     }
 
     let unresolved = analyze("START TRANSACTION READ ONLY CALL p() RETURN 1 COMMIT").unwrap();

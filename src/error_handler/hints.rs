@@ -29,16 +29,58 @@
 
 use crate::antlr::gqllexer::{self, GQLLexer};
 use antlr_rust::InputStream;
-use antlr_rust::token::{TOKEN_DEFAULT_CHANNEL, TOKEN_EOF, Token};
 use antlr_rust::TokenSource;
+use antlr_rust::token::{TOKEN_DEFAULT_CHANNEL, TOKEN_EOF, Token};
 
 /// Keywords that GQL allows as identifiers (`nonReservedWords` in GQL.g4).
 const NON_RESERVED_WORDS: &[&str] = &[
-    "ACYCLIC", "BINDING", "BINDINGS", "CONNECTING", "DESTINATION", "DIFFERENT", "DIRECTED", "EDGE", "EDGES",
-    "ELEMENT", "ELEMENTS", "FIRST", "GRAPH", "GROUPS", "KEEP", "LABEL", "LABELED", "LABELS", "LAST", "NFC", "NFD",
-    "NFKC", "NFKD", "NO", "NODE", "NORMALIZED", "ONLY", "ORDINALITY", "PROPERTY", "READ", "RELATIONSHIP",
-    "RELATIONSHIPS", "REPEATABLE", "SHORTEST", "SIMPLE", "SOURCE", "TABLE", "TO", "TRAIL", "TRANSACTION", "TYPE",
-    "UNDIRECTED", "VERTEX", "WALK", "WITHOUT", "WRITE", "ZONE",
+    "ACYCLIC",
+    "BINDING",
+    "BINDINGS",
+    "CONNECTING",
+    "DESTINATION",
+    "DIFFERENT",
+    "DIRECTED",
+    "EDGE",
+    "EDGES",
+    "ELEMENT",
+    "ELEMENTS",
+    "FIRST",
+    "GRAPH",
+    "GROUPS",
+    "KEEP",
+    "LABEL",
+    "LABELED",
+    "LABELS",
+    "LAST",
+    "NFC",
+    "NFD",
+    "NFKC",
+    "NFKD",
+    "NO",
+    "NODE",
+    "NORMALIZED",
+    "ONLY",
+    "ORDINALITY",
+    "PROPERTY",
+    "READ",
+    "RELATIONSHIP",
+    "RELATIONSHIPS",
+    "REPEATABLE",
+    "SHORTEST",
+    "SIMPLE",
+    "SOURCE",
+    "TABLE",
+    "TO",
+    "TRAIL",
+    "TRANSACTION",
+    "TYPE",
+    "UNDIRECTED",
+    "VERTEX",
+    "WALK",
+    "WITHOUT",
+    "WRITE",
+    "ZONE",
 ];
 
 /// A default-channel token: its type and its text.
@@ -353,12 +395,23 @@ mod tests {
     fn hints_are_found_in_linear_time_on_malformed_input() {
         let n = 20_000;
         for query in [
-            format!("MATCH (n) WHERE {} {} n.age IN [40] RETURN n", "(".repeat(n), "]".repeat(n)),
-            format!("MATCH (n) WHERE {} {} n.age IN [40] RETURN n", "[".repeat(n), ")".repeat(n)),
+            format!(
+                "MATCH (n) WHERE {} {} n.age IN [40] RETURN n",
+                "(".repeat(n),
+                "]".repeat(n)
+            ),
+            format!(
+                "MATCH (n) WHERE {} {} n.age IN [40] RETURN n",
+                "[".repeat(n),
+                ")".repeat(n)
+            ),
             format!("RETURN {} {} 1 IN [1]", "CASE ".repeat(n), "} ".repeat(n)),
             format!("RETURN {} {} 1 IN [1]", "(".repeat(n), "END ".repeat(n)),
             format!("{} MATCH (n) WHERE n.age IN [40] RETURN n", "LET x = 1 ".repeat(n)),
-            format!("MATCH (n) WHERE {} RETURN LET y = 1 IN y END", vec!["n.age IN [40]"; n].join(" OR ")),
+            format!(
+                "MATCH (n) WHERE {} RETURN LET y = 1 IN y END",
+                vec!["n.age IN [40]"; n].join(" OR ")
+            ),
         ] {
             let started = Instant::now();
             let hint = syntax_hint(&query).expect("an IN-predicate hint");

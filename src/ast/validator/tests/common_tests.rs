@@ -21,12 +21,12 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use crate::{
-    QueryClauses, BinaryExpression, CaseExpression, CaseType, CatalogObjectName, CatalogSchemaName, DistinctQualifier, Edge,
-    EdgeDirection, Expression, FunctionCall, GraphExpression, GraphExpressionValue, GroupClause, GroupKey, Literal,
-    Node, Operator, PathPattern, PatternElement, PrimitiveResultStatement, PropertyAccess, Query, ReturnClause, ReturnItem,
-    ReturnProjection,
-    SearchedCaseExpression, SearchedWhenBranch, SessionResetClause, SessionResetTarget, SetOperation, SetOperationType,
-    SimpleCaseExpression, SimpleWhenBranch, Span, SubqueryExpression, TypeSpec, UnaryExpression, YieldItem,
+    BinaryExpression, CaseExpression, CaseType, CatalogObjectName, CatalogSchemaName, DistinctQualifier, Edge,
+    EdgeDirection, Expression, FunctionCall, GraphExpression, GraphExpressionValue, GroupClause, GroupKey, Literal, Node,
+    Operator, PathPattern, PatternElement, PrimitiveResultStatement, PropertyAccess, Query, QueryClauses, ReturnClause,
+    ReturnItem, ReturnProjection, SearchedCaseExpression, SearchedWhenBranch, SessionResetClause, SessionResetTarget,
+    SetOperation, SetOperationType, SimpleCaseExpression, SimpleWhenBranch, Span, SubqueryExpression, TypeSpec,
+    UnaryExpression, YieldItem,
 };
 
 pub(crate) fn span() -> Span {
@@ -94,14 +94,16 @@ pub(crate) fn return_result(items: Vec<(Expression, Option<&str>)>) -> Primitive
     PrimitiveResultStatement::Return {
         return_clause: ReturnClause {
             distinct: DistinctQualifier::None,
-            projection: ReturnProjection::Items(items
-                .into_iter()
-                .map(|(expression, alias)| ReturnItem {
-                    expression,
-                    alias: alias.map(str::to_string),
-                    span: span(),
-                })
-                .collect()),
+            projection: ReturnProjection::Items(
+                items
+                    .into_iter()
+                    .map(|(expression, alias)| ReturnItem {
+                        expression,
+                        alias: alias.map(str::to_string),
+                        span: span(),
+                    })
+                    .collect(),
+            ),
             span: span(),
         },
         group_clause: None,
@@ -185,14 +187,16 @@ pub(crate) fn return_query(expressions: Vec<Expression>) -> Query {
         result_statement: Some(PrimitiveResultStatement::Return {
             return_clause: ReturnClause {
                 distinct: DistinctQualifier::None,
-                projection: ReturnProjection::Items(expressions
-                    .into_iter()
-                    .map(|expression| ReturnItem {
-                        expression,
-                        alias: None,
-                        span: span(),
-                    })
-                    .collect()),
+                projection: ReturnProjection::Items(
+                    expressions
+                        .into_iter()
+                        .map(|expression| ReturnItem {
+                            expression,
+                            alias: None,
+                            span: span(),
+                        })
+                        .collect(),
+                ),
                 span: span(),
             },
             group_clause: None,
@@ -262,14 +266,16 @@ pub(crate) fn searched_case(
 pub(crate) fn return_clause(items: Vec<(Expression, Option<&str>)>) -> ReturnClause {
     ReturnClause {
         distinct: DistinctQualifier::None,
-        projection: ReturnProjection::Items(items
-            .into_iter()
-            .map(|(expression, alias)| ReturnItem {
-                expression,
-                alias: alias.map(str::to_string),
-                span: span(),
-            })
-            .collect()),
+        projection: ReturnProjection::Items(
+            items
+                .into_iter()
+                .map(|(expression, alias)| ReturnItem {
+                    expression,
+                    alias: alias.map(str::to_string),
+                    span: span(),
+                })
+                .collect(),
+        ),
         span: span(),
     }
 }

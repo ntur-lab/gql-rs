@@ -29,7 +29,10 @@ pub(super) fn validate_query(query: &Query, declared_variables: &mut SemanticCon
 
 pub(super) fn require_read_only_query(query: &Query, span: &Span) -> Result<(), GqlError> {
     if query.transaction_intent().has_known_write() {
-        return Err(validation_err("This query context requires a read-only query", Some(span)));
+        return Err(validation_err(
+            "This query context requires a read-only query",
+            Some(span),
+        ));
     }
     Ok(())
 }
@@ -43,8 +46,16 @@ pub(super) fn validate_query_output(
         Query::Basic(basic) => validate_query_clauses(basic, declared_variables),
         Query::Nested(nested) => {
             require_read_only_query(query, &nested.span)?;
-            if !nested.body.statements.iter().all(Statement::is_query_without_known_writes) {
-                return Err(validation_err("Nested query must contain query statements", Some(&nested.span)));
+            if !nested
+                .body
+                .statements
+                .iter()
+                .all(Statement::is_query_without_known_writes)
+            {
+                return Err(validation_err(
+                    "Nested query must contain query statements",
+                    Some(&nested.span),
+                ));
             }
             if let Some(graph) = &nested.graph_expression {
                 validate_graph_expression(graph, declared_variables)?;
@@ -65,7 +76,9 @@ pub(super) fn validate_statement(statement: &Statement, declared_variables: &mut
         }
         Statement::Nested(body) => validate_procedure_body(body, declared_variables).map(|_| ()),
         Statement::Let(let_stmt) => validate_let_statement(let_stmt, declared_variables),
-        Statement::Catalog(catalog_block) => validate_catalog_statement_block(catalog_block, declared_variables).map(|_| ()),
+        Statement::Catalog(catalog_block) => {
+            validate_catalog_statement_block(catalog_block, declared_variables).map(|_| ())
+        }
     }
 }
 
@@ -178,7 +191,10 @@ pub(super) fn validate_catalog_object_name(name: &CatalogObjectName) -> Result<(
 }
 
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_create_graph_type_clause(clause: &CreateGraphTypeClause, scope: &SemanticContext) -> Result<(), GqlError> {
+pub(super) fn validate_create_graph_type_clause(
+    clause: &CreateGraphTypeClause,
+    scope: &SemanticContext,
+) -> Result<(), GqlError> {
     match clause {
         CreateGraphTypeClause::Open(_) => Ok(()),
         CreateGraphTypeClause::Of(of_clause) => match of_clause {
@@ -203,7 +219,10 @@ pub(super) fn validate_create_graph_type_clause(clause: &CreateGraphTypeClause, 
 }
 
 /// Function to validate a CALL clause within a Catalog statement, ensuring that the procedure name is not empty and that any provided arguments are semantically correct according to the GQL specification. This includes checking that argument expressions are valid and that any variables used in the arguments are properly declared.
-pub(super) fn validate_graph_type_source_clause(clause: &GraphTypeSourceClause, scope: &SemanticContext) -> Result<(), GqlError> {
+pub(super) fn validate_graph_type_source_clause(
+    clause: &GraphTypeSourceClause,
+    scope: &SemanticContext,
+) -> Result<(), GqlError> {
     match clause {
         GraphTypeSourceClause::CopyOf {
             graph_type_reference, ..
@@ -228,11 +247,17 @@ pub(super) fn validate_graph_type_source_clause(clause: &GraphTypeSourceClause, 
 pub(super) fn validate_session_set_clause(clause: &SessionSetClause) -> Result<(), GqlError> {
     let scope = SemanticContext::default();
     match clause {
-        SessionSetClause::Schema { schema_reference, schema_span } => validate_session_schema(schema_reference, schema_span),
+        SessionSetClause::Schema {
+            schema_reference,
+            schema_span,
+        } => validate_session_schema(schema_reference, schema_span),
         SessionSetClause::Graph { graph_expression, .. } => validate_graph_expression(graph_expression, &scope),
         SessionSetClause::TimeZone { value, value_span } => {
             if value.trim().is_empty() {
-                return Err(validation_err("SESSION SET TIME ZONE value cannot be empty", Some(value_span)));
+                return Err(validation_err(
+                    "SESSION SET TIME ZONE value cannot be empty",
+                    Some(value_span),
+                ));
             }
             Ok(())
         }
@@ -245,18 +270,27 @@ fn validate_session_schema(reference: &SchemaReference, span: &Span) -> Result<(
         SchemaReference::Absolute { path } => path,
         SchemaReference::Relative { parent_levels, path } if *parent_levels > 0 => path,
         SchemaReference::Relative { .. } => {
-            return Err(validation_err("Relative session schema must identify a parent", Some(span)));
+            return Err(validation_err(
+                "Relative session schema must identify a parent",
+                Some(span),
+            ));
         }
         SchemaReference::Parameter(name) => {
             if !name.strip_prefix("$$").is_some_and(|name| !name.trim().is_empty()) {
-                return Err(validation_err("Invalid substituted session schema reference", Some(span)));
+                return Err(validation_err(
+                    "Invalid substituted session schema reference",
+                    Some(span),
+                ));
             }
             return Ok(());
         }
         SchemaReference::Current | SchemaReference::Home | SchemaReference::CurrentDirectory => return Ok(()),
     };
     if path.iter().any(|name| name.trim().is_empty()) {
-        return Err(validation_err("Session schema path component cannot be empty", Some(span)));
+        return Err(validation_err(
+            "Session schema path component cannot be empty",
+            Some(span),
+        ));
     }
     Ok(())
 }
@@ -270,7 +304,14 @@ fn validate_session_parameter(parameter: &SessionSetParameterClause, scope: &Sem
         SessionParameterInitializer::Value { expression, span } => {
             scope.validate(expression)?;
             if let Some(declared) = declared {
-                validate_initializer_type(&subject, expression, &declared.value_type, span, scope.names(), scope.types())?;
+                validate_initializer_type(
+                    &subject,
+                    expression,
+                    &declared.value_type,
+                    span,
+                    scope.names(),
+                    scope.types(),
+                )?;
             }
         }
         SessionParameterInitializer::Graph { expression, .. } => {
@@ -278,10 +319,20 @@ fn validate_session_parameter(parameter: &SessionSetParameterClause, scope: &Sem
             let fallback = ValueType::nullable(TypeSpec::Graph { graph_type_spec: None });
             let expected = declared.map_or(&fallback, |declared| &declared.value_type);
             if !matches!(&expected.base, TypeSpec::Graph { .. }) {
-                return Err(validation_err("SESSION graph parameter requires a graph type", declared.map(|ty| &ty.span)));
+                return Err(validation_err(
+                    "SESSION graph parameter requires a graph type",
+                    declared.map(|ty| &ty.span),
+                ));
             }
             if let GraphExpressionValue::Object(object) = &expression.value {
-                validate_initializer_type(&subject, object.expression(), expected, &expression.span, scope.names(), scope.types())?;
+                validate_initializer_type(
+                    &subject,
+                    object.expression(),
+                    expected,
+                    &expression.span,
+                    scope.names(),
+                    scope.types(),
+                )?;
             }
         }
         SessionParameterInitializer::BindingTable { expression, .. } => {
@@ -289,10 +340,20 @@ fn validate_session_parameter(parameter: &SessionSetParameterClause, scope: &Sem
             let fallback = ValueType::nullable(TypeSpec::binding_table());
             let expected = declared.map_or(&fallback, |declared| &declared.value_type);
             let TypeSpec::BindingTable { fields } = &expected.base else {
-                return Err(validation_err("SESSION table parameter requires a table type", declared.map(|ty| &ty.span)));
+                return Err(validation_err(
+                    "SESSION table parameter requires a table type",
+                    declared.map(|ty| &ty.span),
+                ));
             };
             if let BindingTableExpressionValue::Object(object) = &expression.value {
-                validate_initializer_type(&subject, object.expression(), expected, &expression.span, scope.names(), scope.types())?;
+                validate_initializer_type(
+                    &subject,
+                    object.expression(),
+                    expected,
+                    &expression.span,
+                    scope.names(),
+                    scope.types(),
+                )?;
             }
             if let Some(fields) = fields
                 && let Some(columns) = output.and_then(|output| output.columns)
@@ -304,10 +365,19 @@ fn validate_session_parameter(parameter: &SessionSetParameterClause, scope: &Sem
     Ok(())
 }
 
-fn validate_session_table_columns(subject: &str, fields: &[FieldType], columns: &[OutputColumn], span: &Span) -> Result<(), GqlError> {
+fn validate_session_table_columns(
+    subject: &str,
+    fields: &[FieldType],
+    columns: &[OutputColumn],
+    span: &Span,
+) -> Result<(), GqlError> {
     if fields.len() != columns.len() {
         return Err(validation_err(
-            format!("{subject} declares {} table fields but its initializer projects {} columns", fields.len(), columns.len()),
+            format!(
+                "{subject} declares {} table fields but its initializer projects {} columns",
+                fields.len(),
+                columns.len()
+            ),
             Some(span),
         ));
     }
@@ -316,7 +386,12 @@ fn validate_session_table_columns(subject: &str, fields: &[FieldType], columns: 
             && !is_assignable_type(actual, &field.value_type.base)
         {
             return Err(validation_err(
-                format!("{subject} table column {} expects {}, got {}", index + 1, type_name(&field.value_type.base), type_name(actual)),
+                format!(
+                    "{subject} table column {} expects {}, got {}",
+                    index + 1,
+                    type_name(&field.value_type.base),
+                    type_name(actual)
+                ),
                 Some(&column.symbol.span),
             ));
         }
@@ -333,7 +408,10 @@ pub(super) fn validate_session_reset_clause(clause: &SessionResetClause) -> Resu
 
 fn validate_session_parameter_name(parameter: &SessionParameterReference) -> Result<(), GqlError> {
     if parameter.name.trim().is_empty() {
-        return Err(validation_err("Session parameter name cannot be empty", Some(&parameter.span)));
+        return Err(validation_err(
+            "Session parameter name cannot be empty",
+            Some(&parameter.span),
+        ));
     }
     Ok(())
 }
@@ -343,7 +421,10 @@ pub(super) fn validate_nested_graph_type_specification(
     specification: &NestedGraphTypeSpecification,
 ) -> Result<(), GqlError> {
     if specification.element_type_specifications.is_empty() {
-        return Err(validation_err("Nested graph type specification cannot be empty", Some(&specification.span)));
+        return Err(validation_err(
+            "Nested graph type specification cannot be empty",
+            Some(&specification.span),
+        ));
     }
 
     let mut node_names = HashSet::new();
@@ -369,11 +450,21 @@ pub(super) fn validate_nested_graph_type_specification(
             }
             if let Some(alias) = node.local_alias.as_deref() {
                 if alias.trim().is_empty() {
-                    return Err(validation_err("Local node type alias cannot be empty", Some(&node.span)));
+                    return Err(validation_err(
+                        "Local node type alias cannot be empty",
+                        Some(&node.span),
+                    ));
                 }
-                let identity = if key.is_empty() { EndpointIdentity::Alias(alias) } else { EndpointIdentity::Labels(key) };
+                let identity = if key.is_empty() {
+                    EndpointIdentity::Alias(alias)
+                } else {
+                    EndpointIdentity::Labels(key)
+                };
                 if aliases.insert(alias, identity).is_some() {
-                    return Err(validation_err(format!("Duplicate local node type alias '{alias}'"), Some(&node.span)));
+                    return Err(validation_err(
+                        format!("Duplicate local node type alias '{alias}'"),
+                        Some(&node.span),
+                    ));
                 }
             }
         }
@@ -382,13 +473,18 @@ pub(super) fn validate_nested_graph_type_specification(
     let mut edge_names = HashSet::new();
     let mut edge_families: HashMap<_, Vec<EdgeEndpoints<'_>>> = HashMap::new();
     for element in &specification.element_type_specifications {
-        let ElementTypeSpecification::Edge(edge) = element else { continue };
+        let ElementTypeSpecification::Edge(edge) = element else {
+            continue;
+        };
         if let Some(name) = edge.type_name.as_deref() {
             register_catalog_name(&mut edge_names, name, "edge type", &edge.span)?;
         }
         let kind = edge.direction.kind();
         if edge.declared_kind.is_some_and(|declared| declared != kind) {
-            return Err(validation_err("Declared edge kind conflicts with endpoint direction", Some(&edge.span)));
+            return Err(validation_err(
+                "Declared edge kind conflicts with endpoint direction",
+                Some(&edge.span),
+            ));
         }
         validate_element_filler(edge.filler.as_ref())?;
         let source = resolve_catalog_endpoint(&edge.source, &aliases)?;
@@ -396,16 +492,23 @@ pub(super) fn validate_nested_graph_type_specification(
         let key = catalog_key_labels(edge.filler.as_ref(), edge.type_name.as_deref());
         let endpoints = edge_families.entry(key).or_default();
         let duplicate = endpoints.iter().any(|existing| {
-            existing.kind == kind && (
-                (existing.source == source && existing.destination == destination)
+            existing.kind == kind
+                && ((existing.source == source && existing.destination == destination)
                     || (kind == EdgeTypeKind::Undirected
-                        && existing.source == destination && existing.destination == source)
-            )
+                        && existing.source == destination
+                        && existing.destination == source))
         });
         if duplicate {
-            return Err(validation_err("Duplicate endpoints for an edge type key label set", Some(&edge.span)));
+            return Err(validation_err(
+                "Duplicate endpoints for an edge type key label set",
+                Some(&edge.span),
+            ));
         }
-        endpoints.push(EdgeEndpoints { kind, source, destination });
+        endpoints.push(EdgeEndpoints {
+            kind,
+            source,
+            destination,
+        });
     }
     Ok(())
 }
@@ -428,9 +531,10 @@ fn resolve_catalog_endpoint<'a>(
     aliases: &HashMap<&str, EndpointIdentity<'a>>,
 ) -> Result<EndpointIdentity<'a>, GqlError> {
     match endpoint {
-        EdgeTypeEndpoint::Alias { name, span } => aliases.get(name.as_str()).cloned().ok_or_else(|| {
-            validation_err(format!("Unknown endpoint node type alias '{name}'"), Some(span))
-        }),
+        EdgeTypeEndpoint::Alias { name, span } => aliases
+            .get(name.as_str())
+            .cloned()
+            .ok_or_else(|| validation_err(format!("Unknown endpoint node type alias '{name}'"), Some(span))),
         EdgeTypeEndpoint::Inline { filler, .. } => {
             validate_element_filler(filler.as_ref())?;
             let labels = catalog_key_labels(filler.as_ref(), None);
@@ -450,17 +554,24 @@ fn catalog_key_labels<'a>(filler: Option<&'a ElementTypeFiller>, name: Option<&'
     } else if let Some(name) = name {
         vec![name]
     } else {
-        filler.and_then(|filler| filler.labels.as_ref()).into_iter()
-            .flat_map(|labels| &labels.items).map(|label| label.name.as_str()).collect()
+        filler
+            .and_then(|filler| filler.labels.as_ref())
+            .into_iter()
+            .flat_map(|labels| &labels.items)
+            .map(|label| label.name.as_str())
+            .collect()
     };
     keys.sort_unstable();
     keys
 }
 
 fn endpoint_properties(filler: Option<&ElementTypeFiller>) -> Vec<(&str, &ValueType)> {
-    let mut properties: Vec<_> = filler.and_then(|filler| filler.property_types.as_ref())
-        .into_iter().flat_map(|spec| &spec.properties)
-        .map(|property| (property.name.as_str(), &property.value_type)).collect();
+    let mut properties: Vec<_> = filler
+        .and_then(|filler| filler.property_types.as_ref())
+        .into_iter()
+        .flat_map(|spec| &spec.properties)
+        .map(|property| (property.name.as_str(), &property.value_type))
+        .collect();
     properties.sort_unstable_by_key(|(name, _)| *name);
     properties
 }
@@ -489,14 +600,12 @@ pub(super) fn validate_property_types_specification(specification: &PropertyType
     Ok(())
 }
 
-fn register_catalog_name<'a>(
-    names: &mut HashSet<&'a str>,
-    name: &'a str,
-    kind: &str,
-    span: &Span,
-) -> Result<(), GqlError> {
+fn register_catalog_name<'a>(names: &mut HashSet<&'a str>, name: &'a str, kind: &str, span: &Span) -> Result<(), GqlError> {
     if name.trim().is_empty() {
-        return Err(validation_err(format!("Catalog {kind} name cannot be empty"), Some(span)));
+        return Err(validation_err(
+            format!("Catalog {kind} name cannot be empty"),
+            Some(span),
+        ));
     }
     if !names.insert(name) {
         return Err(validation_err(format!("Duplicate {kind} '{name}'"), Some(span)));
@@ -525,13 +634,13 @@ pub(super) fn validate_yield_clause(yield_clause: &YieldClause) -> Result<(), Gq
         let output_span = item.alias_span.as_ref().unwrap_or(&item.column_span);
 
         if output_name.is_empty() {
-            return Err(validation_err(
-                "YIELD alias cannot be empty",
-                Some(output_span),
-            ));
+            return Err(validation_err("YIELD alias cannot be empty", Some(output_span)));
         }
         if !output_names.insert(output_name) {
-            return Err(validation_err(format!("Duplicate YIELD output name: {output_name}"), Some(output_span)));
+            return Err(validation_err(
+                format!("Duplicate YIELD output name: {output_name}"),
+                Some(output_span),
+            ));
         }
     }
 

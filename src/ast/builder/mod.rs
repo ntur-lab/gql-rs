@@ -32,8 +32,8 @@ use antlr_rust::tree::ParseTree;
 use std::rc::Rc;
 
 // Statement-level CST -> AST mapping helpers.
-mod statement;
 mod catalog_types;
+mod statement;
 // Data statement CST -> AST mapping helpers.
 mod data;
 // Pattern/path CST -> AST mapping helpers.
@@ -42,8 +42,8 @@ mod pattern;
 mod clause;
 // Expression CST -> AST mapping helpers.
 mod expression;
-mod types;
 mod program;
+mod types;
 
 // Internal AST builder entrypoint.
 pub(crate) struct GQLAstBuilder;
@@ -224,9 +224,7 @@ impl GQLAstBuilder {
     /// faithfully. Builders use this to report a missing structural representation.
     pub(super) fn unsupported_construct<T>(construct: &str, span: Span) -> GqlResult<T> {
         Err(GqlError::unsupported_construct(
-            format!(
-                "Unsupported construct: {construct} cannot be represented faithfully by the current AST"
-            ),
+            format!("Unsupported construct: {construct} cannot be represented faithfully by the current AST"),
             span,
         ))
     }

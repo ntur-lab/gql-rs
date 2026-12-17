@@ -21,8 +21,8 @@
 //   Matteo Boscolo <matteo.boscolo@ntur-lab.com>
 
 use super::super::context::{SemanticContext, Symbol};
-use super::super::statements::*;
 use super::super::program::validate_graph_expression;
+use super::super::statements::*;
 use crate::ast::model::*;
 use crate::ast::validator::tests::common_tests::*;
 
@@ -34,46 +34,77 @@ fn validate_catalog_test_statement(statement: &CatalogStatement) -> Result<(), c
 fn session_activity_enforces_nonempty_commands_and_set_before_reset() {
     use super::super::program::validate_session_activity;
     let set = SessionCommand::Set {
-        clause: SessionSetClause::Schema { schema_reference: SchemaReference::Current, schema_span: span() },
+        clause: SessionSetClause::Schema {
+            schema_reference: SchemaReference::Current,
+            schema_span: span(),
+        },
         span: span(),
     };
-    let reset = SessionCommand::Reset { clause: reset(SessionResetTarget::Unspecified), span: span() };
+    let reset = SessionCommand::Reset {
+        clause: reset(SessionResetTarget::Unspecified),
+        span: span(),
+    };
     for (commands, valid) in [
         (vec![], false),
         (vec![set.clone(), reset.clone()], true),
         (vec![reset.clone()], true),
         (vec![reset, set], false),
     ] {
-        assert_eq!(validate_session_activity(&SessionActivity { commands, span: span() }).is_ok(), valid);
+        assert_eq!(
+            validate_session_activity(&SessionActivity { commands, span: span() }).is_ok(),
+            valid
+        );
     }
 }
 
 #[test]
 fn session_set_clause_validates_schema_timezone_graph_and_parameter() {
-    assert!(validate_session_set_clause(&SessionSetClause::Schema {
-        schema_reference: SchemaReference::Absolute { path: vec![" ".to_owned()] },
-        schema_span: span(),
-    }).is_err());
-    assert!(validate_session_set_clause(&SessionSetClause::TimeZone { value: " ".to_owned(), value_span: span() }).is_err());
-    assert!(validate_session_set_clause(&SessionSetClause::Graph {
-        property_graph_keyword: false,
-        graph_expression: graph_expression(GraphExpressionValue::NameOrVariable(String::new())),
-    }).is_err());
+    assert!(
+        validate_session_set_clause(&SessionSetClause::Schema {
+            schema_reference: SchemaReference::Absolute {
+                path: vec![" ".to_owned()]
+            },
+            schema_span: span(),
+        })
+        .is_err()
+    );
+    assert!(
+        validate_session_set_clause(&SessionSetClause::TimeZone {
+            value: " ".to_owned(),
+            value_span: span()
+        })
+        .is_err()
+    );
+    assert!(
+        validate_session_set_clause(&SessionSetClause::Graph {
+            property_graph_keyword: false,
+            graph_expression: graph_expression(GraphExpressionValue::NameOrVariable(String::new())),
+        })
+        .is_err()
+    );
 
-    let assignment = |name: &str, expression: Expression| SessionSetClause::Parameter(Box::new(SessionSetParameterClause {
-        parameter_name: SessionSetParameterName {
-            if_not_exists: false,
-            parameter: SessionParameterReference { name: name.to_owned(), span: span() },
+    let assignment = |name: &str, expression: Expression| {
+        SessionSetClause::Parameter(Box::new(SessionSetParameterClause {
+            parameter_name: SessionSetParameterName {
+                if_not_exists: false,
+                parameter: SessionParameterReference {
+                    name: name.to_owned(),
+                    span: span(),
+                },
+                span: span(),
+            },
+            declared_type: Some(SessionParameterType {
+                value_type: ValueType::nullable(TypeSpec::integer()),
+                marker: None,
+                span: span(),
+            }),
+            initializer: SessionParameterInitializer::Value {
+                expression,
+                span: span(),
+            },
             span: span(),
-        },
-        declared_type: Some(SessionParameterType {
-            value_type: ValueType::nullable(TypeSpec::integer()),
-            marker: None,
-            span: span(),
-        }),
-        initializer: SessionParameterInitializer::Value { expression, span: span() },
-        span: span(),
-    }));
+        }))
+    };
     assert!(validate_session_set_clause(&assignment(" ", integer(1))).is_err());
     assert!(validate_session_set_clause(&assignment("value", string("not an integer"))).is_err());
     assert!(validate_session_set_clause(&assignment("value", integer(1))).is_ok());
@@ -83,7 +114,10 @@ fn session_set_clause_validates_schema_timezone_graph_and_parameter() {
 fn session_reset_parameter_requires_a_name() {
     let target = |name: &str| SessionResetTarget::Parameter {
         has_parameter_keyword: true,
-        parameter: SessionParameterReference { name: name.to_owned(), span: span() },
+        parameter: SessionParameterReference {
+            name: name.to_owned(),
+            span: span(),
+        },
     };
     assert!(validate_session_reset_clause(&reset(target(" "))).is_err());
     assert!(validate_session_reset_clause(&reset(target("value"))).is_ok());
@@ -92,7 +126,9 @@ fn session_reset_parameter_requires_a_name() {
         SessionResetTarget::Unspecified,
         SessionResetTarget::Schema,
         SessionResetTarget::TimeZone,
-        SessionResetTarget::Graph { property_graph_keyword: false },
+        SessionResetTarget::Graph {
+            property_graph_keyword: false,
+        },
     ] {
         assert!(validate_session_reset_clause(&reset(target)).is_ok());
     }
@@ -100,7 +136,13 @@ fn session_reset_parameter_requires_a_name() {
 
 #[test]
 fn catalog_block_cannot_be_empty() {
-    assert!(validate_catalog_statement_block(&CatalogStatementBlock { statements: vec![] }, &mut SemanticContext::default()).is_err());
+    assert!(
+        validate_catalog_statement_block(
+            &CatalogStatementBlock { statements: vec![] },
+            &mut SemanticContext::default()
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -130,21 +172,30 @@ fn graph_type_clauses_validate_references_and_nested_specs() {
     assert!(validate_create_graph_type_clause(&empty_reference, &SemanticContext::default()).is_err());
 
     assert!(
-        validate_graph_type_source_clause(&GraphTypeSourceClause::CopyOf {
-            with_as_keyword: false,
-            graph_type_reference: " ".to_string(),
-        }, &SemanticContext::default())
-            .is_err()
+        validate_graph_type_source_clause(
+            &GraphTypeSourceClause::CopyOf {
+                with_as_keyword: false,
+                graph_type_reference: " ".to_string(),
+            },
+            &SemanticContext::default()
+        )
+        .is_err()
     );
     assert!(
-        validate_graph_type_source_clause(&GraphTypeSourceClause::CopyOf {
-            with_as_keyword: false,
-            graph_type_reference: "base_type".to_string(),
-        }, &SemanticContext::default())
-            .is_ok()
+        validate_graph_type_source_clause(
+            &GraphTypeSourceClause::CopyOf {
+                with_as_keyword: false,
+                graph_type_reference: "base_type".to_string(),
+            },
+            &SemanticContext::default()
+        )
+        .is_ok()
     );
 
-    let empty_nested = NestedGraphTypeSpecification { element_type_specifications: vec![], span: span() };
+    let empty_nested = NestedGraphTypeSpecification {
+        element_type_specifications: vec![],
+        span: span(),
+    };
     assert!(validate_nested_graph_type_specification(&empty_nested).is_err());
 }
 
@@ -214,35 +265,35 @@ fn yield_clause_validates_names_aliases_and_duplicates() {
             items: vec![],
             span: span(),
         })
-            .is_err()
+        .is_err()
     );
     assert!(
         validate_yield_clause(&YieldClause {
             items: vec![yield_item("", None)],
             span: span(),
         })
-            .is_err()
+        .is_err()
     );
     assert!(
         validate_yield_clause(&YieldClause {
             items: vec![yield_item("value", Some(""))],
             span: span(),
         })
-            .is_err()
+        .is_err()
     );
     assert!(
         validate_yield_clause(&YieldClause {
             items: vec![yield_item("a", Some("value")), yield_item("b", Some("value"))],
             span: span(),
         })
-            .is_err()
+        .is_err()
     );
     assert!(
         validate_yield_clause(&YieldClause {
             items: vec![yield_item("a", Some("one")), yield_item("b", Some("two"))],
             span: span(),
         })
-            .is_ok()
+        .is_ok()
     );
 }
 

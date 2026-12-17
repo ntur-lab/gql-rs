@@ -24,16 +24,14 @@ use super::*;
 
 impl GQLAstBuilder {
     /// Function to build an Expression from a ValueExpressionContext, handling different types of expressions (unary, binary, function calls, predicates) and extracting the relevant components from the CST to construct the corresponding AST nodes for each type of expression. This function also includes error handling to ensure that the CST structure is valid and contains the expected elements for each type of expression. --- IGNORE ---
-    pub(super) fn build_expression_from_context(
-        value_expression: &ValueExpressionContextAll,
-    ) -> GqlResult<Expression> {
+    pub(super) fn build_expression_from_context(value_expression: &ValueExpressionContextAll) -> GqlResult<Expression> {
         let span = Self::extract_span(value_expression);
 
         match value_expression {
             ValueExpressionContextAll::SignedExprAltContext(signed) => {
-                let inner = signed.valueExpression().ok_or_else(|| {
-                    Self::parse_err("CST not valid: operand missing in signed expression".into())
-                })?;
+                let inner = signed
+                    .valueExpression()
+                    .ok_or_else(|| Self::parse_err("CST not valid: operand missing in signed expression".into()))?;
 
                 // The magnitudes of i64::MIN and i128::MIN are not valid positive literals.
                 if signed.MINUS_SIGN().is_some()
@@ -62,9 +60,7 @@ impl GQLAstBuilder {
                     .collect::<GqlResult<Vec<_>>>()?;
 
                 if expressions.len() < 2 {
-                    return Self::parse_error(
-                        "CST not valid: AND expression with less than 2 operands",
-                    );
+                    return Self::parse_error("CST not valid: AND expression with less than 2 operands");
                 }
 
                 let mut result = expressions[0].clone();
@@ -86,9 +82,7 @@ impl GQLAstBuilder {
                     .collect::<GqlResult<Vec<_>>>()?;
 
                 if expressions.len() < 2 {
-                    return Self::parse_error(
-                        "CST non valido: espressione OR con meno di 2 operandi",
-                    );
+                    return Self::parse_error("CST non valido: espressione OR con meno di 2 operandi");
                 }
 
                 let operator = if disjunctive.XOR().is_some() {
@@ -109,9 +103,9 @@ impl GQLAstBuilder {
                 Ok(result)
             }
             ValueExpressionContextAll::NotExprAltContext(not_expr) => {
-                let inner = not_expr.valueExpression().ok_or_else(|| {
-                    Self::parse_err("CST not valid: operand missing in NOT expression".into())
-                })?;
+                let inner = not_expr
+                    .valueExpression()
+                    .ok_or_else(|| Self::parse_err("CST not valid: operand missing in NOT expression".into()))?;
 
                 let expression = Self::build_expression_from_context(&inner)?;
                 Ok(Expression::Unary(UnaryExpression {
@@ -124,20 +118,14 @@ impl GQLAstBuilder {
                 let left = mult_div
                     .valueExpression(0)
                     .ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: left operand missing in multiplicative expression"
-                                .into(),
-                        )
+                        Self::parse_err("CST not valid: left operand missing in multiplicative expression".into())
                     })
                     .and_then(|expression| Self::build_expression_from_context(&expression))?;
 
                 let right = mult_div
                     .valueExpression(1)
                     .ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: right operand missing in multiplicative expression"
-                                .into(),
-                        )
+                        Self::parse_err("CST not valid: right operand missing in multiplicative expression".into())
                     })
                     .and_then(|expression| Self::build_expression_from_context(&expression))?;
 
@@ -158,20 +146,12 @@ impl GQLAstBuilder {
             ValueExpressionContextAll::AddSubtractExprAltContext(add_sub) => {
                 let left = add_sub
                     .valueExpression(0)
-                    .ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: left operand missing in additive expression".into(),
-                        )
-                    })
+                    .ok_or_else(|| Self::parse_err("CST not valid: left operand missing in additive expression".into()))
                     .and_then(|expression| Self::build_expression_from_context(&expression))?;
 
                 let right = add_sub
                     .valueExpression(1)
-                    .ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: right operand missing in additive expression".into(),
-                        )
-                    })
+                    .ok_or_else(|| Self::parse_err("CST not valid: right operand missing in additive expression".into()))
                     .and_then(|expression| Self::build_expression_from_context(&expression))?;
 
                 let operator = if add_sub.PLUS_SIGN().is_some() {
@@ -214,27 +194,15 @@ impl GQLAstBuilder {
             ValueExpressionContextAll::ComparisonExprAltContext(comparison) => {
                 let left = comparison
                     .valueExpression(0)
-                    .ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: left operand missing in comparison expression".into(),
-                        )
-                    })
+                    .ok_or_else(|| Self::parse_err("CST not valid: left operand missing in comparison expression".into()))
                     .and_then(|expression| Self::build_expression_from_context(&expression))?;
                 let right = comparison
                     .valueExpression(1)
-                    .ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: right operand missing in comparison expression".into(),
-                        )
-                    })
+                    .ok_or_else(|| Self::parse_err("CST not valid: right operand missing in comparison expression".into()))
                     .and_then(|expression| Self::build_expression_from_context(&expression))?;
                 let operator = comparison
                     .compOp()
-                    .ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: compOp missing in comparison expression".into(),
-                        )
-                    })
+                    .ok_or_else(|| Self::parse_err("CST not valid: compOp missing in comparison expression".into()))
                     .and_then(|comp_op| Self::operator_from_context(&comp_op))?;
 
                 Ok(Expression::Binary(BinaryExpression {
@@ -247,18 +215,15 @@ impl GQLAstBuilder {
             ValueExpressionContextAll::PrimaryExprAltContext(primary) => primary
                 .valueExpressionPrimary()
                 .ok_or_else(|| {
-                    Self::parse_err(
-                        "CST not valid: valueExpressionPrimary missing in primary expression"
-                            .into(),
-                    )
+                    Self::parse_err("CST not valid: valueExpressionPrimary missing in primary expression".into())
                 })
                 .and_then(|value_expression_primary| {
                     Self::build_primary_expression_from_context(&value_expression_primary)
                 }),
             ValueExpressionContextAll::IsNotExprAltContext(is_not) => {
-                let inner = is_not.valueExpression().ok_or_else(|| {
-                    Self::parse_err("CST not valid: operand missing in IS predicate".into())
-                })?;
+                let inner = is_not
+                    .valueExpression()
+                    .ok_or_else(|| Self::parse_err("CST not valid: operand missing in IS predicate".into()))?;
                 let expression = Self::build_expression_from_context(&inner)?;
 
                 let negated = is_not.NOT().is_some();
@@ -266,9 +231,7 @@ impl GQLAstBuilder {
                 let truth_value = is_not
                     .truthValue()
                     .and_then(|tv| tv.BOOLEAN_LITERAL())
-                    .ok_or_else(|| {
-                        Self::parse_err("CST not valid: truth value missing in IS predicate".into())
-                    })?
+                    .ok_or_else(|| Self::parse_err("CST not valid: truth value missing in IS predicate".into()))?
                     .get_text();
                 let predicate = if truth_value.eq_ignore_ascii_case("true") {
                     IsPredicateKind::True
@@ -286,18 +249,14 @@ impl GQLAstBuilder {
                 }))
             }
             ValueExpressionContextAll::NormalizedPredicateExprAltContext(normalized_expr) => {
-                let inner = normalized_expr.valueExpression().ok_or_else(|| {
-                    Self::parse_err("CST not valid: operand missing in normalized predicate".into())
-                })?;
+                let inner = normalized_expr
+                    .valueExpression()
+                    .ok_or_else(|| Self::parse_err("CST not valid: operand missing in normalized predicate".into()))?;
 
                 let expression = Self::build_expression_from_context(&inner)?;
-                let predicate_part =
-                    normalized_expr.normalizedPredicatePart2().ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: normalizedPredicatePart2 missing in normalized predicate"
-                                .into(),
-                        )
-                    })?;
+                let predicate_part = normalized_expr.normalizedPredicatePart2().ok_or_else(|| {
+                    Self::parse_err("CST not valid: normalizedPredicatePart2 missing in normalized predicate".into())
+                })?;
 
                 let mut arguments = vec![expression];
                 if let Some(form) = predicate_part.normalForm() {
@@ -325,33 +284,24 @@ impl GQLAstBuilder {
                 }
             }
             ValueExpressionContextAll::PredicateExprAltContext(predicate_expr) => {
-                let predicate_ctx = predicate_expr.predicate().ok_or_else(|| {
-                    Self::parse_err("CST not valid: predicate missing in PredicateExprAlt".into())
-                })?;
+                let predicate_ctx = predicate_expr
+                    .predicate()
+                    .ok_or_else(|| Self::parse_err("CST not valid: predicate missing in PredicateExprAlt".into()))?;
 
                 if let Some(exists_predicate) = predicate_ctx.existsPredicate() {
                     Self::build_exists_subquery_expression_from_context(&exists_predicate)
-                } else if let Some(property_exists_predicate) =
-                    predicate_ctx.property_existsPredicate()
-                {
+                } else if let Some(property_exists_predicate) = predicate_ctx.property_existsPredicate() {
                     let variable = property_exists_predicate
                         .elementVariableReference()
                         .map(|ctx| Self::identifier_text(&ctx.get_text()))
                         .ok_or_else(|| {
-                            Self::parse_err(
-                                "CST not valid: elementVariableReference missing in PROPERTY_EXISTS"
-                                    .into(),
-                            )
+                            Self::parse_err("CST not valid: elementVariableReference missing in PROPERTY_EXISTS".into())
                         })?;
 
                     let property = property_exists_predicate
                         .propertyName()
                         .map(|ctx| Self::identifier_text(&ctx.get_text()))
-                        .ok_or_else(|| {
-                            Self::parse_err(
-                                "CST not valid: propertyName missing in PROPERTY_EXISTS".into(),
-                            )
-                        })?;
+                        .ok_or_else(|| Self::parse_err("CST not valid: propertyName missing in PROPERTY_EXISTS".into()))?;
 
                     Ok(Expression::FunctionCall(FunctionCall {
                         name: fn_names::PROPERTY_EXISTS.to_string(),
@@ -367,16 +317,12 @@ impl GQLAstBuilder {
                     }))
                 } else if let Some(null_predicate) = predicate_ctx.nullPredicate() {
                     let primary = null_predicate.valueExpressionPrimary().ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: valueExpressionPrimary missing in nullPredicate".into(),
-                        )
+                        Self::parse_err("CST not valid: valueExpressionPrimary missing in nullPredicate".into())
                     })?;
                     let expression = Self::build_primary_expression_from_context(&primary)?;
 
                     let part2 = null_predicate.nullPredicatePart2().ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: nullPredicatePart2 missing in nullPredicate".into(),
-                        )
+                        Self::parse_err("CST not valid: nullPredicatePart2 missing in nullPredicate".into())
                     })?;
                     let negated = part2.NOT().is_some();
 
@@ -387,31 +333,17 @@ impl GQLAstBuilder {
                         span: span.clone(),
                     }))
                 } else if let Some(value_type_predicate) = predicate_ctx.valueTypePredicate() {
-                    let primary =
-                        value_type_predicate
-                            .valueExpressionPrimary()
-                            .ok_or_else(|| {
-                                Self::parse_err(
-                                    "CST not valid: valueExpressionPrimary missing in valueTypePredicate"
-                                        .into(),
-                                )
-                            })?;
+                    let primary = value_type_predicate.valueExpressionPrimary().ok_or_else(|| {
+                        Self::parse_err("CST not valid: valueExpressionPrimary missing in valueTypePredicate".into())
+                    })?;
                     let expression = Self::build_primary_expression_from_context(&primary)?;
 
-                    let part2 =
-                        value_type_predicate
-                            .valueTypePredicatePart2()
-                            .ok_or_else(|| {
-                                Self::parse_err(
-                                    "CST not valid: valueTypePredicatePart2 missing in valueTypePredicate"
-                                        .into(),
-                                )
-                            })?;
+                    let part2 = value_type_predicate.valueTypePredicatePart2().ok_or_else(|| {
+                        Self::parse_err("CST not valid: valueTypePredicatePart2 missing in valueTypePredicate".into())
+                    })?;
 
                     let value_type = part2.valueType().ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: valueType missing in valueTypePredicatePart2".into(),
-                        )
+                        Self::parse_err("CST not valid: valueType missing in valueTypePredicatePart2".into())
                     })?;
 
                     let type_spec = Self::build_value_type(&value_type)?;
@@ -432,17 +364,11 @@ impl GQLAstBuilder {
                         })?;
 
                     let part2 = labeled_predicate.labeledPredicatePart2().ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: labeledPredicatePart2 missing in labeledPredicate"
-                                .into(),
-                        )
+                        Self::parse_err("CST not valid: labeledPredicatePart2 missing in labeledPredicate".into())
                     })?;
 
                     let label_ctx = part2.labelExpression().ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: labelExpression missing in labeledPredicatePart2"
-                                .into(),
-                        )
+                        Self::parse_err("CST not valid: labelExpression missing in labeledPredicatePart2".into())
                     })?;
                     let label_expression = Self::build_label_expression_from_context(&label_ctx)?;
 
@@ -475,10 +401,7 @@ impl GQLAstBuilder {
                         .elementVariableReference()
                         .map(|ctx| Self::identifier_text(&ctx.get_text()))
                         .ok_or_else(|| {
-                            Self::parse_err(
-                                "CST not valid: elementVariableReference missing in directedPredicate"
-                                    .into(),
-                            )
+                            Self::parse_err("CST not valid: elementVariableReference missing in directedPredicate".into())
                         })?;
 
                     let negated = directed_predicate
@@ -505,18 +428,13 @@ impl GQLAstBuilder {
                     } else {
                         Ok(base_expr)
                     }
-                } else if let Some(source_dest_predicate) =
-                    predicate_ctx.sourceDestinationPredicate()
-                {
+                } else if let Some(source_dest_predicate) = predicate_ctx.sourceDestinationPredicate() {
                     let node_variable = source_dest_predicate
                         .nodeReference()
                         .and_then(|ctx| ctx.elementVariableReference())
                         .map(|ctx| Self::identifier_text(&ctx.get_text()))
                         .ok_or_else(|| {
-                            Self::parse_err(
-                                "CST not valid: node reference missing in source/destination predicate"
-                                    .into(),
-                            )
+                            Self::parse_err("CST not valid: node reference missing in source/destination predicate".into())
                         })?;
 
                     if let Some(source_part) = source_dest_predicate.sourcePredicatePart2() {
@@ -525,10 +443,7 @@ impl GQLAstBuilder {
                             .and_then(|ctx| ctx.elementVariableReference())
                             .map(|ctx| Self::identifier_text(&ctx.get_text()))
                             .ok_or_else(|| {
-                                Self::parse_err(
-                                    "CST not valid: edge reference missing in sourcePredicatePart2"
-                                        .into(),
-                                )
+                                Self::parse_err("CST not valid: edge reference missing in sourcePredicatePart2".into())
                             })?;
 
                         let base_expr = Expression::FunctionCall(FunctionCall {
@@ -556,18 +471,13 @@ impl GQLAstBuilder {
                         } else {
                             Ok(base_expr)
                         }
-                    } else if let Some(destination_part) =
-                        source_dest_predicate.destinationPredicatePart2()
-                    {
+                    } else if let Some(destination_part) = source_dest_predicate.destinationPredicatePart2() {
                         let edge_variable = destination_part
                             .edgeReference()
                             .and_then(|ctx| ctx.elementVariableReference())
                             .map(|ctx| Self::identifier_text(&ctx.get_text()))
                             .ok_or_else(|| {
-                                Self::parse_err(
-                                    "CST not valid: edge reference missing in destinationPredicatePart2"
-                                        .into(),
-                                )
+                                Self::parse_err("CST not valid: edge reference missing in destinationPredicatePart2".into())
                             })?;
 
                         let base_expr = Expression::FunctionCall(FunctionCall {
@@ -598,8 +508,7 @@ impl GQLAstBuilder {
                     } else {
                         Self::parse_error("CST not valid: unsupported source/destination predicate")
                     }
-                } else if let Some(all_different_predicate) = predicate_ctx.all_differentPredicate()
-                {
+                } else if let Some(all_different_predicate) = predicate_ctx.all_differentPredicate() {
                     let args = all_different_predicate
                         .elementVariableReference_all()
                         .into_iter()
@@ -639,30 +548,22 @@ impl GQLAstBuilder {
                 }
             }
             ValueExpressionContextAll::BindingTableExprAltContext(binding_table_expr) => {
-                let binding_table =
-                    binding_table_expr.bindingTableExpression().ok_or_else(|| {
-                        Self::parse_err(
-                            "CST not valid: bindingTableExpression missing in BindingTableExprAlt"
-                                .into(),
-                        )
-                    })?;
+                let binding_table = binding_table_expr.bindingTableExpression().ok_or_else(|| {
+                    Self::parse_err("CST not valid: bindingTableExpression missing in BindingTableExprAlt".into())
+                })?;
 
                 Self::build_binding_table_expression(&binding_table).map(|table| Expression::BindingTable(Box::new(table)))
             }
             ValueExpressionContextAll::PropertyGraphExprAltContext(property_graph_expr) => {
                 let graph_expression = property_graph_expr.graphExpression().ok_or_else(|| {
-                    Self::parse_err(
-                        "CST not valid: graphExpression missing in PropertyGraphExprAlt".into(),
-                    )
+                    Self::parse_err("CST not valid: graphExpression missing in PropertyGraphExprAlt".into())
                 })?;
 
                 Self::build_graph_expression(&graph_expression).map(|graph| Expression::Graph(Box::new(graph)))
             }
             ValueExpressionContextAll::ValueFunctionExprAltContext(value_fn_expr) => {
                 let value_fn = value_fn_expr.valueFunction().ok_or_else(|| {
-                    Self::parse_err(
-                        "CST not valid: valueFunction missing in ValueFunctionExprAlt".into(),
-                    )
+                    Self::parse_err("CST not valid: valueFunction missing in ValueFunctionExprAlt".into())
                 })?;
 
                 Self::build_value_function_from_context(&value_fn)
@@ -708,9 +609,7 @@ impl GQLAstBuilder {
                 } else if ctx.PLUS_SIGN().is_some() {
                     Operator::Plus
                 } else {
-                    return Self::parse_error(
-                        "CST not valid: sign missing in signed numeric expression",
-                    );
+                    return Self::parse_error("CST not valid: sign missing in signed numeric expression");
                 };
 
                 // The magnitudes of i64::MIN and i128::MIN are not valid positive literals.
@@ -737,9 +636,7 @@ impl GQLAstBuilder {
                 } else if ctx.MINUS_SIGN().is_some() {
                     Operator::Minus
                 } else {
-                    return Self::parse_error(
-                        "CST not valid: operator missing in binary numeric expression",
-                    );
+                    return Self::parse_error("CST not valid: operator missing in binary numeric expression");
                 };
 
                 Ok(Expression::Binary(BinaryExpression {
@@ -755,22 +652,15 @@ impl GQLAstBuilder {
 
     /// Builds the argument held by an optional NumericValueExpressionContext, reporting `what`
     /// when the CST does not contain it.
-    fn required_numeric_argument(
-        ctx: Option<Rc<NumericValueExpressionContextAll>>,
-        what: &str,
-    ) -> GqlResult<Expression> {
-        let ctx = ctx.ok_or_else(|| {
-            Self::parse_err(format!("CST not valid: numericValueExpression missing in {what}"))
-        })?;
+    fn required_numeric_argument(ctx: Option<Rc<NumericValueExpressionContextAll>>, what: &str) -> GqlResult<Expression> {
+        let ctx = ctx.ok_or_else(|| Self::parse_err(format!("CST not valid: numericValueExpression missing in {what}")))?;
         Self::build_expression_from_numeric_value_expression(&ctx)
     }
 
     /// Builds an Expression from a ValueFunctionContext, dispatching to the dedicated builder of
     /// every built-in function family admitted by the grammar and to the user-defined function
     /// path.
-    pub(super) fn build_value_function_from_context(
-        value_fn: &ValueFunctionContextAll,
-    ) -> GqlResult<Expression> {
+    pub(super) fn build_value_function_from_context(value_fn: &ValueFunctionContextAll) -> GqlResult<Expression> {
         let span = Self::extract_span(value_fn);
 
         if let Some(numeric_fn) = value_fn.numericValueFunction() {
@@ -804,9 +694,9 @@ impl GQLAstBuilder {
                 .map(|obj| Self::identifier_text(&obj.get_text()))
                 .collect();
 
-            let fn_identifier = udf.identifier().ok_or_else(|| {
-                Self::parse_err("CST not valid: identifier missing in userDefinedFunction".into())
-            })?;
+            let fn_identifier = udf
+                .identifier()
+                .ok_or_else(|| Self::parse_err("CST not valid: identifier missing in userDefinedFunction".into()))?;
             name_parts.push(Self::identifier_text(&fn_identifier.get_text()));
 
             let arguments = udf
@@ -837,9 +727,9 @@ impl GQLAstBuilder {
             } else {
                 fn_names::LOWER
             };
-            let inner = fold.valueExpression().ok_or_else(|| {
-                Self::parse_err("CST not valid: valueExpression missing in foldCharacterString".into())
-            })?;
+            let inner = fold
+                .valueExpression()
+                .ok_or_else(|| Self::parse_err("CST not valid: valueExpression missing in foldCharacterString".into()))?;
             let arg = Self::build_expression_from_context(&inner)?;
             return Ok(Self::builtin_call(name, vec![arg], span));
         }
@@ -862,10 +752,7 @@ impl GQLAstBuilder {
             };
 
             let source_ctx = trim_multi_fn.valueExpression(0).ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: source expression missing in trimMultiCharacterCharacterString"
-                        .into(),
-                )
+                Self::parse_err("CST not valid: source expression missing in trimMultiCharacterCharacterString".into())
             })?;
 
             let mut arguments = vec![Self::build_expression_from_context(&source_ctx)?];
@@ -877,9 +764,9 @@ impl GQLAstBuilder {
         }
 
         if let Some(normalize_fn) = char_fn.normalizeCharacterString() {
-            let source_ctx = normalize_fn.valueExpression().ok_or_else(|| {
-                Self::parse_err("CST not valid: valueExpression missing in NORMALIZE".into())
-            })?;
+            let source_ctx = normalize_fn
+                .valueExpression()
+                .ok_or_else(|| Self::parse_err("CST not valid: valueExpression missing in NORMALIZE".into()))?;
 
             let mut arguments = vec![Self::build_expression_from_context(&source_ctx)?];
             if let Some(form) = normalize_fn.normalForm() {
@@ -899,38 +786,25 @@ impl GQLAstBuilder {
     }
 
     /// Builds the list functions TRIM(list, count) and ELEMENTS(path).
-    fn build_list_value_function_from_context(
-        list_fn: &ListValueFunctionContextAll,
-    ) -> GqlResult<Expression> {
+    fn build_list_value_function_from_context(list_fn: &ListValueFunctionContextAll) -> GqlResult<Expression> {
         let span = Self::extract_span(list_fn);
 
         if let Some(trim_list_fn) = list_fn.trimListFunction() {
             let list_expr = trim_list_fn
                 .listValueExpression()
                 .and_then(|list| list.valueExpression())
-                .ok_or_else(|| {
-                    Self::parse_err("CST not valid: listValueExpression missing in TRIM(list)".into())
-                })
+                .ok_or_else(|| Self::parse_err("CST not valid: listValueExpression missing in TRIM(list)".into()))
                 .and_then(|expr| Self::build_expression_from_context(&expr))?;
-            let trim_count = Self::required_numeric_argument(
-                trim_list_fn.numericValueExpression(),
-                "TRIM(list)",
-            )?;
+            let trim_count = Self::required_numeric_argument(trim_list_fn.numericValueExpression(), "TRIM(list)")?;
 
-            return Ok(Self::builtin_call(
-                fn_names::TRIM,
-                vec![list_expr, trim_count],
-                span,
-            ));
+            return Ok(Self::builtin_call(fn_names::TRIM, vec![list_expr, trim_count], span));
         }
 
         if let Some(elements_fn) = list_fn.elementsFunction() {
             let arg = elements_fn
                 .pathValueExpression()
                 .and_then(|path| path.valueExpression())
-                .ok_or_else(|| {
-                    Self::parse_err("CST not valid: pathValueExpression missing in ELEMENTS".into())
-                })
+                .ok_or_else(|| Self::parse_err("CST not valid: pathValueExpression missing in ELEMENTS".into()))
                 .and_then(|expr| Self::build_expression_from_context(&expr))?;
 
             return Ok(Self::builtin_call(fn_names::ELEMENTS, vec![arg], span));
@@ -954,9 +828,7 @@ impl GQLAstBuilder {
             let (name, inner) = if cardinality_expr.SIZE().is_some() {
                 (
                     fn_names::SIZE,
-                    cardinality_expr
-                        .listValueExpression()
-                        .and_then(|e| e.valueExpression()),
+                    cardinality_expr.listValueExpression().and_then(|e| e.valueExpression()),
                 )
             } else {
                 (
@@ -966,9 +838,7 @@ impl GQLAstBuilder {
                         .and_then(|a| a.valueExpression()),
                 )
             };
-            let inner = inner.ok_or_else(|| {
-                Self::parse_err(format!("CST not valid: argument missing in {name}"))
-            })?;
+            let inner = inner.ok_or_else(|| Self::parse_err(format!("CST not valid: argument missing in {name}")))?;
             let arg = Self::build_expression_from_context(&inner)?;
             return Ok(Self::builtin_call(name, vec![arg], span));
         }
@@ -994,9 +864,7 @@ impl GQLAstBuilder {
                 };
                 (
                     name,
-                    byte_len
-                        .byteStringValueExpression()
-                        .and_then(|e| e.valueExpression()),
+                    byte_len.byteStringValueExpression().and_then(|e| e.valueExpression()),
                 )
             } else if let Some(path_len) = length_expr.pathLengthExpression() {
                 (
@@ -1010,17 +878,16 @@ impl GQLAstBuilder {
                 ));
             };
 
-            let inner = inner.ok_or_else(|| {
-                Self::parse_err(format!("CST not valid: valueExpression missing in {name}"))
-            })?;
+            let inner =
+                inner.ok_or_else(|| Self::parse_err(format!("CST not valid: valueExpression missing in {name}")))?;
             let arg = Self::build_expression_from_context(&inner)?;
             return Ok(Self::builtin_call(name, vec![arg], span));
         }
 
         if let Some(abs_fn) = numeric_fn.absoluteValueExpression() {
-            let value_expr = abs_fn.valueExpression().ok_or_else(|| {
-                Self::parse_err("CST not valid: valueExpression missing in ABS".into())
-            })?;
+            let value_expr = abs_fn
+                .valueExpression()
+                .ok_or_else(|| Self::parse_err("CST not valid: valueExpression missing in ABS".into()))?;
             let arg = Self::build_expression_from_context(&value_expr)?;
             return Ok(Self::builtin_call(fn_names::ABS, vec![arg], span));
         }
@@ -1077,23 +944,15 @@ impl GQLAstBuilder {
                 .trigonometricFunctionName()
                 .map(|n| n.get_text().to_ascii_uppercase())
                 .ok_or_else(|| {
-                    Self::parse_err(
-                        "CST not valid: trigonometricFunctionName missing in trigonometric function"
-                            .into(),
-                    )
+                    Self::parse_err("CST not valid: trigonometricFunctionName missing in trigonometric function".into())
                 })?;
-            let arg = Self::required_numeric_argument(
-                trig_fn.numericValueExpression(),
-                "trigonometric function",
-            )?;
+            let arg = Self::required_numeric_argument(trig_fn.numericValueExpression(), "trigonometric function")?;
             return Ok(Self::builtin_call(&name, vec![arg], span));
         }
 
         if let Some(log_fn) = numeric_fn.generalLogarithmFunction() {
             let base = Self::required_numeric_argument(
-                log_fn
-                    .generalLogarithmBase()
-                    .and_then(|b| b.numericValueExpression()),
+                log_fn.generalLogarithmBase().and_then(|b| b.numericValueExpression()),
                 "LOG base",
             )?;
             let arg = Self::required_numeric_argument(
@@ -1127,34 +986,24 @@ impl GQLAstBuilder {
     }
 
     /// Builds DURATION_BETWEEN(left, right) with its optional temporal duration qualifier.
-    fn build_datetime_subtraction_from_context(
-        dt_sub: &DatetimeSubtractionContextAll,
-    ) -> GqlResult<Expression> {
+    fn build_datetime_subtraction_from_context(dt_sub: &DatetimeSubtractionContextAll) -> GqlResult<Expression> {
         let span = Self::extract_span(dt_sub);
 
-        let params = dt_sub.datetimeSubtractionParameters().ok_or_else(|| {
-            Self::parse_err("CST not valid: datetimeSubtractionParameters missing".into())
-        })?;
+        let params = dt_sub
+            .datetimeSubtractionParameters()
+            .ok_or_else(|| Self::parse_err("CST not valid: datetimeSubtractionParameters missing".into()))?;
 
         let left_ctx = params
             .datetimeValueExpression1()
             .and_then(|x| x.datetimeValueExpression())
             .and_then(|x| x.valueExpression())
-            .ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: datetimeValueExpression1 missing in DURATION_BETWEEN".into(),
-                )
-            })?;
+            .ok_or_else(|| Self::parse_err("CST not valid: datetimeValueExpression1 missing in DURATION_BETWEEN".into()))?;
 
         let right_ctx = params
             .datetimeValueExpression2()
             .and_then(|x| x.datetimeValueExpression())
             .and_then(|x| x.valueExpression())
-            .ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: datetimeValueExpression2 missing in DURATION_BETWEEN".into(),
-                )
-            })?;
+            .ok_or_else(|| Self::parse_err("CST not valid: datetimeValueExpression2 missing in DURATION_BETWEEN".into()))?;
 
         let mut arguments = vec![
             Self::build_expression_from_context(&left_ctx)?,
@@ -1176,15 +1025,13 @@ impl GQLAstBuilder {
     }
 
     /// Builds DURATION(...) and ABS(duration).
-    fn build_duration_value_function_from_context(
-        duration_fn: &DurationValueFunctionContextAll,
-    ) -> GqlResult<Expression> {
+    fn build_duration_value_function_from_context(duration_fn: &DurationValueFunctionContextAll) -> GqlResult<Expression> {
         let span = Self::extract_span(duration_fn);
 
         if let Some(duration_ctor) = duration_fn.durationFunction() {
-            let params = duration_ctor.durationFunctionParameters().ok_or_else(|| {
-                Self::parse_err("CST not valid: durationFunctionParameters missing in DURATION".into())
-            })?;
+            let params = duration_ctor
+                .durationFunctionParameters()
+                .ok_or_else(|| Self::parse_err("CST not valid: durationFunctionParameters missing in DURATION".into()))?;
             let argument = Self::build_temporal_function_argument(
                 params.durationString().and_then(|s| s.characterStringLiteral()),
                 params.recordConstructor(),
@@ -1195,9 +1042,9 @@ impl GQLAstBuilder {
         }
 
         if let Some(abs_duration) = duration_fn.absoluteValueExpression() {
-            let value_expr = abs_duration.valueExpression().ok_or_else(|| {
-                Self::parse_err("CST not valid: valueExpression missing in duration ABS".into())
-            })?;
+            let value_expr = abs_duration
+                .valueExpression()
+                .ok_or_else(|| Self::parse_err("CST not valid: valueExpression missing in duration ABS".into()))?;
             let arg = Self::build_expression_from_context(&value_expr)?;
             return Ok(Self::builtin_call(fn_names::ABS, vec![arg], span));
         }
@@ -1231,9 +1078,7 @@ impl GQLAstBuilder {
     }
 
     /// Builds the date, time and datetime constructor functions.
-    fn build_datetime_value_function_from_context(
-        dt_fn: &DatetimeValueFunctionContextAll,
-    ) -> GqlResult<Expression> {
+    fn build_datetime_value_function_from_context(dt_fn: &DatetimeValueFunctionContextAll) -> GqlResult<Expression> {
         let span = Self::extract_span(dt_fn);
 
         if let Some(date_fn) = dt_fn.dateFunction() {
@@ -1298,9 +1143,7 @@ impl GQLAstBuilder {
                 .datetimeFunctionParameters()
                 .map(|params| {
                     Self::build_temporal_function_argument(
-                        params
-                            .datetimeString()
-                            .and_then(|s| s.characterStringLiteral()),
+                        params.datetimeString().and_then(|s| s.characterStringLiteral()),
                         params.recordConstructor(),
                         fn_names::ZONED_DATETIME,
                     )
@@ -1324,9 +1167,7 @@ impl GQLAstBuilder {
                 .datetimeFunctionParameters()
                 .map(|params| {
                     Self::build_temporal_function_argument(
-                        params
-                            .datetimeString()
-                            .and_then(|s| s.characterStringLiteral()),
+                        params.datetimeString().and_then(|s| s.characterStringLiteral()),
                         params.recordConstructor(),
                         name,
                     )
@@ -1434,12 +1275,12 @@ impl GQLAstBuilder {
         } else {
             fn_names::RIGHT
         };
-        let source_ctx = ctx.valueExpression().ok_or_else(|| {
-            Self::parse_err("CST not valid: valueExpression missing in LEFT/RIGHT".into())
-        })?;
-        let len_ctx = ctx.stringLength().ok_or_else(|| {
-            Self::parse_err("CST not valid: stringLength missing in LEFT/RIGHT".into())
-        })?;
+        let source_ctx = ctx
+            .valueExpression()
+            .ok_or_else(|| Self::parse_err("CST not valid: valueExpression missing in LEFT/RIGHT".into()))?;
+        let len_ctx = ctx
+            .stringLength()
+            .ok_or_else(|| Self::parse_err("CST not valid: stringLength missing in LEFT/RIGHT".into()))?;
 
         let source = Self::build_expression_from_context(&source_ctx)?;
         let len = Self::build_expression_from_string_length(&len_ctx)?;
@@ -1481,10 +1322,7 @@ impl GQLAstBuilder {
             arguments.push(Expression::Literal(Literal::String(spec_name.to_string())));
         }
 
-        if let Some(trim_char_ctx) = operands
-            .trimCharacterOrByteString()
-            .and_then(|c| c.valueExpression())
-        {
+        if let Some(trim_char_ctx) = operands.trimCharacterOrByteString().and_then(|c| c.valueExpression()) {
             arguments.push(Self::build_expression_from_context(&trim_char_ctx)?);
         }
 
@@ -1499,9 +1337,7 @@ impl GQLAstBuilder {
     }
 
     /// Function to build an expression for string length from a StringLengthContext, extracting the numeric value expression and building the corresponding Expression.
-    pub(super) fn build_expression_from_string_length(
-        ctx: &StringLengthContextAll,
-    ) -> GqlResult<Expression> {
+    pub(super) fn build_expression_from_string_length(ctx: &StringLengthContextAll) -> GqlResult<Expression> {
         Self::required_numeric_argument(ctx.numericValueExpression(), "stringLength")
     }
 
@@ -1512,22 +1348,16 @@ impl GQLAstBuilder {
         let span = Self::extract_span(value_expression_primary);
 
         if value_expression_primary.propertyName().is_some() {
-            return Ok(Expression::PropertyAccess(
-                Self::build_property_access_from_context(value_expression_primary)?,
-            ));
+            return Ok(Expression::PropertyAccess(Self::build_property_access_from_context(
+                value_expression_primary,
+            )?));
         }
 
-        if let Some(unsigned_value_specification) =
-            value_expression_primary.unsignedValueSpecification()
-        {
-            return Self::build_expression_from_unsigned_value_specification(
-                &unsigned_value_specification,
-            );
+        if let Some(unsigned_value_specification) = value_expression_primary.unsignedValueSpecification() {
+            return Self::build_expression_from_unsigned_value_specification(&unsigned_value_specification);
         }
 
-        if let Some(binding_variable_reference) =
-            value_expression_primary.bindingVariableReference()
-        {
+        if let Some(binding_variable_reference) = value_expression_primary.bindingVariableReference() {
             let name = Self::identifier_text(&binding_variable_reference.get_text());
 
             if name.eq_ignore_ascii_case("true") {
@@ -1562,11 +1392,9 @@ impl GQLAstBuilder {
         }
 
         if let Some(element_id_fn) = value_expression_primary.element_idFunction() {
-            let element_ref = element_id_fn.elementVariableReference().ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: elementVariableReference missing in ELEMENT_ID".into(),
-                )
-            })?;
+            let element_ref = element_id_fn
+                .elementVariableReference()
+                .ok_or_else(|| Self::parse_err("CST not valid: elementVariableReference missing in ELEMENT_ID".into()))?;
 
             return Ok(Expression::FunctionCall(FunctionCall {
                 name: fn_names::ELEMENT_ID.to_string(),
@@ -1579,11 +1407,9 @@ impl GQLAstBuilder {
             }));
         }
         if let Some(let_expr) = value_expression_primary.letValueExpression() {
-            let list = let_expr.letVariableDefinitionList().ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: missing letVariableDefinitionList in LET ... IN".into(),
-                )
-            })?;
+            let list = let_expr
+                .letVariableDefinitionList()
+                .ok_or_else(|| Self::parse_err("CST not valid: missing letVariableDefinitionList in LET ... IN".into()))?;
 
             let variable_definitions = list
                 .letVariableDefinition_all()
@@ -1591,9 +1417,9 @@ impl GQLAstBuilder {
                 .map(|def| Self::build_let_variable_definition_from_context(&def))
                 .collect::<GqlResult<Vec<_>>>()?;
 
-            let in_expr = let_expr.valueExpression().ok_or_else(|| {
-                Self::parse_err("CST not valid: missing valueExpression in LET ... IN".into())
-            })?;
+            let in_expr = let_expr
+                .valueExpression()
+                .ok_or_else(|| Self::parse_err("CST not valid: missing valueExpression in LET ... IN".into()))?;
 
             let evaluation_expression = Box::new(Self::build_expression_from_context(&in_expr)?);
 
@@ -1606,10 +1432,7 @@ impl GQLAstBuilder {
 
         if let Some(value_query_expr) = value_expression_primary.valueQueryExpression() {
             let nested = value_query_expr.nestedQuerySpecification().ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: nestedQuerySpecification missing in VALUE query expression"
-                        .into(),
-                )
+                Self::parse_err("CST not valid: nestedQuerySpecification missing in VALUE query expression".into())
             })?;
 
             let query = Self::build_query_from_nested_query_spec(&nested)?;
@@ -1633,9 +1456,7 @@ impl GQLAstBuilder {
     }
 
     /// Function to build a CastExpression from a CastSpecificationContext, extracting the operand expression and target type specification and building the corresponding CastExpression.
-    pub(super) fn build_cast_expression_from_context(
-        cast_spec: &CastSpecificationContextAll,
-    ) -> GqlResult<Expression> {
+    pub(super) fn build_cast_expression_from_context(cast_spec: &CastSpecificationContextAll) -> GqlResult<Expression> {
         let span = Self::extract_span(cast_spec);
 
         let operand_ctx = cast_spec
@@ -1652,9 +1473,9 @@ impl GQLAstBuilder {
         let cast_target = cast_spec
             .castTarget()
             .ok_or_else(|| Self::parse_err("CST not valid: castTarget missing in CAST".into()))?;
-        let value_type = cast_target.valueType().ok_or_else(|| {
-            Self::parse_err("CST not valid: valueType missing in castTarget".into())
-        })?;
+        let value_type = cast_target
+            .valueType()
+            .ok_or_else(|| Self::parse_err("CST not valid: valueType missing in castTarget".into()))?;
 
         let target_type = Self::build_value_type(&value_type)?;
 
@@ -1670,10 +1491,7 @@ impl GQLAstBuilder {
         cst: &ClosedGraphReferenceValueTypeContextAll,
     ) -> GqlResult<GraphTypeSpec> {
         let nested = cst.nestedGraphTypeSpecification().ok_or_else(|| {
-            Self::parse_err(
-                "CST not valid: missing nestedGraphTypeSpecification in closed graph reference"
-                    .into(),
-            )
+            Self::parse_err("CST not valid: missing nestedGraphTypeSpecification in closed graph reference".into())
         })?;
 
         Self::build_graph_type_spec_from_nested_graph_type_specification(&nested)
@@ -1683,16 +1501,11 @@ impl GQLAstBuilder {
         cst: &NestedGraphTypeSpecificationContextAll,
     ) -> GqlResult<GraphTypeSpec> {
         let body = cst.graphTypeSpecificationBody().ok_or_else(|| {
-            Self::parse_err(
-                "CST not valid: missing graphTypeSpecificationBody in nested graph type specification"
-                    .into(),
-            )
+            Self::parse_err("CST not valid: missing graphTypeSpecificationBody in nested graph type specification".into())
         })?;
 
         let element_list = body.elementTypeList().ok_or_else(|| {
-            Self::parse_err(
-                "CST not valid: missing elementTypeList in graphTypeSpecificationBody".into(),
-            )
+            Self::parse_err("CST not valid: missing elementTypeList in graphTypeSpecificationBody".into())
         })?;
 
         let mut vertex_types = Vec::new();
@@ -1711,9 +1524,7 @@ impl GQLAstBuilder {
         }
 
         if vertex_types.is_empty() && edge_types.is_empty() {
-            return Self::parse_error(
-                "Closed graph reference value type must declare at least one node or edge type",
-            );
+            return Self::parse_error("Closed graph reference value type must declare at least one node or edge type");
         }
 
         Ok(GraphTypeSpec {
@@ -1723,9 +1534,7 @@ impl GQLAstBuilder {
     }
 
     /// Function to build a VertexTypeSpec from a NodeTypeSpecificationContext, extracting the identifier and properties of the vertex type and building the corresponding VertexTypeSpec.
-    pub(super) fn build_vertex_type_spec_from_context(
-        cst: &NodeTypeSpecificationContextAll,
-    ) -> GqlResult<VertexTypeSpec> {
+    pub(super) fn build_vertex_type_spec_from_context(cst: &NodeTypeSpecificationContextAll) -> GqlResult<VertexTypeSpec> {
         let span = Self::extract_span(cst);
 
         let identifier = Self::extract_node_type_identifier(cst);
@@ -1740,9 +1549,7 @@ impl GQLAstBuilder {
     }
 
     /// Function to build an EdgeTypeSpec from an EdgeTypeSpecificationContext, extracting the identifier, properties, and endpoints of the edge type and building the corresponding EdgeTypeSpec.
-    pub(super) fn build_edge_type_spec_from_context(
-        cst: &EdgeTypeSpecificationContextAll,
-    ) -> GqlResult<EdgeTypeSpec> {
+    pub(super) fn build_edge_type_spec_from_context(cst: &EdgeTypeSpecificationContextAll) -> GqlResult<EdgeTypeSpec> {
         let span = Self::extract_span(cst);
 
         let identifier = Self::extract_edge_type_identifier(cst);
@@ -1814,9 +1621,7 @@ impl GQLAstBuilder {
     }
 
     /// Function to extract the properties of a node type from a NodeTypeSpecificationContext, checking both the pattern and phrase forms of node type specification for property type declarations and returning a PropertyTypeList if found.
-    fn extract_node_type_properties(
-        cst: &NodeTypeSpecificationContextAll,
-    ) -> GqlResult<Option<PropertyTypeList>> {
+    fn extract_node_type_properties(cst: &NodeTypeSpecificationContextAll) -> GqlResult<Option<PropertyTypeList>> {
         let from_pattern = cst
             .nodeTypePattern()
             .and_then(|pattern| pattern.nodeTypeFiller())
@@ -1841,9 +1646,7 @@ impl GQLAstBuilder {
     }
 
     /// Function to extract the properties of an edge type from an EdgeTypeSpecificationContext, checking both the pattern and phrase forms of edge type specification for property type declarations and returning a PropertyTypeList if found.
-    fn extract_edge_type_properties(
-        cst: &EdgeTypeSpecificationContextAll,
-    ) -> GqlResult<Option<PropertyTypeList>> {
+    fn extract_edge_type_properties(cst: &EdgeTypeSpecificationContextAll) -> GqlResult<Option<PropertyTypeList>> {
         cst.edgeTypePhrase()
             .and_then(|phrase| phrase.edgeTypePhraseFiller())
             .and_then(|filler| filler.edgeTypeFiller())
@@ -1855,9 +1658,7 @@ impl GQLAstBuilder {
     }
 
     /// Function to extract the source and destination vertex type identifiers for an edge type from an EdgeTypeSpecificationContext, checking the edge type phrase for an endpoint pair specification and returning the source and destination identifiers if found.
-    fn extract_edge_endpoints(
-        cst: &EdgeTypeSpecificationContextAll,
-    ) -> (Option<String>, Option<String>) {
+    fn extract_edge_endpoints(cst: &EdgeTypeSpecificationContextAll) -> (Option<String>, Option<String>) {
         let Some(phrase) = cst.edgeTypePhrase() else {
             return (None, None);
         };
@@ -1912,15 +1713,11 @@ impl GQLAstBuilder {
     }
 
     /// Helper function to build a PropertyTypeList from a PropertyTypesSpecificationContext, extracting the property type declarations and building a list of PropertyTypeDecl for the properties declared in the context.
-    fn build_property_type_list_from_context(
-        cst: &PropertyTypesSpecificationContextAll,
-    ) -> GqlResult<PropertyTypeList> {
+    fn build_property_type_list_from_context(cst: &PropertyTypesSpecificationContextAll) -> GqlResult<PropertyTypeList> {
         let span = Self::extract_span(cst);
 
         let property_list = cst.propertyTypeList().ok_or_else(|| {
-            Self::parse_err(
-                "CST not valid: missing propertyTypeList in propertyTypesSpecification".into(),
-            )
+            Self::parse_err("CST not valid: missing propertyTypeList in propertyTypesSpecification".into())
         })?;
 
         let mut properties = Vec::new();
@@ -1930,18 +1727,12 @@ impl GQLAstBuilder {
                 .propertyName()
                 .and_then(|name| name.identifier())
                 .map(|identifier| Self::identifier_text(&identifier.get_text()))
-                .ok_or_else(|| {
-                    Self::parse_err("CST not valid: missing property name in propertyType".into())
-                })?;
+                .ok_or_else(|| Self::parse_err("CST not valid: missing property name in propertyType".into()))?;
 
             let value_type = property
                 .propertyValueType()
                 .and_then(|value| value.valueType())
-                .ok_or_else(|| {
-                    Self::parse_err(
-                        "CST not valid: missing property value type in propertyType".into(),
-                    )
-                })?;
+                .ok_or_else(|| Self::parse_err("CST not valid: missing property value type in propertyType".into()))?;
 
             let type_spec = Self::build_value_type(&value_type)?;
 
@@ -1956,9 +1747,7 @@ impl GQLAstBuilder {
     }
 
     /// Function to build a CASE expression from a CaseExpressionContext, handling both simple and searched CASE specifications, extracting the test expression, WHEN branches, and ELSE expression as needed, and returning the corresponding CaseExpression wrapped in an Expression::Case variant.
-    pub(super) fn build_case_expression_from_context(
-        case_expr: &CaseExpressionContextAll,
-    ) -> GqlResult<Expression> {
+    pub(super) fn build_case_expression_from_context(case_expr: &CaseExpressionContextAll) -> GqlResult<Expression> {
         let span = Self::extract_span(case_expr);
 
         if let Some(abbreviation) = case_expr.caseAbbreviation() {
@@ -1981,16 +1770,14 @@ impl GQLAstBuilder {
             }));
         }
 
-        let specification = case_expr.caseSpecification().ok_or_else(|| {
-            Self::parse_err("CST not valid: caseSpecification missing in caseExpression".into())
-        })?;
+        let specification = case_expr
+            .caseSpecification()
+            .ok_or_else(|| Self::parse_err("CST not valid: caseSpecification missing in caseExpression".into()))?;
 
         if let Some(simple_case) = specification.simpleCase() {
             let test_expression = simple_case
                 .caseOperand()
-                .ok_or_else(|| {
-                    Self::parse_err("CST not valid: caseOperand missing in simpleCase".into())
-                })
+                .ok_or_else(|| Self::parse_err("CST not valid: caseOperand missing in simpleCase".into()))
                 .and_then(|op| Self::build_case_operand_from_context(&op))?;
 
             let when_branches = simple_case
@@ -2000,12 +1787,10 @@ impl GQLAstBuilder {
                 .collect::<GqlResult<Vec<_>>>()?;
 
             let else_expression = if let Some(else_clause) = simple_case.elseClause() {
-                let result = else_clause.result().ok_or_else(|| {
-                    Self::parse_err("CST not valid: result missing in elseClause".into())
-                })?;
-                Some(Box::new(Self::build_result_expression_from_context(
-                    &result,
-                )?))
+                let result = else_clause
+                    .result()
+                    .ok_or_else(|| Self::parse_err("CST not valid: result missing in elseClause".into()))?;
+                Some(Box::new(Self::build_result_expression_from_context(&result)?))
             } else {
                 None
             };
@@ -2028,12 +1813,10 @@ impl GQLAstBuilder {
                 .collect::<GqlResult<Vec<_>>>()?;
 
             let else_expression = if let Some(else_clause) = searched_case.elseClause() {
-                let result = else_clause.result().ok_or_else(|| {
-                    Self::parse_err("CST not valid: result missing in elseClause".into())
-                })?;
-                Some(Box::new(Self::build_result_expression_from_context(
-                    &result,
-                )?))
+                let result = else_clause
+                    .result()
+                    .ok_or_else(|| Self::parse_err("CST not valid: result missing in elseClause".into()))?;
+                Some(Box::new(Self::build_result_expression_from_context(&result)?))
             } else {
                 None
             };
@@ -2109,9 +1892,7 @@ impl GQLAstBuilder {
 
         let then_expression = when_clause
             .result()
-            .ok_or_else(|| {
-                Self::parse_err("CST not valid: result missing in simpleWhenClause".into())
-            })
+            .ok_or_else(|| Self::parse_err("CST not valid: result missing in simpleWhenClause".into()))
             .and_then(|result| Self::build_result_expression_from_context(&result))
             .map(Box::new)?;
 
@@ -2130,26 +1911,16 @@ impl GQLAstBuilder {
 
         let condition = when_clause
             .searchCondition()
-            .ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: searchCondition missing in searchedWhenClause".into(),
-                )
-            })?
+            .ok_or_else(|| Self::parse_err("CST not valid: searchCondition missing in searchedWhenClause".into()))?
             .booleanValueExpression()
             .and_then(|expr| expr.valueExpression())
-            .ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: booleanValueExpression missing in searchedWhenClause".into(),
-                )
-            })
+            .ok_or_else(|| Self::parse_err("CST not valid: booleanValueExpression missing in searchedWhenClause".into()))
             .and_then(|expr| Self::build_expression_from_context(&expr))
             .map(Box::new)?;
 
         let then_expression = when_clause
             .result()
-            .ok_or_else(|| {
-                Self::parse_err("CST not valid: result missing in searchedWhenClause".into())
-            })
+            .ok_or_else(|| Self::parse_err("CST not valid: result missing in searchedWhenClause".into()))
             .and_then(|result| Self::build_result_expression_from_context(&result))
             .map(Box::new)?;
 
@@ -2161,13 +1932,8 @@ impl GQLAstBuilder {
     }
 
     /// Function to build a result expression from a ResultContext, handling both value expressions and NULL literals, and returning the corresponding Expression.
-    pub(super) fn build_result_expression_from_context(
-        result: &ResultContextAll,
-    ) -> GqlResult<Expression> {
-        if let Some(value_expr) = result
-            .resultExpression()
-            .and_then(|re| re.valueExpression())
-        {
+    pub(super) fn build_result_expression_from_context(result: &ResultContextAll) -> GqlResult<Expression> {
+        if let Some(value_expr) = result.resultExpression().and_then(|re| re.valueExpression()) {
             return Self::build_expression_from_context(&value_expr);
         }
 
@@ -2179,9 +1945,7 @@ impl GQLAstBuilder {
     }
 
     /// Function to build a case operand expression from a CaseOperandContext, handling both variable references and non-parenthesized value expression primaries, and returning the corresponding Expression.
-    pub(super) fn build_case_operand_from_context(
-        operand: &CaseOperandContextAll,
-    ) -> GqlResult<Expression> {
+    pub(super) fn build_case_operand_from_context(operand: &CaseOperandContextAll) -> GqlResult<Expression> {
         let span = Self::extract_span(operand);
         if let Some(var_ref) = operand.elementVariableReference() {
             return Ok(Expression::Variable {
@@ -2198,18 +1962,14 @@ impl GQLAstBuilder {
     }
 
     /// Function to build a WHEN operand expression from a WhenOperandContext, handling the various possible forms of WHEN operands such as comparisons, predicates, value expressions, etc., and returning the corresponding Expression.
-    pub(super) fn build_when_operand_from_context(
-        operand: &WhenOperandContextAll,
-    ) -> GqlResult<Expression> {
+    pub(super) fn build_when_operand_from_context(operand: &WhenOperandContextAll) -> GqlResult<Expression> {
         let span = Self::extract_span(operand);
 
         if let Some(comp_op) = operand.compOp() {
             let op = Self::operator_from_context(&comp_op)?;
-            let right = operand.valueExpression().ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: missing valueExpression for compOp whenOperand".into(),
-                )
-            })?;
+            let right = operand
+                .valueExpression()
+                .ok_or_else(|| Self::parse_err("CST not valid: missing valueExpression for compOp whenOperand".into()))?;
             let right_expr = Self::build_expression_from_context(&right)?;
             return Ok(Expression::WhenOperand(WhenOperandExpression {
                 kind: WhenOperandKind::Comparison {
@@ -2364,9 +2124,9 @@ impl GQLAstBuilder {
         }
 
         if let Some(base_primary) = special.valueExpressionPrimary() {
-            let property_name = special.propertyName().ok_or_else(|| {
-                Self::parse_err("CST not valid: propertyName missing in property reference".into())
-            })?;
+            let property_name = special
+                .propertyName()
+                .ok_or_else(|| Self::parse_err("CST not valid: propertyName missing in property reference".into()))?;
             return Ok(Expression::PropertyAccess(PropertyAccess {
                 object: Self::property_reference_object(&base_primary)?,
                 property: Self::identifier_text(&property_name.get_text()),
@@ -2376,10 +2136,7 @@ impl GQLAstBuilder {
 
         if let Some(value_query) = special.valueQueryExpression() {
             let nested = value_query.nestedQuerySpecification().ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: nestedQuerySpecification missing in valueQueryExpression"
-                        .into(),
-                )
+                Self::parse_err("CST not valid: nestedQuerySpecification missing in valueQueryExpression".into())
             })?;
             let query = Self::build_query_from_nested_query_spec(&nested)?;
             return Ok(Expression::Subquery(SubqueryExpression {
@@ -2400,11 +2157,9 @@ impl GQLAstBuilder {
         }
 
         if let Some(element_id_fn) = special.element_idFunction() {
-            let element_ref = element_id_fn.elementVariableReference().ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: elementVariableReference missing in ELEMENT_ID".into(),
-                )
-            })?;
+            let element_ref = element_id_fn
+                .elementVariableReference()
+                .ok_or_else(|| Self::parse_err("CST not valid: elementVariableReference missing in ELEMENT_ID".into()))?;
 
             return Ok(Self::builtin_call(
                 fn_names::ELEMENT_ID,
@@ -2417,11 +2172,9 @@ impl GQLAstBuilder {
         }
 
         if let Some(let_expr) = special.letValueExpression() {
-            let list = let_expr.letVariableDefinitionList().ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: missing letVariableDefinitionList in LET ... IN".into(),
-                )
-            })?;
+            let list = let_expr
+                .letVariableDefinitionList()
+                .ok_or_else(|| Self::parse_err("CST not valid: missing letVariableDefinitionList in LET ... IN".into()))?;
 
             let variable_definitions = list
                 .letVariableDefinition_all()
@@ -2429,9 +2182,9 @@ impl GQLAstBuilder {
                 .map(|def| Self::build_let_variable_definition_from_context(&def))
                 .collect::<GqlResult<Vec<_>>>()?;
 
-            let in_expr = let_expr.valueExpression().ok_or_else(|| {
-                Self::parse_err("CST not valid: missing valueExpression in LET ... IN".into())
-            })?;
+            let in_expr = let_expr
+                .valueExpression()
+                .ok_or_else(|| Self::parse_err("CST not valid: missing valueExpression in LET ... IN".into()))?;
 
             let evaluation_expression = Box::new(Self::build_expression_from_context(&in_expr)?);
 
@@ -2482,13 +2235,9 @@ impl GQLAstBuilder {
     }
 
     /// Returns the DISTINCT/ALL qualifier carried by an optional set quantifier.
-    fn distinct_qualifier_from_set_quantifier(
-        set_quantifier: Option<Rc<SetQuantifierContextAll>>,
-    ) -> DistinctQualifier {
+    fn distinct_qualifier_from_set_quantifier(set_quantifier: Option<Rc<SetQuantifierContextAll>>) -> DistinctQualifier {
         match set_quantifier {
-            Some(set_quantifier) if set_quantifier.DISTINCT().is_some() => {
-                DistinctQualifier::Distinct
-            }
+            Some(set_quantifier) if set_quantifier.DISTINCT().is_some() => DistinctQualifier::Distinct,
             Some(set_quantifier) if set_quantifier.ALL().is_some() => DistinctQualifier::All,
             _ => DistinctQualifier::None,
         }
@@ -2514,24 +2263,17 @@ impl GQLAstBuilder {
                 .generalSetFunctionType()
                 .map(|function_type| function_type.get_text().to_ascii_uppercase())
                 .ok_or_else(|| {
-                    Self::parse_err(
-                        "CST not valid: generalSetFunctionType missing in aggregate function"
-                            .into(),
-                    )
+                    Self::parse_err("CST not valid: generalSetFunctionType missing in aggregate function".into())
                 })?;
 
             let argument = general_set_function
                 .valueExpression()
-                .ok_or_else(|| {
-                    Self::parse_err(format!("CST not valid: argument missing in {name}"))
-                })
+                .ok_or_else(|| Self::parse_err(format!("CST not valid: argument missing in {name}")))
                 .and_then(|expression| Self::build_expression_from_context(&expression))?;
 
             return Ok(Expression::FunctionCall(FunctionCall {
                 name,
-                distinct: Self::distinct_qualifier_from_set_quantifier(
-                    general_set_function.setQuantifier(),
-                ),
+                distinct: Self::distinct_qualifier_from_set_quantifier(general_set_function.setQuantifier()),
                 arguments: vec![argument],
                 span,
             }));
@@ -2542,23 +2284,15 @@ impl GQLAstBuilder {
                 .binarySetFunctionType()
                 .map(|function_type| function_type.get_text().to_ascii_uppercase())
                 .ok_or_else(|| {
-                    Self::parse_err(
-                        "CST not valid: binarySetFunctionType missing in aggregate function".into(),
-                    )
+                    Self::parse_err("CST not valid: binarySetFunctionType missing in aggregate function".into())
                 })?;
 
-            let dependent = binary_set_function.dependentValueExpression().ok_or_else(|| {
-                Self::parse_err(format!(
-                    "CST not valid: dependent value expression missing in {name}"
-                ))
-            })?;
+            let dependent = binary_set_function
+                .dependentValueExpression()
+                .ok_or_else(|| Self::parse_err(format!("CST not valid: dependent value expression missing in {name}")))?;
             let independent = binary_set_function
                 .independentValueExpression()
-                .ok_or_else(|| {
-                    Self::parse_err(format!(
-                        "CST not valid: independent value expression missing in {name}"
-                    ))
-                })?;
+                .ok_or_else(|| Self::parse_err(format!("CST not valid: independent value expression missing in {name}")))?;
 
             let arguments = vec![
                 Self::required_numeric_argument(dependent.numericValueExpression(), &name)?,
@@ -2611,15 +2345,11 @@ impl GQLAstBuilder {
         let property = value_expression_primary
             .propertyName()
             .map(|property_name| Self::identifier_text(&property_name.get_text()))
-            .ok_or_else(|| {
-                Self::parse_err("CST not valid: propertyName missing in property access".into())
-            })?;
+            .ok_or_else(|| Self::parse_err("CST not valid: propertyName missing in property access".into()))?;
 
         let base_primary = value_expression_primary
             .valueExpressionPrimary()
-            .ok_or_else(|| {
-                Self::parse_err("CST not valid: object missing in property access".into())
-            })?;
+            .ok_or_else(|| Self::parse_err("CST not valid: object missing in property access".into()))?;
 
         Ok(PropertyAccess {
             object: Self::property_reference_object(&base_primary)?,
@@ -2629,19 +2359,12 @@ impl GQLAstBuilder {
     }
 
     /// Function to build an ArrayExpression from a ListLiteralContext, extracting the list of elements from the context, building the corresponding Expressions for each element, and returning the resulting Expression::Array with the list of element expressions. If the CST structure does not match the expected format for a list literal, it returns a parse error indicating that the CST is not valid.
-    pub(super) fn build_array_expression_from_list_literal(
-        list_literal: &ListLiteralContextAll,
-    ) -> GqlResult<Expression> {
+    pub(super) fn build_array_expression_from_list_literal(list_literal: &ListLiteralContextAll) -> GqlResult<Expression> {
         let span = Self::extract_span(list_literal);
 
-        let constructor = list_literal
-            .listValueConstructorByEnumeration()
-            .ok_or_else(|| {
-                Self::parse_err(
-                    "CST not valid: listValueConstructorByEnumeration missing in listLiteral"
-                        .into(),
-                )
-            })?;
+        let constructor = list_literal.listValueConstructorByEnumeration().ok_or_else(|| {
+            Self::parse_err("CST not valid: listValueConstructorByEnumeration missing in listLiteral".into())
+        })?;
 
         let elements = constructor
             .listElementList()
@@ -2650,9 +2373,7 @@ impl GQLAstBuilder {
                     .into_iter()
                     .map(|elem| {
                         let value = elem.valueExpression().ok_or_else(|| {
-                            Self::parse_err(
-                                "CST not valid: valueExpression missing in listElement".into(),
-                            )
+                            Self::parse_err("CST not valid: valueExpression missing in listElement".into())
                         })?;
                         Self::build_expression_from_context(&value)
                     })
@@ -2694,16 +2415,10 @@ impl GQLAstBuilder {
                         let key = field
                             .fieldName()
                             .map(|name| Self::identifier_text(&name.get_text()))
-                            .ok_or_else(|| {
-                                Self::parse_err(
-                                    "CST not valid: fieldName missing in record field".into(),
-                                )
-                            })?;
+                            .ok_or_else(|| Self::parse_err("CST not valid: fieldName missing in record field".into()))?;
 
                         let value_ctx = field.valueExpression().ok_or_else(|| {
-                            Self::parse_err(
-                                "CST not valid: valueExpression missing in record field".into(),
-                            )
+                            Self::parse_err("CST not valid: valueExpression missing in record field".into())
                         })?;
 
                         let value = Self::build_expression_from_context(&value_ctx)?;
@@ -2739,8 +2454,7 @@ impl GQLAstBuilder {
             }
         }
 
-        if let Some(general_value_specification) =
-            unsigned_value_specification.generalValueSpecification()
+        if let Some(general_value_specification) = unsigned_value_specification.generalValueSpecification()
             && general_value_specification.SESSION_USER().is_some()
         {
             return Ok(Self::builtin_call(fn_names::SESSION_USER, vec![], span));
@@ -2759,9 +2473,7 @@ impl GQLAstBuilder {
             return Self::build_literal_from_unsigned_literal(&unsigned_literal);
         }
 
-        if let Some(general_value_specification) =
-            unsigned_value_specification.generalValueSpecification()
-        {
+        if let Some(general_value_specification) = unsigned_value_specification.generalValueSpecification() {
             if let Some(parameter) = general_value_specification.dynamicParameterSpecification() {
                 return Ok(Literal::Parameter(parameter.get_text()));
             }
@@ -2771,14 +2483,10 @@ impl GQLAstBuilder {
             ));
         }
 
-        Self::parse_error(
-            "CST not valid: unsignedValueSpecification without literal or general value",
-        )
+        Self::parse_error("CST not valid: unsignedValueSpecification without literal or general value")
     }
 
-    fn build_literal_from_unsigned_literal(
-        unsigned_literal: &UnsignedLiteralContextAll,
-    ) -> GqlResult<Literal> {
+    fn build_literal_from_unsigned_literal(unsigned_literal: &UnsignedLiteralContextAll) -> GqlResult<Literal> {
         if let Some(unsigned_numeric_literal) = unsigned_literal.unsignedNumericLiteral() {
             return Self::decode_unsigned_numeric_literal(&unsigned_numeric_literal.get_text());
         }
@@ -2790,9 +2498,7 @@ impl GQLAstBuilder {
         Self::parse_error("CST not valid: unsignedLiteral without supported literal")
     }
 
-    fn build_literal_from_general_literal(
-        general_literal: &GeneralLiteralContextAll,
-    ) -> GqlResult<Literal> {
+    fn build_literal_from_general_literal(general_literal: &GeneralLiteralContextAll) -> GqlResult<Literal> {
         if let Some(boolean_literal) = general_literal.BOOLEAN_LITERAL() {
             let text = boolean_literal.get_text();
             // UNKNOWN is the null value of the boolean type.
@@ -2818,11 +2524,17 @@ impl GQLAstBuilder {
         if let Some(temporal_literal) = general_literal.temporalLiteral() {
             let missing = || Self::parse_err("CST not valid: string missing in temporal literal".into());
             if let Some(date) = temporal_literal.dateLiteral() {
-                let text = date.dateString().and_then(|s| s.characterStringLiteral()).ok_or_else(missing)?;
+                let text = date
+                    .dateString()
+                    .and_then(|s| s.characterStringLiteral())
+                    .ok_or_else(missing)?;
                 return Ok(Literal::Date(Self::decode_character_string_literal(&text)?));
             }
             if let Some(time) = temporal_literal.timeLiteral() {
-                let text = time.timeString().and_then(|s| s.characterStringLiteral()).ok_or_else(missing)?;
+                let text = time
+                    .timeString()
+                    .and_then(|s| s.characterStringLiteral())
+                    .ok_or_else(missing)?;
                 return Ok(Literal::Time(Self::decode_character_string_literal(&text)?));
             }
             let text = temporal_literal
@@ -2837,9 +2549,7 @@ impl GQLAstBuilder {
             let string_literal = duration_literal
                 .durationString()
                 .and_then(|s| s.characterStringLiteral())
-                .ok_or_else(|| {
-                    Self::parse_err("CST not valid: string missing in duration literal".into())
-                })?;
+                .ok_or_else(|| Self::parse_err("CST not valid: string missing in duration literal".into()))?;
 
             return Ok(Literal::Duration(Self::decode_character_string_literal(
                 &string_literal,
@@ -2857,13 +2567,10 @@ impl GQLAstBuilder {
     }
 
     /// Decodes the value of a character string literal token.
-    pub(super) fn decode_character_string_literal(
-        ctx: &CharacterStringLiteralContextAll,
-    ) -> GqlResult<String> {
+    pub(super) fn decode_character_string_literal(ctx: &CharacterStringLiteralContextAll) -> GqlResult<String> {
         let text = ctx.get_text();
-        Self::string_literal_text(&text).ok_or_else(|| {
-            Self::parse_err(format!("CST not valid: malformed character string literal: {text}"))
-        })
+        Self::string_literal_text(&text)
+            .ok_or_else(|| Self::parse_err(format!("CST not valid: malformed character string literal: {text}")))
     }
 
     /// Decodes a byte string literal token `X'...'`: pairs of hexadecimal digits, spaces allowed
@@ -2881,7 +2588,9 @@ impl GQLAstBuilder {
             .collect::<Option<_>>()
             .ok_or_else(|| Self::parse_err(format!("CST not valid: malformed byte string literal: {text}")))?;
         if !digits.len().is_multiple_of(2) {
-            return Self::parse_error(format!("CST not valid: odd number of digits in byte string literal: {text}"));
+            return Self::parse_error(format!(
+                "CST not valid: odd number of digits in byte string literal: {text}"
+            ));
         }
         Ok(digits.chunks(2).map(|pair| (pair[0] << 4) | pair[1]).collect())
     }

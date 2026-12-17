@@ -44,7 +44,13 @@ pub struct PathPattern {
 impl PathPattern {
     pub(crate) fn transaction_intent(&self) -> TransactionIntent {
         if let Some(alternation) = &self.alternation {
-            TransactionIntent::combine(alternation.alternatives.iter().flatten().map(PatternElement::transaction_intent))
+            TransactionIntent::combine(
+                alternation
+                    .alternatives
+                    .iter()
+                    .flatten()
+                    .map(PatternElement::transaction_intent),
+            )
         } else {
             TransactionIntent::combine(self.elements.iter().map(PatternElement::transaction_intent))
         }
@@ -136,18 +142,29 @@ impl PatternElement {
         let (labels, properties, condition) = match self {
             Self::Node(node) => (&node.labels, &node.properties, &node.where_clause),
             Self::Edge(edge) => (&edge.labels, &edge.properties, &edge.where_clause),
-            Self::Group(group) => return group.pattern.transaction_intent().merge(
-                group.where_clause.as_ref().map_or(TransactionIntent::ReadOnly, |predicate| {
-                    predicate.condition.transaction_intent()
-                }),
-            ),
+            Self::Group(group) => {
+                return group.pattern.transaction_intent().merge(
+                    group
+                        .where_clause
+                        .as_ref()
+                        .map_or(TransactionIntent::ReadOnly, |predicate| {
+                            predicate.condition.transaction_intent()
+                        }),
+                );
+            }
             Self::Quantified(path) => return path.operand.transaction_intent(),
             Self::Simplified(_) => return TransactionIntent::ReadOnly,
         };
         TransactionIntent::combine(
-            labels.iter().chain(condition.as_deref()).chain(
-                properties.iter().flat_map(|map| map.properties.iter().map(|item| &item.value))
-            ).map(Expression::transaction_intent),
+            labels
+                .iter()
+                .chain(condition.as_deref())
+                .chain(
+                    properties
+                        .iter()
+                        .flat_map(|map| map.properties.iter().map(|item| &item.value)),
+                )
+                .map(Expression::transaction_intent),
         )
     }
 }
@@ -178,14 +195,42 @@ pub struct SimplifiedPath {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SimplifiedPathExpression {
-    Edge { label: String, span: Span },
-    DirectionOverride { direction: EdgeDirection, operand: Box<Self>, span: Span },
-    Group { expression: Box<Self>, span: Span },
-    Negated { operand: Box<Self>, span: Span },
-    Quantified { operand: Box<Self>, quantifier: PathQuantifier, span: Span },
-    Concatenation { operands: Vec<Self>, span: Span },
-    Conjunction { left: Box<Self>, right: Box<Self>, span: Span },
-    Alternation { operator: PathAlternationOperator, operands: Vec<Self>, span: Span },
+    Edge {
+        label: String,
+        span: Span,
+    },
+    DirectionOverride {
+        direction: EdgeDirection,
+        operand: Box<Self>,
+        span: Span,
+    },
+    Group {
+        expression: Box<Self>,
+        span: Span,
+    },
+    Negated {
+        operand: Box<Self>,
+        span: Span,
+    },
+    Quantified {
+        operand: Box<Self>,
+        quantifier: PathQuantifier,
+        span: Span,
+    },
+    Concatenation {
+        operands: Vec<Self>,
+        span: Span,
+    },
+    Conjunction {
+        left: Box<Self>,
+        right: Box<Self>,
+        span: Span,
+    },
+    Alternation {
+        operator: PathAlternationOperator,
+        operands: Vec<Self>,
+        span: Span,
+    },
 }
 
 /// Represents a node in a Path pattern.

@@ -24,6 +24,8 @@
 #[path = "support.rs"]
 mod support;
 
+#[path = "big_integer_literals_it.rs"]
+mod big_integer_literals_it;
 #[path = "builtin_functions_it.rs"]
 mod builtin_functions_it;
 #[path = "catalog_and_session_it.rs"]
@@ -34,6 +36,8 @@ mod data_modification_it;
 mod expressions_it;
 #[path = "graph_patterns_it.rs"]
 mod graph_patterns_it;
+#[path = "leading_trivia_it.rs"]
+mod leading_trivia_it;
 #[path = "program_it.rs"]
 mod program_it;
 #[path = "query_composition_it.rs"]
@@ -50,9 +54,5 @@ mod structural_expressions_it;
 mod syntax_errors_it;
 #[path = "transactions_it.rs"]
 mod transactions_it;
-#[path = "big_integer_literals_it.rs"]
-mod big_integer_literals_it;
-#[path = "leading_trivia_it.rs"]
-mod leading_trivia_it;
 #[path = "value_types_it.rs"]
 mod value_types_it;

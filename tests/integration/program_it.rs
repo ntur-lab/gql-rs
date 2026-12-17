@@ -26,14 +26,23 @@ use gql_rs::{analyze, ast::*};
 fn preserves_mixed_definitions_and_three_explicit_continuations() {
     let ast = analyze(include_str!("../fixtures/ast/transactions/procedure_preamble_next.gql")).unwrap();
     let ProgramBody::Activity {
-        activity: ProgramActivity::Transaction(TransactionActivity::WithBody {
-            start: Some(start), body, end: Some(EndTransactionCommand::Commit { span: commit }), ..
-        }),
+        activity:
+            ProgramActivity::Transaction(TransactionActivity::WithBody {
+                start: Some(start),
+                body,
+                end: Some(EndTransactionCommand::Commit { span: commit }),
+                ..
+            }),
         session_close: Some(close),
-    } = &ast.body else {
+    } = &ast.body
+    else {
         panic!("expected full program");
     };
-    let Some(AtSchemaClause { schema: SchemaReference::Absolute { path }, .. }) = &body.at_schema else {
+    let Some(AtSchemaClause {
+        schema: SchemaReference::Absolute { path },
+        ..
+    }) = &body.at_schema
+    else {
         panic!("expected an absolute schema");
     };
     assert_eq!(path, &["myschemas", "social"]);
@@ -41,14 +50,18 @@ fn preserves_mixed_definitions_and_three_explicit_continuations() {
         BindingVariableDefinition::Value(value),
         BindingVariableDefinition::Graph(graph),
         BindingVariableDefinition::BindingTable(table),
-    ] = body.definitions.as_slice() else {
+    ] = body.definitions.as_slice()
+    else {
         panic!("expected ordered mixed definitions");
     };
     assert_eq!((&*value.name, &*graph.name, &*table.name), ("x", "g", "t"));
     assert!(value.declared_type.as_ref().unwrap().explicitly_typed);
     assert!(graph.property_keyword);
     assert!(table.binding_keyword);
-    assert!(matches!(graph.initializer.value, GraphExpressionValue::Current { property: true }));
+    assert!(matches!(
+        graph.initializer.value,
+        GraphExpressionValue::Current { property: true }
+    ));
     let BindingTableExpressionValue::Query(query) = &table.initializer.value else {
         panic!("expected nested table query");
     };
@@ -60,7 +73,10 @@ fn preserves_mixed_definitions_and_three_explicit_continuations() {
     assert_eq!(body.statements.iter().count(), 4);
     for (continuation, expected) in body.statements.continuations.iter().zip(["x", "b", "c"]) {
         assert!(matches!(continuation.statement, Statement::Query(_)));
-        assert_eq!(continuation.yield_clause.as_ref().unwrap().items[0].column_name, expected);
+        assert_eq!(
+            continuation.yield_clause.as_ref().unwrap().items[0].column_name,
+            expected
+        );
     }
     assert_eq!(start.span.start_line, 1);
     assert_eq!(commit.start_line, 10);
@@ -95,14 +111,19 @@ fn calculates_write_intent_through_nested_inline_body_and_next() {
 fn preserves_catalog_and_delimited_initializer_references() {
     let ast = analyze("GRAPH g = my_schema.my_graph TABLE t = `my table` RETURN 1").unwrap();
     let ProgramBody::Activity {
-        activity: ProgramActivity::Transaction(TransactionActivity::WithBody { body, .. }), ..
-    } = &ast.body else {
+        activity: ProgramActivity::Transaction(TransactionActivity::WithBody { body, .. }),
+        ..
+    } = &ast.body
+    else {
         panic!("expected procedure body");
     };
-    let [BindingVariableDefinition::Graph(graph), BindingVariableDefinition::BindingTable(table)] =
-        body.definitions.as_slice() else {
-            panic!("expected graph and table definitions");
-        };
+    let [
+        BindingVariableDefinition::Graph(graph),
+        BindingVariableDefinition::BindingTable(table),
+    ] = body.definitions.as_slice()
+    else {
+        panic!("expected graph and table definitions");
+    };
     let GraphExpressionValue::Catalog(reference) = &graph.initializer.value else {
         panic!("expected structured catalog graph reference");
     };
@@ -114,8 +135,7 @@ fn preserves_catalog_and_delimited_initializer_references() {
 
 #[test]
 fn rejects_next_yield_of_unprojected_column() {
-    analyze("RETURN 1 AS a NEXT YIELD a AS x RETURN x")
-        .expect("NEXT YIELD should accept a projected column");
+    analyze("RETURN 1 AS a NEXT YIELD a AS x RETURN x").expect("NEXT YIELD should accept a projected column");
 
     let source = "RETURN 1 AS a NEXT YIELD missing AS x RETURN x";
     gql_rs::parse(source).expect("the query should be syntactically valid");
@@ -135,7 +155,10 @@ fn semantic_types_survive_pipeline_and_next_boundaries() {
         "RETURN 'text' AS x NEXT YIELD x AS y RETURN y + 1",
     ] {
         let error = analyze(source).expect_err(source);
-        assert!(error.to_string().contains("requires compatible numeric"), "{source}: {error}");
+        assert!(
+            error.to_string().contains("requires compatible numeric"),
+            "{source}: {error}"
+        );
     }
 
     analyze("LET x = 1 LET y = x RETURN y AS column NEXT YIELD column AS z RETURN z + 1").unwrap();
@@ -155,7 +178,10 @@ fn semantic_types_check_nested_scopes_and_mixed_pipelines() {
         "LET x = 1 RETURN x AS a UNION LET x = 'text' RETURN x AS a",
     ] {
         gql_rs::parse(source).expect(source);
-        assert!(matches!(analyze(source), Err(gql_rs::GqlError::Validation { .. })), "{source}");
+        assert!(
+            matches!(analyze(source), Err(gql_rs::GqlError::Validation { .. })),
+            "{source}"
+        );
     }
 
     analyze("LET x = 1 CALL { VALUE x = 'text' RETURN x AS result } RETURN x + 1, UPPER(result)").unwrap();
@@ -176,7 +202,10 @@ fn next_checks_projected_names_and_restricts_explicit_yield_scope() {
         "LET x = 1 LET y = 2 CALL (x) { RETURN y AS result } RETURN result",
     ] {
         gql_rs::parse(source).expect(source);
-        assert!(matches!(analyze(source), Err(gql_rs::GqlError::Validation { .. })), "{source}");
+        assert!(
+            matches!(analyze(source), Err(gql_rs::GqlError::Validation { .. })),
+            "{source}"
+        );
     }
 }
 
@@ -202,7 +231,8 @@ fn inline_call_capture_modes_and_spans_are_preserved() {
         QueryClause::Call(CallClause::Inline(explicit)),
         QueryClause::Call(CallClause::Inline(empty)),
         QueryClause::Call(CallClause::Inline(inherited)),
-    ] = query.pipeline.as_slice() else {
+    ] = query.pipeline.as_slice()
+    else {
         panic!("expected three inline calls");
     };
     let explicit = explicit.captures.as_ref().unwrap();
@@ -210,7 +240,10 @@ fn inline_call_capture_modes_and_spans_are_preserved() {
         panic!("expected one capture");
     };
     assert_eq!(capture.name, "x");
-    assert_eq!((capture.span.start_line, capture.span.start_col, capture.span.end_col), (2, 6, 7));
+    assert_eq!(
+        (capture.span.start_line, capture.span.start_col, capture.span.end_col),
+        (2, 6, 7)
+    );
     assert!(empty.captures.as_ref().unwrap().bindings.is_empty());
     assert!(inherited.captures.is_none());
 

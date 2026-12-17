@@ -51,11 +51,16 @@ impl QueryAST {
     /// Returns the only statement of an unadorned program, if there is one.
     pub fn single_statement(&self) -> Option<&Statement> {
         let ProgramBody::Activity {
-            activity: ProgramActivity::Transaction(TransactionActivity::WithBody {
-                start: None, body, end: None, ..
-            }),
+            activity:
+                ProgramActivity::Transaction(TransactionActivity::WithBody {
+                    start: None,
+                    body,
+                    end: None,
+                    ..
+                }),
             session_close: None,
-        } = &self.body else {
+        } = &self.body
+        else {
             return None;
         };
         if body.at_schema.is_none() && body.definitions.is_empty() && body.statements.continuations.is_empty() {
@@ -140,9 +145,7 @@ pub struct StartTransactionCommand {
 impl StartTransactionCommand {
     /// The access mode of a validated command, if explicitly supplied.
     pub fn access_mode(&self) -> Option<TransactionMode> {
-        let [TransactionCharacteristic::AccessMode { mode, .. }] =
-            self.characteristics.as_ref()?.items.as_slice()
-        else {
+        let [TransactionCharacteristic::AccessMode { mode, .. }] = self.characteristics.as_ref()?.items.as_slice() else {
             return None;
         };
         Some(*mode)
@@ -176,9 +179,11 @@ pub struct ProcedureBody {
 
 impl ProcedureBody {
     pub fn transaction_intent(&self) -> TransactionIntent {
-        self.definitions.iter().fold(self.statements.transaction_intent(), |intent, definition| {
-            intent.merge(definition.transaction_intent())
-        })
+        self.definitions
+            .iter()
+            .fold(self.statements.transaction_intent(), |intent, definition| {
+                intent.merge(definition.transaction_intent())
+            })
     }
 }
 
@@ -360,9 +365,11 @@ impl StatementBlock {
     }
 
     pub fn transaction_intent(&self) -> TransactionIntent {
-        self.continuations.iter().fold(self.first.transaction_intent(), |intent, next| {
-            intent.merge(next.statement.transaction_intent())
-        })
+        self.continuations
+            .iter()
+            .fold(self.first.transaction_intent(), |intent, next| {
+                intent.merge(next.statement.transaction_intent())
+            })
     }
 }
 

@@ -23,10 +23,7 @@
 use super::*;
 
 /// Function to validate an INSERT statement, ensuring that it contains valid path patterns and that the patterns adhere to the semantic rules of the language, such as starting and ending with a node and containing valid elements.
-pub(super) fn validate_insert_statement(
-    insert: &InsertStatement,
-    scope: &mut SemanticContext,
-) -> Result<(), GqlError> {
+pub(super) fn validate_insert_statement(insert: &InsertStatement, scope: &mut SemanticContext) -> Result<(), GqlError> {
     if insert.patterns.is_empty() {
         return Err(validation_err(
             "INSERT must contain at least one path pattern".to_string(),
@@ -42,10 +39,7 @@ pub(super) fn validate_insert_statement(
 }
 
 /// Function to validate a INSERT path pattern, ensuring that it is not empty, starts and ends with a node, and that all elements within the pattern are valid according to the semantic rules of the language.
-pub(super) fn validate_insert_pattern(
-    pattern: &PathPattern,
-    scope: &mut SemanticContext,
-) -> Result<(), GqlError> {
+pub(super) fn validate_insert_pattern(pattern: &PathPattern, scope: &mut SemanticContext) -> Result<(), GqlError> {
     let term_slices = path_pattern_term_slices(pattern);
 
     if term_slices.is_empty() {
@@ -89,11 +83,19 @@ pub(super) fn validate_insert_pattern(
                         ));
                     }
                     if edge.quantifier.is_some() {
-                        return Err(validation_err("INSERT edge patterns cannot be quantified", Some(&edge.span)));
+                        return Err(validation_err(
+                            "INSERT edge patterns cannot be quantified",
+                            Some(&edge.span),
+                        ));
                     }
                     validate_edge(edge, scope)?;
                 }
-                _ => return Err(validation_err("INSERT requires a linear node and edge pattern", Some(&pattern.span))),
+                _ => {
+                    return Err(validation_err(
+                        "INSERT requires a linear node and edge pattern",
+                        Some(&pattern.span),
+                    ));
+                }
             }
         }
 
@@ -119,11 +121,18 @@ pub(super) fn validate_set_operation_query(
     let left_output = validate_query_output(&set_op.left, &mut scope.clone())?;
     let right_output = validate_query_output(&set_op.right, &mut scope.clone())?;
     let (Some(left), Some(right)) = (left_output.columns, right_output.columns) else {
-        return Err(validation_err("Set operation branches must terminate with RETURN, not FINISH", Some(&set_op.span)));
+        return Err(validation_err(
+            "Set operation branches must terminate with RETURN, not FINISH",
+            Some(&set_op.span),
+        ));
     };
     if left.len() != right.len() {
         return Err(validation_err(
-            format!("Set operation branches must project the same number of columns (left={}, right={})", left.len(), right.len()),
+            format!(
+                "Set operation branches must project the same number of columns (left={}, right={})",
+                left.len(),
+                right.len()
+            ),
             Some(&set_op.span),
         ));
     }
@@ -131,10 +140,18 @@ pub(super) fn validate_set_operation_query(
     if left.iter().chain(&right).all(|column| column.explicit_alias)
         && left.iter().zip(&right).any(|(left, right)| left.names != right.names)
     {
-        let aliases = |columns: &[OutputColumn]| columns.iter()
-            .flat_map(|column| column.names.iter().cloned()).collect::<Vec<_>>();
+        let aliases = |columns: &[OutputColumn]| {
+            columns
+                .iter()
+                .flat_map(|column| column.names.iter().cloned())
+                .collect::<Vec<_>>()
+        };
         return Err(validation_err(
-            format!("Set operation branches must expose compatible projected aliases (left={:?}, right={:?})", aliases(&left), aliases(&right)),
+            format!(
+                "Set operation branches must expose compatible projected aliases (left={:?}, right={:?})",
+                aliases(&left),
+                aliases(&right)
+            ),
             Some(&set_op.span),
         ));
     }
@@ -145,7 +162,12 @@ pub(super) fn validate_set_operation_query(
             (Some(left), Some(right)) => {
                 if !are_set_operation_column_types_compatible(left, right) {
                     return Err(validation_err(
-                        format!("Set operation column {} has incompatible types: {} vs {}", index + 1, type_name(left), type_name(right)),
+                        format!(
+                            "Set operation column {} has incompatible types: {} vs {}",
+                            index + 1,
+                            type_name(left),
+                            type_name(right)
+                        ),
                         Some(&set_op.span),
                     ));
                 }
@@ -197,10 +219,7 @@ pub(super) fn are_set_operation_column_types_compatible(left: &TypeSpec, right: 
 }
 
 /// Function to validate REMOVE items, ensuring that any variables referenced in the REMOVE clause are properly declared and that the structure of the REMOVE items adheres to the semantic rules of the language.
-pub(super) fn validate_remove_items(
-    items: &[RemoveItem],
-    scope: &SemanticContext,
-) -> Result<(), GqlError> {
+pub(super) fn validate_remove_items(items: &[RemoveItem], scope: &SemanticContext) -> Result<(), GqlError> {
     for item in items {
         validate_remove_item(item, scope)?;
     }
@@ -217,9 +236,7 @@ pub(super) fn validate_remove_item(item: &RemoveItem, scope: &SemanticContext) -
             validate_mutation_target(variable, scope, "REMOVE label", span)?;
             scope.validate(labels)
         }
-        RemoveItem::Variable { name: variable, span } => {
-            validate_mutation_target(variable, scope, "REMOVE variable", span)
-        }
+        RemoveItem::Variable { name: variable, span } => validate_mutation_target(variable, scope, "REMOVE variable", span),
     }
 }
 
@@ -288,14 +305,20 @@ fn validate_mutation_target(name: &str, scope: &SemanticContext, operation: &str
         return if name.starts_with('$') {
             Ok(())
         } else {
-            Err(validation_err(format!("Variable {name} not declared in {operation}"), Some(span)))
+            Err(validation_err(
+                format!("Variable {name} not declared in {operation}"),
+                Some(span),
+            ))
         };
     };
     if let Some(data_type) = &symbol.data_type
         && !can_be_element(data_type)
     {
         return Err(validation_err(
-            format!("{operation} target '{name}' must be a node or edge, got {}", type_name(data_type)),
+            format!(
+                "{operation} target '{name}' must be a node or edge, got {}",
+                type_name(data_type)
+            ),
             Some(span),
         ));
     }
