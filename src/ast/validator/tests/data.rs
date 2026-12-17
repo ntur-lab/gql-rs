@@ -79,7 +79,10 @@ fn insert_rejects_empty_path_variable_and_invalid_shape() {
 #[test]
 fn return_finish_and_wildcard_expose_distinct_schemas() {
     let mut scope = SemanticContext::default();
-    let query = basic_query(return_result(vec![(integer(1), Some("one")), (string("two"), Some("two"))]));
+    let query = basic_query(return_result(vec![
+        (integer(1), Some("one")),
+        (string("two"), Some("two")),
+    ]));
     let output = validate_query_output(&query, &mut scope).unwrap();
     let columns = output.columns.unwrap();
     assert_eq!(columns.len(), 2);
@@ -101,7 +104,10 @@ fn return_finish_and_wildcard_expose_distinct_schemas() {
 #[test]
 fn set_operation_projection_promotes_compatible_column_types() {
     let left = basic_query(return_result(vec![(integer(1), Some("value"))]));
-    let right = basic_query(return_result(vec![(Expression::Literal(Literal::Float(2.0)), Some("value"))]));
+    let right = basic_query(return_result(vec![(
+        Expression::Literal(Literal::Float(2.0)),
+        Some("value"),
+    )]));
     let output = validate_set_operation_query(&set_operation(left, right), &SemanticContext::default()).unwrap();
     assert_eq!(output.bindings.get("value").unwrap().data_type, Some(TypeSpec::float()));
 }
@@ -131,24 +137,42 @@ fn wildcard_arity_comes_from_visible_symbols() {
 fn validate_set_operation_rejects_finish_arity_alias_and_type_mismatches() {
     let finish = basic_query(PrimitiveResultStatement::Finish { span: span() });
     let one_column = basic_query(return_result(vec![(integer(1), Some("value"))]));
-    assert!(validate_set_operation_query(&set_operation(finish, one_column.clone()), &SemanticContext::default(),).is_err());
+    assert!(
+        validate_set_operation_query(&set_operation(finish, one_column.clone()), &SemanticContext::default(),).is_err()
+    );
 
     let two_columns = basic_query(return_result(vec![
         (integer(1), Some("value")),
         (integer(2), Some("other")),
     ]));
-    assert!(validate_set_operation_query(&set_operation(one_column.clone(), two_columns), &SemanticContext::default(),).is_err());
+    assert!(
+        validate_set_operation_query(
+            &set_operation(one_column.clone(), two_columns),
+            &SemanticContext::default(),
+        )
+        .is_err()
+    );
 
     let different_alias = basic_query(return_result(vec![(integer(1), Some("other"))]));
     assert!(
-        validate_set_operation_query(&set_operation(one_column.clone(), different_alias), &SemanticContext::default(),).is_err()
+        validate_set_operation_query(
+            &set_operation(one_column.clone(), different_alias),
+            &SemanticContext::default(),
+        )
+        .is_err()
     );
 
     let incompatible_type = basic_query(return_result(vec![(
         Expression::Literal(Literal::Boolean(true)),
         Some("value"),
     )]));
-    assert!(validate_set_operation_query(&set_operation(one_column, incompatible_type), &SemanticContext::default(),).is_err());
+    assert!(
+        validate_set_operation_query(
+            &set_operation(one_column, incompatible_type),
+            &SemanticContext::default(),
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -159,15 +183,24 @@ fn set_operation_type_compatibility_covers_any_list_and_union() {
     ));
     assert!(are_set_operation_column_types_compatible(
         &TypeSpec::integer(),
-        &TypeSpec::Float { size: FloatSize::Double },
+        &TypeSpec::Float {
+            size: FloatSize::Double
+        },
     ));
     assert!(are_set_operation_column_types_compatible(
         &TypeSpec::list_of(TypeSpec::integer()),
-        &TypeSpec::list_of(TypeSpec::Float { size: FloatSize::Double }),
+        &TypeSpec::list_of(TypeSpec::Float {
+            size: FloatSize::Double
+        }),
     ));
     assert!(are_set_operation_column_types_compatible(
         &TypeSpec::Union {
-            members: vec![TypeSpec::integer(), TypeSpec::Float { size: FloatSize::Double }],
+            members: vec![
+                TypeSpec::integer(),
+                TypeSpec::Float {
+                    size: FloatSize::Double
+                }
+            ],
         },
         &TypeSpec::integer(),
     ));

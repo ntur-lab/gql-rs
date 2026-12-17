@@ -40,7 +40,9 @@ impl Query {
     pub fn transaction_intent(&self) -> TransactionIntent {
         match self {
             Query::Basic(basic) => basic.transaction_intent(),
-            Query::Nested(nested) => nested.graph_expression.as_ref()
+            Query::Nested(nested) => nested
+                .graph_expression
+                .as_ref()
                 .map_or(TransactionIntent::ReadOnly, GraphExpression::transaction_intent)
                 .merge(nested.body.transaction_intent()),
             Query::SetOperation(set_op) => set_op.transaction_intent(),
@@ -79,7 +81,8 @@ impl QueryClauses {
         }
 
         intent.merge(self.result_statement.as_ref().map_or(
-            TransactionIntent::ReadOnly, PrimitiveResultStatement::transaction_intent,
+            TransactionIntent::ReadOnly,
+            PrimitiveResultStatement::transaction_intent,
         ))
     }
 }
@@ -161,16 +164,22 @@ impl PrimitiveResultStatement {
     pub fn transaction_intent(&self) -> TransactionIntent {
         match self {
             PrimitiveResultStatement::Finish { .. } => TransactionIntent::ReadOnly,
-            PrimitiveResultStatement::Return { return_clause, page_clause, .. } => {
+            PrimitiveResultStatement::Return {
+                return_clause,
+                page_clause,
+                ..
+            } => {
                 let projection = match &return_clause.projection {
                     ReturnProjection::Wildcard => TransactionIntent::ReadOnly,
-                    ReturnProjection::Items(items) => TransactionIntent::combine(items.iter().map(|item| {
-                        item.expression.transaction_intent()
-                    })),
+                    ReturnProjection::Items(items) => {
+                        TransactionIntent::combine(items.iter().map(|item| item.expression.transaction_intent()))
+                    }
                 };
-                projection.merge(page_clause.as_deref().map_or(
-                    TransactionIntent::ReadOnly, OrderByAndPageStatement::transaction_intent,
-                ))
+                projection.merge(
+                    page_clause
+                        .as_deref()
+                        .map_or(TransactionIntent::ReadOnly, OrderByAndPageStatement::transaction_intent),
+                )
             }
         }
     }
@@ -189,7 +198,9 @@ pub struct OrderByAndPageStatement {
 
 impl OrderByAndPageStatement {
     fn transaction_intent(&self) -> TransactionIntent {
-        self.order_clause.as_ref().map_or(TransactionIntent::ReadOnly, OrderClause::transaction_intent)
+        self.order_clause
+            .as_ref()
+            .map_or(TransactionIntent::ReadOnly, OrderClause::transaction_intent)
     }
 }
 
@@ -265,7 +276,9 @@ impl CallClause {
         match self {
             Self::Inline(call) => call.body.transaction_intent(),
             Self::Named(call) => TransactionIntent::Unknown.merge(TransactionIntent::combine(
-                call.arguments.iter().map(|argument| argument.expression.transaction_intent()),
+                call.arguments
+                    .iter()
+                    .map(|argument| argument.expression.transaction_intent()),
             )),
         }
     }
@@ -294,9 +307,14 @@ pub struct SetOperation {
 impl SetOperation {
     /// A set operation requires the strongest mode across both branches.
     pub fn transaction_intent(&self) -> TransactionIntent {
-        self.left.transaction_intent().merge(self.right.transaction_intent()).merge(
-            self.order_clause.as_ref().map_or(TransactionIntent::ReadOnly, OrderClause::transaction_intent),
-        )
+        self.left
+            .transaction_intent()
+            .merge(self.right.transaction_intent())
+            .merge(
+                self.order_clause
+                    .as_ref()
+                    .map_or(TransactionIntent::ReadOnly, OrderClause::transaction_intent),
+            )
     }
 }
 
@@ -336,7 +354,11 @@ pub struct LetStatement {
 
 impl LetStatement {
     pub(crate) fn transaction_intent(&self) -> TransactionIntent {
-        TransactionIntent::combine(self.variable_definitions.iter().map(|definition| definition.expression.transaction_intent()))
+        TransactionIntent::combine(
+            self.variable_definitions
+                .iter()
+                .map(|definition| definition.expression.transaction_intent()),
+        )
     }
 }
 

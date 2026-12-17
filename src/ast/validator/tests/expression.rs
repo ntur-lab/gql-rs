@@ -89,7 +89,7 @@ fn validate_expression_checks_left_and_right_arguments() {
                 &declared,
                 &inferred
             )
-                .is_err()
+            .is_err()
         );
 
         assert!(
@@ -98,7 +98,7 @@ fn validate_expression_checks_left_and_right_arguments() {
                 &declared,
                 &inferred
             )
-                .is_err()
+            .is_err()
         );
 
         assert!(
@@ -143,7 +143,7 @@ fn validate_expression_checks_path_constructor_shape() {
             &declared,
             &inferred
         )
-            .is_err()
+        .is_err()
     );
 
     assert!(
@@ -152,7 +152,7 @@ fn validate_expression_checks_path_constructor_shape() {
             &declared,
             &inferred
         )
-            .is_err()
+        .is_err()
     );
 
     assert!(
@@ -161,7 +161,7 @@ fn validate_expression_checks_path_constructor_shape() {
             &declared,
             &inferred
         )
-            .is_err()
+        .is_err()
     );
 
     assert!(
@@ -170,7 +170,7 @@ fn validate_expression_checks_path_constructor_shape() {
             &declared,
             &inferred
         )
-            .is_ok()
+        .is_ok()
     );
 }
 
@@ -532,7 +532,10 @@ fn comparison_type_compatibility_covers_type_families() {
     let float_type = TypeSpec::float();
     let timestamp = TypeSpec::LocalDateTime;
 
-    assert!(are_comparison_types_compatible(&TypeSpec::integer(), &TypeSpec::integer()));
+    assert!(are_comparison_types_compatible(
+        &TypeSpec::integer(),
+        &TypeSpec::integer()
+    ));
     assert!(are_comparison_types_compatible(
         &TypeSpec::Any,
         &TypeSpec::Graph { graph_type_spec: None }
@@ -542,8 +545,14 @@ fn comparison_type_compatibility_covers_type_families() {
     assert!(are_comparison_types_compatible(&TypeSpec::Date, &timestamp));
     assert!(are_comparison_types_compatible(&TypeSpec::Boolean, &TypeSpec::Boolean));
     assert!(are_comparison_types_compatible(&TypeSpec::Path, &TypeSpec::Path));
-    assert!(are_comparison_types_compatible(&TypeSpec::record(), &TypeSpec::record()));
-    assert!(!are_comparison_types_compatible(&TypeSpec::Boolean, &TypeSpec::integer()));
+    assert!(are_comparison_types_compatible(
+        &TypeSpec::record(),
+        &TypeSpec::record()
+    ));
+    assert!(!are_comparison_types_compatible(
+        &TypeSpec::Boolean,
+        &TypeSpec::integer()
+    ));
 }
 
 #[test]
@@ -622,7 +631,9 @@ fn validate_cast_target_checks_dynamic_lists_and_incompatible_types() {
 
     let valid_numeric_cast = CastExpression {
         expression: Box::new(integer(1)),
-        target_type: ValueType::nullable(TypeSpec::Float { size: FloatSize::Double }),
+        target_type: ValueType::nullable(TypeSpec::Float {
+            size: FloatSize::Double,
+        }),
         span: span(),
     };
     assert!(validate_cast_target(&valid_numeric_cast, &declared, &inferred).is_ok());
@@ -732,10 +743,7 @@ fn infer_case_type_returns_single_or_union_type() {
 
     let same_type = simple_case(integer(1), integer(1), string("one"), Some(string("other")));
 
-    assert_eq!(
-        infer_case_type(&same_type, &inferred, None),
-        Some(TypeSpec::string())
-    );
+    assert_eq!(infer_case_type(&same_type, &inferred, None), Some(TypeSpec::string()));
 
     let mixed_type = searched_case(boolean(true), integer(1), Some(string("other")));
 
@@ -763,37 +771,22 @@ fn infer_function_call_type_covers_builtin_families() {
 
     let cases = vec![
         (function_call("COUNT", vec![integer(1)]), Some(TypeSpec::integer())),
-        (function_call("PATH_LENGTH", vec![integer(1)]), Some(TypeSpec::integer())),
         (
-            function_call("AVG", vec![integer(1)]),
-            Some(TypeSpec::float()),
+            function_call("PATH_LENGTH", vec![integer(1)]),
+            Some(TypeSpec::integer()),
         ),
+        (function_call("AVG", vec![integer(1)]), Some(TypeSpec::float())),
         (function_call("SUM", vec![integer(1)]), Some(TypeSpec::integer())),
-        (
-            function_call("LOWER", vec![string("ABC")]),
-            Some(TypeSpec::string()),
-        ),
+        (function_call("LOWER", vec![string("ABC")]), Some(TypeSpec::string())),
         (function_call("CURRENT_DATE", vec![]), Some(TypeSpec::Date)),
-        (
-            function_call("CURRENT_TIME", vec![]),
-            Some(TypeSpec::ZonedTime),
-        ),
-        (
-            function_call("LOCAL_TIME", vec![]),
-            Some(TypeSpec::LocalTime),
-        ),
+        (function_call("CURRENT_TIME", vec![]), Some(TypeSpec::ZonedTime)),
+        (function_call("LOCAL_TIME", vec![]), Some(TypeSpec::LocalTime)),
         (
             function_call("CURRENT_TIMESTAMP", vec![]),
             Some(TypeSpec::ZonedDateTime),
         ),
-        (
-            function_call("LOCAL_TIMESTAMP", vec![]),
-            Some(TypeSpec::LocalDateTime),
-        ),
-        (
-            function_call("DURATION", vec![]),
-            Some(TypeSpec::duration()),
-        ),
+        (function_call("LOCAL_TIMESTAMP", vec![]), Some(TypeSpec::LocalDateTime)),
+        (function_call("DURATION", vec![]), Some(TypeSpec::duration())),
         (function_call("ELEMENTS", vec![]), Some(list_type(TypeSpec::Any))),
         (function_call("unknown_function", vec![]), None),
     ];
@@ -811,26 +804,14 @@ fn infer_function_call_type_covers_builtin_families() {
 #[test]
 fn type_from_literal_maps_every_literal_family() {
     let cases = vec![
-        (
-            Literal::String("value".to_string()),
-            TypeSpec::string(),
-        ),
+        (Literal::String("value".to_string()), TypeSpec::string()),
         (Literal::Integer(1), TypeSpec::integer()),
         (Literal::Float(1.5), TypeSpec::float()),
         (Literal::Boolean(true), TypeSpec::Boolean),
         (Literal::Null, TypeSpec::Any),
-        (
-            Literal::DateTime("2026-01-01".to_string()),
-            TypeSpec::LocalDateTime,
-        ),
-        (
-            Literal::Duration("P1D".to_string()),
-            TypeSpec::duration(),
-        ),
-        (
-            Literal::TimeWindow("window".to_string()),
-            TypeSpec::string(),
-        ),
+        (Literal::DateTime("2026-01-01".to_string()), TypeSpec::LocalDateTime),
+        (Literal::Duration("P1D".to_string()), TypeSpec::duration()),
+        (Literal::TimeWindow("window".to_string()), TypeSpec::string()),
         (Literal::Vector(vec![1.0, 2.0]), TypeSpec::Vector { dimension: Some(2) }),
         (Literal::Parameter("$value".to_string()), TypeSpec::Any),
     ];
@@ -878,12 +859,16 @@ fn array_type_compatibility_covers_nested_and_dynamic_types() {
 
     assert!(are_array_element_types_compatible(
         &TypeSpec::integer(),
-        &TypeSpec::Float { size: FloatSize::Double }
+        &TypeSpec::Float {
+            size: FloatSize::Double
+        }
     ));
 
     assert!(are_array_element_types_compatible(
         &list_type(TypeSpec::integer()),
-        &list_type(TypeSpec::Float { size: FloatSize::Double })
+        &list_type(TypeSpec::Float {
+            size: FloatSize::Double
+        })
     ));
 
     assert!(are_array_element_types_compatible(
@@ -915,12 +900,22 @@ fn merge_array_element_types_covers_all_merge_paths() {
     );
 
     assert_eq!(
-        merge_array_element_types(&TypeSpec::integer(), &TypeSpec::Float { size: FloatSize::Double }),
+        merge_array_element_types(
+            &TypeSpec::integer(),
+            &TypeSpec::Float {
+                size: FloatSize::Double
+            }
+        ),
         Some(TypeSpec::float())
     );
 
     assert_eq!(
-        merge_array_element_types(&list_type(TypeSpec::integer()), &list_type(TypeSpec::Float { size: FloatSize::Double })),
+        merge_array_element_types(
+            &list_type(TypeSpec::integer()),
+            &list_type(TypeSpec::Float {
+                size: FloatSize::Double
+            })
+        ),
         Some(list_type(TypeSpec::float()))
     );
 
@@ -943,11 +938,7 @@ fn normalize_union_members_flattens_and_deduplicates() {
 
     assert_eq!(
         result,
-        vec![
-            TypeSpec::integer(),
-            TypeSpec::Boolean,
-            TypeSpec::string(),
-        ]
+        vec![TypeSpec::integer(), TypeSpec::Boolean, TypeSpec::string(),]
     );
 }
 
@@ -1019,9 +1010,13 @@ fn dynamic_parameter_detection_traverses_expression_variants() {
 #[test]
 fn type_classification_helpers_cover_every_family() {
     assert!(is_float_like_type(&TypeSpec::float()));
-    assert!(is_float_like_type(&TypeSpec::Float { size: FloatSize::Bits32 }));
+    assert!(is_float_like_type(&TypeSpec::Float {
+        size: FloatSize::Bits32
+    }));
     assert!(is_float_like_type(&TypeSpec::Float { size: FloatSize::Real }));
-    assert!(is_float_like_type(&TypeSpec::Float { size: FloatSize::Double }));
+    assert!(is_float_like_type(&TypeSpec::Float {
+        size: FloatSize::Double
+    }));
     assert!(is_float_like_type(&TypeSpec::Decimal {
         precision: Some(10),
         scale: Some(2),
@@ -1030,14 +1025,30 @@ fn type_classification_helpers_cover_every_family() {
 
     for numeric in [
         TypeSpec::integer(),
-        TypeSpec::Integer { signed: true, size: IntegerSize::Big },
-        TypeSpec::Integer { signed: true, size: IntegerSize::Small },
-        TypeSpec::Integer { signed: true, size: IntegerSize::Bits128 },
-        TypeSpec::Integer { signed: true, size: IntegerSize::Bits256 },
+        TypeSpec::Integer {
+            signed: true,
+            size: IntegerSize::Big,
+        },
+        TypeSpec::Integer {
+            signed: true,
+            size: IntegerSize::Small,
+        },
+        TypeSpec::Integer {
+            signed: true,
+            size: IntegerSize::Bits128,
+        },
+        TypeSpec::Integer {
+            signed: true,
+            size: IntegerSize::Bits256,
+        },
         TypeSpec::float(),
-        TypeSpec::Float { size: FloatSize::Bits32 },
+        TypeSpec::Float {
+            size: FloatSize::Bits32,
+        },
         TypeSpec::Float { size: FloatSize::Real },
-        TypeSpec::Float { size: FloatSize::Double },
+        TypeSpec::Float {
+            size: FloatSize::Double,
+        },
         TypeSpec::Decimal {
             precision: None,
             scale: None,
@@ -1070,12 +1081,23 @@ fn type_classification_helpers_cover_every_family() {
 #[test]
 fn numeric_promotion_prefers_float_like_types() {
     assert_eq!(
-        promote_numeric_type(&TypeSpec::integer(), &TypeSpec::Integer { signed: true, size: IntegerSize::Big }),
+        promote_numeric_type(
+            &TypeSpec::integer(),
+            &TypeSpec::Integer {
+                signed: true,
+                size: IntegerSize::Big
+            }
+        ),
         TypeSpec::integer()
     );
 
     assert_eq!(
-        promote_numeric_type(&TypeSpec::integer(), &TypeSpec::Float { size: FloatSize::Double }),
+        promote_numeric_type(
+            &TypeSpec::integer(),
+            &TypeSpec::Float {
+                size: FloatSize::Double
+            }
+        ),
         TypeSpec::float()
     );
 }
@@ -1089,14 +1111,16 @@ fn cast_compatibility_covers_scalar_union_and_list_rules() {
     assert!(is_cast_compatible(&TypeSpec::Boolean, &string_type));
     assert!(is_cast_compatible(&string_type, &TypeSpec::integer()));
     assert!(is_cast_compatible(&TypeSpec::integer(), &TypeSpec::Boolean));
-    assert!(is_cast_compatible(
-        &TypeSpec::Date,
-        &TypeSpec::LocalDateTime
-    ));
+    assert!(is_cast_compatible(&TypeSpec::Date, &TypeSpec::LocalDateTime));
 
     assert!(is_cast_compatible(
         &TypeSpec::Union {
-            members: vec![TypeSpec::integer(), TypeSpec::Float { size: FloatSize::Double }],
+            members: vec![
+                TypeSpec::integer(),
+                TypeSpec::Float {
+                    size: FloatSize::Double
+                }
+            ],
         },
         &TypeSpec::float()
     ));
@@ -1104,13 +1128,20 @@ fn cast_compatibility_covers_scalar_union_and_list_rules() {
     assert!(is_cast_compatible(
         &TypeSpec::integer(),
         &TypeSpec::Union {
-            members: vec![TypeSpec::Boolean, TypeSpec::Float { size: FloatSize::Double },],
+            members: vec![
+                TypeSpec::Boolean,
+                TypeSpec::Float {
+                    size: FloatSize::Double
+                },
+            ],
         }
     ));
 
     assert!(is_cast_compatible(
         &list_type(TypeSpec::integer()),
-        &list_type(TypeSpec::Float { size: FloatSize::Double })
+        &list_type(TypeSpec::Float {
+            size: FloatSize::Double
+        })
     ));
 
     assert!(!is_cast_compatible(
@@ -1141,28 +1172,70 @@ fn type_name_covers_all_type_spec_variants() {
             "DECIMAL",
         ),
         (TypeSpec::integer(), "INTEGER"),
-        (TypeSpec::Integer { signed: true, size: IntegerSize::Big }, "BIGINT"),
-        (TypeSpec::Integer { signed: true, size: IntegerSize::Small }, "SMALLINT"),
-        (TypeSpec::Integer { signed: true, size: IntegerSize::Bits128 }, "INT128"),
-        (TypeSpec::Integer { signed: true, size: IntegerSize::Bits256 }, "INT256"),
+        (
+            TypeSpec::Integer {
+                signed: true,
+                size: IntegerSize::Big,
+            },
+            "BIGINT",
+        ),
+        (
+            TypeSpec::Integer {
+                signed: true,
+                size: IntegerSize::Small,
+            },
+            "SMALLINT",
+        ),
+        (
+            TypeSpec::Integer {
+                signed: true,
+                size: IntegerSize::Bits128,
+            },
+            "INT128",
+        ),
+        (
+            TypeSpec::Integer {
+                signed: true,
+                size: IntegerSize::Bits256,
+            },
+            "INT256",
+        ),
         (TypeSpec::float(), "FLOAT"),
-        (TypeSpec::Float { size: FloatSize::Bits32 }, "FLOAT32"),
+        (
+            TypeSpec::Float {
+                size: FloatSize::Bits32,
+            },
+            "FLOAT32",
+        ),
         (TypeSpec::Float { size: FloatSize::Real }, "REAL"),
-        (TypeSpec::Float { size: FloatSize::Double }, "DOUBLE"),
+        (
+            TypeSpec::Float {
+                size: FloatSize::Double,
+            },
+            "DOUBLE",
+        ),
         (TypeSpec::Vector { dimension: None }, "VECTOR"),
         (TypeSpec::Date, "DATE"),
         (TypeSpec::ZonedTime, "ZONED TIME"),
         (TypeSpec::ZonedDateTime, "ZONED DATETIME"),
         (TypeSpec::LocalTime, "LOCAL TIME"),
         (TypeSpec::LocalDateTime, "LOCAL DATETIME"),
-        (
-            TypeSpec::duration(),
-            "DURATION",
-        ),
+        (TypeSpec::duration(), "DURATION"),
         (TypeSpec::Node { node_type: None }, "NODE"),
         (TypeSpec::Edge { edge_type: None }, "EDGE"),
-        (TypeSpec::Integer { signed: false, size: IntegerSize::Bits8 }, "UINT8"),
-        (TypeSpec::Float { size: FloatSize::Bits16 }, "FLOAT16"),
+        (
+            TypeSpec::Integer {
+                signed: false,
+                size: IntegerSize::Bits8,
+            },
+            "UINT8",
+        ),
+        (
+            TypeSpec::Float {
+                size: FloatSize::Bits16,
+            },
+            "FLOAT16",
+        ),
         (TypeSpec::Null, "NULL"),
         (TypeSpec::Nothing, "NOTHING"),
         (TypeSpec::PropertyValue, "PROPERTY VALUE"),
@@ -1190,9 +1263,18 @@ fn type_from_literal_covers_typed_literals() {
     assert_eq!(type_from_literal(&Literal::Decimal("1.5".into())), TypeSpec::decimal());
     assert_eq!(type_from_literal(&Literal::Bytes(vec![0, 1])), TypeSpec::bytes());
     assert_eq!(type_from_literal(&Literal::Date("2024-01-31".into())), TypeSpec::Date);
-    assert_eq!(type_from_literal(&Literal::Time("12:30:00".into())), TypeSpec::LocalTime);
-    assert_eq!(type_from_literal(&Literal::Time("12:30:00Z".into())), TypeSpec::ZonedTime);
-    assert_eq!(type_from_literal(&Literal::Time("12:30:00-05:00".into())), TypeSpec::ZonedTime);
+    assert_eq!(
+        type_from_literal(&Literal::Time("12:30:00".into())),
+        TypeSpec::LocalTime
+    );
+    assert_eq!(
+        type_from_literal(&Literal::Time("12:30:00Z".into())),
+        TypeSpec::ZonedTime
+    );
+    assert_eq!(
+        type_from_literal(&Literal::Time("12:30:00-05:00".into())),
+        TypeSpec::ZonedTime
+    );
     assert_eq!(
         type_from_literal(&Literal::DateTime("2024-01-31T12:30:00".into())),
         TypeSpec::LocalDateTime
@@ -1202,7 +1284,10 @@ fn type_from_literal_covers_typed_literals() {
         TypeSpec::ZonedDateTime
     );
     // The dashes of the date part are not an offset.
-    assert_eq!(type_from_literal(&Literal::DateTime("2024-01-31".into())), TypeSpec::LocalDateTime);
+    assert_eq!(
+        type_from_literal(&Literal::DateTime("2024-01-31".into())),
+        TypeSpec::LocalDateTime
+    );
     // Surrounding spaces are not the date/time separator.
     assert_eq!(
         type_from_literal(&Literal::DateTime(" 2024-01-31T12:30:00 ".into())),
@@ -1212,7 +1297,10 @@ fn type_from_literal_covers_typed_literals() {
         type_from_literal(&Literal::DateTime(" 2024-01-31 12:30:00+01:00".into())),
         TypeSpec::ZonedDateTime
     );
-    assert_eq!(type_from_literal(&Literal::Time(" 12:30:00 ".into())), TypeSpec::LocalTime);
+    assert_eq!(
+        type_from_literal(&Literal::Time(" 12:30:00 ".into())),
+        TypeSpec::LocalTime
+    );
 }
 
 #[test]

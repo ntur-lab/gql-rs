@@ -64,8 +64,14 @@ mod leading_trivia_tests {
     fn inputs_without_statements_fail_cleanly() {
         for query in ["", "   ", "\n\t\n", "// only a comment", "  /* x */  ", "-- a\n-- b\n"] {
             let error = analyze(query).expect_err(&format!("query must fail: {query:?}"));
-            assert!(matches!(error, GqlError::Parse { .. }), "query: {query:?}, error: {error}");
-            assert!(error.message().contains("Empty query"), "query: {query:?}, error: {error}");
+            assert!(
+                matches!(error, GqlError::Parse { .. }),
+                "query: {query:?}, error: {error}"
+            );
+            assert!(
+                error.message().contains("Empty query"),
+                "query: {query:?}, error: {error}"
+            );
             assert!(parse(query).is_err(), "parse: {query:?}");
         }
     }

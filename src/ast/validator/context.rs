@@ -45,7 +45,11 @@ impl SymbolKind {
             TypeSpec::Union { members } => {
                 let mut kinds = members.iter().map(Self::from_type);
                 let first = kinds.next().unwrap_or(Self::Unknown);
-                if kinds.all(|kind| kind == first) { first } else { Self::Unknown }
+                if kinds.all(|kind| kind == first) {
+                    first
+                } else {
+                    Self::Unknown
+                }
             }
             _ => Self::Value,
         }
@@ -73,7 +77,12 @@ impl Symbol {
     pub fn new(data_type: Option<TypeSpec>, nullable: Option<bool>, span: &Span) -> Self {
         let data_type = data_type.filter(|data_type| *data_type != TypeSpec::Any);
         let kind = data_type.as_ref().map_or(SymbolKind::Unknown, SymbolKind::from_type);
-        Self { kind, data_type, nullable, span: span.clone() }
+        Self {
+            kind,
+            data_type,
+            nullable,
+            span: span.clone(),
+        }
     }
 
     pub fn declared(value_type: &ValueType, span: &Span) -> Self {
@@ -82,8 +91,17 @@ impl Symbol {
 
     pub fn pattern(kind: SymbolKind, nullable: bool, grouped: bool, span: &Span) -> Self {
         let element_type = kind.pattern_type();
-        let data_type = if grouped { TypeSpec::list_of(element_type) } else { element_type };
-        Self { kind, data_type: Some(data_type), nullable: Some(nullable), span: span.clone() }
+        let data_type = if grouped {
+            TypeSpec::list_of(element_type)
+        } else {
+            element_type
+        };
+        Self {
+            kind,
+            data_type: Some(data_type),
+            nullable: Some(nullable),
+            span: span.clone(),
+        }
     }
 }
 
@@ -137,12 +155,16 @@ impl SemanticContext {
     pub fn bind_pattern(&mut self, name: &str, symbol: Symbol) -> Result<(), GqlError> {
         if let Some(previous) = self.get(name) {
             if previous.kind == symbol.kind
-                && matches!(previous.data_type, Some(TypeSpec::List { .. })) == matches!(symbol.data_type, Some(TypeSpec::List { .. }))
+                && matches!(previous.data_type, Some(TypeSpec::List { .. }))
+                    == matches!(symbol.data_type, Some(TypeSpec::List { .. }))
             {
                 return Ok(());
             }
             if previous.kind != SymbolKind::Unknown {
-                return Err(validation_err(format!("Conflicting declaration of pattern variable '{name}'"), Some(&symbol.span)));
+                return Err(validation_err(
+                    format!("Conflicting declaration of pattern variable '{name}'"),
+                    Some(&symbol.span),
+                ));
             }
         }
         self.bind(name, symbol);
@@ -166,7 +188,10 @@ impl SemanticContext {
         if let Expression::Variable { name, .. } = expression
             && let Some(symbol) = self.get(name.trim())
         {
-            return Symbol { span: span.clone(), ..symbol.clone() };
+            return Symbol {
+                span: span.clone(),
+                ..symbol.clone()
+            };
         }
         let nullable = match expression {
             Expression::Literal(Literal::Null) => Some(true),
@@ -210,7 +235,12 @@ impl QueryOutput {
                 bindings.bind(name, column.symbol.clone());
             }
         }
-        Self { bindings, columns: Some(columns), names_complete, replaces_scope: true }
+        Self {
+            bindings,
+            columns: Some(columns),
+            names_complete,
+            replaces_scope: true,
+        }
     }
 
     pub fn empty() -> Self {
@@ -223,10 +253,16 @@ impl QueryOutput {
     }
 
     pub fn finished() -> Self {
-        Self { replaces_scope: true, ..Self::empty() }
+        Self {
+            replaces_scope: true,
+            ..Self::empty()
+        }
     }
 
     pub fn unknown() -> Self {
-        Self { names_complete: false, ..Self::empty() }
+        Self {
+            names_complete: false,
+            ..Self::empty()
+        }
     }
 }

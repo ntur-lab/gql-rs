@@ -31,8 +31,7 @@ impl GQLAstBuilder {
             .aggregatingValueExpression()
             .ok_or_else(|| Self::parse_err("CST not valid: aggregatingValueExpression missing".into()))?;
 
-        let expression =
-            Self::build_expression_from_aggregating_value_expression(&aggregating_expression)?;
+        let expression = Self::build_expression_from_aggregating_value_expression(&aggregating_expression)?;
 
         let alias = item_ctx.returnItemAlias().and_then(|alias_ctx| {
             alias_ctx
@@ -183,9 +182,7 @@ impl GQLAstBuilder {
         aggregating_expression: &AggregatingValueExpressionContextAll,
     ) -> GqlResult<Expression> {
         let expression = aggregating_expression.valueExpression().ok_or_else(|| {
-            Self::parse_err(
-                "CST not valid: valueExpression missing in aggregatingValueExpression".into(),
-            )
+            Self::parse_err("CST not valid: valueExpression missing in aggregatingValueExpression".into())
         })?;
         Self::build_expression_from_context(&expression)
     }

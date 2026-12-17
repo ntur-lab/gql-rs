@@ -24,7 +24,10 @@ use super::*;
 
 pub(super) fn validate_session_activity(activity: &SessionActivity) -> Result<(), GqlError> {
     if activity.commands.is_empty() {
-        return Err(validation_err("Session activity must contain a command", Some(&activity.span)));
+        return Err(validation_err(
+            "Session activity must contain a command",
+            Some(&activity.span),
+        ));
     }
 
     let mut saw_reset = false;
@@ -58,19 +61,27 @@ pub(super) fn validate_transaction_activity(activity: &TransactionActivity) -> R
             if let Some((TransactionMode::ReadOnly, span)) = access
                 && body.transaction_intent().has_known_write()
             {
-                return Err(validation_err("READ ONLY transaction body contains a write", Some(span)));
+                return Err(validation_err(
+                    "READ ONLY transaction body contains a write",
+                    Some(span),
+                ));
             }
             Ok(())
         }
     }
 }
 
-fn validate_transaction_characteristics(start: &StartTransactionCommand) -> Result<Option<(TransactionMode, &Span)>, GqlError> {
+fn validate_transaction_characteristics(
+    start: &StartTransactionCommand,
+) -> Result<Option<(TransactionMode, &Span)>, GqlError> {
     let Some(characteristics) = &start.characteristics else {
         return Ok(None);
     };
     if characteristics.items.is_empty() {
-        return Err(validation_err("Transaction characteristics cannot be empty", Some(&characteristics.span)));
+        return Err(validation_err(
+            "Transaction characteristics cannot be empty",
+            Some(&characteristics.span),
+        ));
     }
 
     let mut access_mode = None;
@@ -120,7 +131,11 @@ pub(super) fn validate_procedure_body(
                         if let Some(declared) = &definition.declared_type {
                             validate_initializer_type(
                                 &format!("VALUE variable '{}'", definition.name),
-                                expression, &declared.value_type, &declared.span, scope.names(), scope.types(),
+                                expression,
+                                &declared.value_type,
+                                &declared.span,
+                                scope.names(),
+                                scope.types(),
                             )?;
                         }
                         scope.expression_symbol(expression, &definition.span)
@@ -142,7 +157,10 @@ pub(super) fn validate_procedure_body(
         };
 
         if name.trim().is_empty() || !local_names.insert(name.trim()) {
-            return Err(validation_err(format!("Invalid or duplicate binding variable '{name}'"), Some(span)));
+            return Err(validation_err(
+                format!("Invalid or duplicate binding variable '{name}'"),
+                Some(span),
+            ));
         }
         scope.bind(name.trim(), symbol);
     }

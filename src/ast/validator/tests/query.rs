@@ -87,7 +87,10 @@ fn match_clause_registers_variables_and_rejects_bad_shapes() {
     let path_symbol = declared.get("p").unwrap();
     assert!(matches!(path_symbol.kind, SymbolKind::Path));
     assert_eq!(path_symbol.span.start_col, 8);
-    assert_eq!(declared.get("a").unwrap().data_type, Some(TypeSpec::Node { node_type: None }));
+    assert_eq!(
+        declared.get("a").unwrap().data_type,
+        Some(TypeSpec::Node { node_type: None })
+    );
 
     let bad_clause = MatchClause::Optional {
         matches: vec![
@@ -98,7 +101,10 @@ fn match_clause_registers_variables_and_rejects_bad_shapes() {
     };
     assert!(validate_match_clause(&bad_clause, &mut declared).is_err());
     assert!(declared.get("n").is_none());
-    let empty = MatchClause::Optional { matches: vec![], span: span() };
+    let empty = MatchClause::Optional {
+        matches: vec![],
+        span: span(),
+    };
     assert!(validate_match_clause(&empty, &mut declared).is_err());
 }
 
@@ -214,17 +220,30 @@ fn let_statement_validates_presence_names_duplicates_and_incremental_scope() {
         signed: true,
         size: IntegerSize::Bits8,
     };
-    assert!(validate_let_statement(&typed(ValueType::nullable(int8.clone()), integer(1)), &mut SemanticContext::default()).is_ok());
-    assert!(validate_let_statement(
-        &typed(ValueType::nullable(int8.clone()), Expression::Literal(Literal::String("a".into()))),
-        &mut SemanticContext::default()
-    )
-        .is_err());
-    assert!(validate_let_statement(
-        &typed(ValueType::new(int8, true), Expression::Literal(Literal::Null)),
-        &mut SemanticContext::default()
-    )
-        .is_err());
+    assert!(
+        validate_let_statement(
+            &typed(ValueType::nullable(int8.clone()), integer(1)),
+            &mut SemanticContext::default()
+        )
+        .is_ok()
+    );
+    assert!(
+        validate_let_statement(
+            &typed(
+                ValueType::nullable(int8.clone()),
+                Expression::Literal(Literal::String("a".into()))
+            ),
+            &mut SemanticContext::default()
+        )
+        .is_err()
+    );
+    assert!(
+        validate_let_statement(
+            &typed(ValueType::new(int8, true), Expression::Literal(Literal::Null)),
+            &mut SemanticContext::default()
+        )
+        .is_err()
+    );
     assert!(declared.names().contains("x") && declared.names().contains("y"));
 }
 
@@ -365,7 +384,7 @@ fn order_limit_and_page_values_validate_shape() {
                 span: span()
             },
         )
-            .is_err()
+        .is_err()
     );
     assert!(
         validate_page_value(
@@ -375,7 +394,7 @@ fn order_limit_and_page_values_validate_shape() {
                 span: span()
             },
         )
-            .is_err()
+        .is_err()
     );
     assert!(
         validate_page_value(
@@ -385,7 +404,7 @@ fn order_limit_and_page_values_validate_shape() {
                 span: span()
             },
         )
-            .is_ok()
+        .is_ok()
     );
 }
 

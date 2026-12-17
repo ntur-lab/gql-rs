@@ -36,7 +36,9 @@ mod big_integer_literal_tests {
         let Some(PrimitiveResultStatement::Return { return_clause, .. }) = &basic.result_statement else {
             panic!("expected RETURN for: {query}");
         };
-        return_clause.items().expect("explicit RETURN items")[0].expression.clone()
+        return_clause.items().expect("explicit RETURN items")[0]
+            .expression
+            .clone()
     }
 
     fn literal(query: &str) -> Literal {
@@ -48,9 +50,14 @@ mod big_integer_literal_tests {
 
     fn assert_out_of_range(query: &str) {
         let error = analyze(query).expect_err(&format!("query must fail: {query}"));
-        assert!(matches!(error, GqlError::Parse { .. }), "query: {query}, error: {error}");
         assert!(
-            error.message().contains(&format!("outside the signed 128-bit range (maximum {})", i128::MAX)),
+            matches!(error, GqlError::Parse { .. }),
+            "query: {query}, error: {error}"
+        );
+        assert!(
+            error
+                .message()
+                .contains(&format!("outside the signed 128-bit range (maximum {})", i128::MAX)),
             "query: {query}, error: {error}"
         );
     }
@@ -92,15 +99,27 @@ mod big_integer_literal_tests {
             panic!("expected unary minus, got {expression:?}");
         };
         assert_eq!(unary.operator, Operator::Minus);
-        assert!(matches!(*unary.expression, Expression::Literal(Literal::BigInteger(i128::MAX))));
+        assert!(matches!(
+            *unary.expression,
+            Expression::Literal(Literal::BigInteger(i128::MAX))
+        ));
     }
 
     #[test]
     fn i64_range_literals_are_unchanged() {
         assert!(matches!(literal("RETURN 1 AS v"), Literal::Integer(1)));
-        assert!(matches!(literal("RETURN 9223372036854775807 AS v"), Literal::Integer(i64::MAX)));
-        assert!(matches!(literal("RETURN -9223372036854775808 AS v"), Literal::Integer(i64::MIN)));
-        assert!(matches!(literal("RETURN 0x7FFFFFFFFFFFFFFF AS v"), Literal::Integer(i64::MAX)));
+        assert!(matches!(
+            literal("RETURN 9223372036854775807 AS v"),
+            Literal::Integer(i64::MAX)
+        ));
+        assert!(matches!(
+            literal("RETURN -9223372036854775808 AS v"),
+            Literal::Integer(i64::MIN)
+        ));
+        assert!(matches!(
+            literal("RETURN 0x7FFFFFFFFFFFFFFF AS v"),
+            Literal::Integer(i64::MAX)
+        ));
 
         // The serialized AST of these literals is the same as before the 128-bit support.
         let json = serde_json::to_string(&literal("RETURN 9223372036854775807 AS v")).unwrap();
@@ -154,7 +173,10 @@ mod big_integer_literal_tests {
     fn big_integer_literals_serialize_as_decimal_strings() {
         let max = literal("RETURN 170141183460469231731687303715884105727 AS v");
         let value = serde_json::to_value(&max).expect("serde_json::Value can hold the literal");
-        assert_eq!(value, serde_json::json!({ "BigInteger": "170141183460469231731687303715884105727" }));
+        assert_eq!(
+            value,
+            serde_json::json!({ "BigInteger": "170141183460469231731687303715884105727" })
+        );
 
         let back: Literal = serde_json::from_value(value).expect("round trip");
         assert!(matches!(back, Literal::BigInteger(i128::MAX)));

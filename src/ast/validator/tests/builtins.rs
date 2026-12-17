@@ -33,9 +33,7 @@ use std::path::Path;
 
 /// Variables available to hand-built calls, with the types the registry can check.
 fn scope() -> (HashSet<String>, HashMap<String, TypeSpec>) {
-    let declared = HashSet::from(
-        ["n", "m", "e", "untyped", "bytes", "path", "list", "when"].map(str::to_string),
-    );
+    let declared = HashSet::from(["n", "m", "e", "untyped", "bytes", "path", "list", "when"].map(str::to_string));
     let inferred = HashMap::from([
         ("bytes".to_string(), TypeSpec::bytes()),
         ("path".to_string(), TypeSpec::Path),
@@ -60,9 +58,7 @@ fn valid_argument(kind: ArgKind) -> Expression {
         ArgKind::Any | ArgKind::Numeric | ArgKind::NonNegativeInteger => integer(1),
         ArgKind::Fraction => float(0.5),
         ArgKind::NumericOrDuration => float(1.5),
-        ArgKind::CharacterString | ArgKind::CharacterOrByteString | ArgKind::TemporalSource => {
-            string("text")
-        }
+        ArgKind::CharacterString | ArgKind::CharacterOrByteString | ArgKind::TemporalSource => string("text"),
         ArgKind::ByteString => variable("bytes"),
         ArgKind::Collection => variable("list"),
         ArgKind::Path => variable("path"),
@@ -125,10 +121,7 @@ fn invalid_counts(arity: Arity) -> Vec<usize> {
 }
 
 fn valid_call(entry: &BuiltinFunction, count: usize) -> FunctionCall {
-    let arguments = kinds_for(entry, count)
-        .into_iter()
-        .map(valid_argument)
-        .collect();
+    let arguments = kinds_for(entry, count).into_iter().map(valid_argument).collect();
     call_with(entry.name, arguments)
 }
 
@@ -160,17 +153,8 @@ fn registry_names_and_grammar_tokens_are_unique() {
     let mut tokens = BTreeSet::new();
     for entry in BUILTIN_FUNCTIONS {
         assert!(names.insert(entry.name), "duplicate entry {}", entry.name);
-        assert_eq!(
-            entry.name,
-            entry.name.to_ascii_uppercase(),
-            "{}",
-            entry.name
-        );
-        assert!(
-            !entry.grammar_tokens.is_empty(),
-            "{} has no grammar tokens",
-            entry.name
-        );
+        assert_eq!(entry.name, entry.name.to_ascii_uppercase(), "{}", entry.name);
+        assert!(!entry.grammar_tokens.is_empty(), "{} has no grammar tokens", entry.name);
         for token in entry.grammar_tokens {
             assert!(tokens.insert(*token), "token {token} claimed twice");
         }
@@ -232,13 +216,10 @@ fn every_builtin_rejects_invalid_argument_counts() {
         assert!(!counts.is_empty(), "{} has no invalid arity", entry.name);
         for count in counts {
             let call = call_with(entry.name, vec![integer(1); count]);
-            let error = validate(&call)
-                .expect_err(&format!("{} must reject {count} arguments", entry.name));
+            let error = validate(&call).expect_err(&format!("{} must reject {count} arguments", entry.name));
             let message = error.to_string();
             assert!(
-                message.contains("requires")
-                    || message.contains("accepts at most")
-                    || message.contains("does not accept"),
+                message.contains("requires") || message.contains("accepts at most") || message.contains("does not accept"),
                 "{}: {message}",
                 entry.name
             );
@@ -345,14 +326,8 @@ fn function_specific_restrictions_are_enforced() {
             "DURATION_BETWEEN",
             vec![variable("when"), variable("when"), string("DAY TO SECOND")],
         ),
-        call_with(
-            "ABS",
-            vec![Expression::Literal(Literal::Duration("P1D".to_string()))],
-        ),
-        call_with(
-            "SUM",
-            vec![Expression::Literal(Literal::Duration("P1D".to_string()))],
-        ),
+        call_with("ABS", vec![Expression::Literal(Literal::Duration("P1D".to_string()))]),
+        call_with("SUM", vec![Expression::Literal(Literal::Duration("P1D".to_string()))]),
         call_with("FLOOR", vec![Expression::Literal(Literal::Null)]),
     ] {
         assert!(validate(&call).is_ok(), "{call:?}: {:?}", validate(&call));
@@ -420,38 +395,17 @@ fn return_types_follow_registry_rules() {
     let (declared, inferred) = scope();
     let duration = Expression::Literal(Literal::Duration("P1D".to_string()));
     let cases = vec![
-        (
-            call_with("FLOOR", vec![float(1.5)]),
-            Some(TypeSpec::float()),
-        ),
-        (
-            call_with("FLOOR", vec![integer(1)]),
-            Some(TypeSpec::integer()),
-        ),
-        (
-            call_with("ABS", vec![duration.clone()]),
-            Some(TypeSpec::duration()),
-        ),
+        (call_with("FLOOR", vec![float(1.5)]), Some(TypeSpec::float())),
+        (call_with("FLOOR", vec![integer(1)]), Some(TypeSpec::integer())),
+        (call_with("ABS", vec![duration.clone()]), Some(TypeSpec::duration())),
         (
             call_with("MOD", vec![integer(7), integer(2)]),
             Some(TypeSpec::integer()),
         ),
-        (
-            call_with("MOD", vec![integer(7), float(2.0)]),
-            Some(TypeSpec::float()),
-        ),
-        (
-            call_with("SQRT", vec![integer(4)]),
-            Some(TypeSpec::float()),
-        ),
-        (
-            call_with("SIN", vec![integer(0)]),
-            Some(TypeSpec::float()),
-        ),
-        (
-            call_with("CHAR_LENGTH", vec![string("a")]),
-            Some(TypeSpec::integer()),
-        ),
+        (call_with("MOD", vec![integer(7), float(2.0)]), Some(TypeSpec::float())),
+        (call_with("SQRT", vec![integer(4)]), Some(TypeSpec::float())),
+        (call_with("SIN", vec![integer(0)]), Some(TypeSpec::float())),
+        (call_with("CHAR_LENGTH", vec![string("a")]), Some(TypeSpec::integer())),
         (
             call_with("BYTE_LENGTH", vec![variable("bytes")]),
             Some(TypeSpec::integer()),
@@ -472,10 +426,7 @@ fn return_types_follow_registry_rules() {
             call_with("TRIM", vec![string("x"), string("xa")]),
             Some(TypeSpec::string()),
         ),
-        (
-            call_with("SIZE", vec![variable("list")]),
-            Some(TypeSpec::integer()),
-        ),
+        (call_with("SIZE", vec![variable("list")]), Some(TypeSpec::integer())),
         (
             call_with("ELEMENTS", vec![variable("path")]),
             Some(list_type(TypeSpec::Any)),
@@ -488,55 +439,30 @@ fn return_types_follow_registry_rules() {
             call_with("COLLECT_LIST", vec![string("a")]),
             Some(list_type(TypeSpec::string())),
         ),
-        (
-            call_with("AVG", vec![integer(1)]),
-            Some(TypeSpec::float()),
-        ),
-        (
-            call_with("AVG", vec![duration.clone()]),
-            Some(TypeSpec::duration()),
-        ),
+        (call_with("AVG", vec![integer(1)]), Some(TypeSpec::float())),
+        (call_with("AVG", vec![duration.clone()]), Some(TypeSpec::duration())),
         (call_with("SUM", vec![integer(1)]), Some(TypeSpec::integer())),
-        (
-            call_with("SUM", vec![variable("untyped")]),
-            Some(TypeSpec::Any),
-        ),
+        (call_with("SUM", vec![variable("untyped")]), Some(TypeSpec::Any)),
         (
             call_with("PERCENTILE_CONT", vec![integer(1), float(0.5)]),
             Some(TypeSpec::float()),
         ),
-        (
-            call_with("STDDEV_POP", vec![integer(1)]),
-            Some(TypeSpec::float()),
-        ),
+        (call_with("STDDEV_POP", vec![integer(1)]), Some(TypeSpec::float())),
         (call_with("DATE", vec![]), Some(TypeSpec::Date)),
-        (
-            call_with("ZONED_TIME", vec![]),
-            Some(TypeSpec::ZonedTime),
-        ),
-        (
-            call_with("LOCAL_DATETIME", vec![]),
-            Some(TypeSpec::LocalDateTime),
-        ),
-        (
-            call_with("ZONED_DATETIME", vec![]),
-            Some(TypeSpec::ZonedDateTime),
-        ),
+        (call_with("ZONED_TIME", vec![]), Some(TypeSpec::ZonedTime)),
+        (call_with("LOCAL_DATETIME", vec![]), Some(TypeSpec::LocalDateTime)),
+        (call_with("ZONED_DATETIME", vec![]), Some(TypeSpec::ZonedDateTime)),
         (
             call_with(
                 "DURATION_BETWEEN",
                 vec![variable("when"), variable("when"), string("YEAR TO MONTH")],
             ),
-            Some(TypeSpec::Duration { qualifier: Some(DurationQualifier::YearToMonth) }),
+            Some(TypeSpec::Duration {
+                qualifier: Some(DurationQualifier::YearToMonth),
+            }),
         ),
-        (
-            call_with("ELEMENT_ID", vec![variable("n")]),
-            Some(TypeSpec::string()),
-        ),
-        (
-            call_with("IS_DIRECTED", vec![variable("e")]),
-            Some(TypeSpec::Boolean),
-        ),
+        (call_with("ELEMENT_ID", vec![variable("n")]), Some(TypeSpec::string())),
+        (call_with("IS_DIRECTED", vec![variable("e")]), Some(TypeSpec::Boolean)),
         (
             call_with("COALESCE", vec![integer(1), integer(2)]),
             Some(TypeSpec::integer()),
@@ -546,20 +472,14 @@ fn return_types_follow_registry_rules() {
             Some(TypeSpec::float()),
         ),
         (
-            call_with(
-                "COALESCE",
-                vec![Expression::Literal(Literal::Null), string("a")],
-            ),
+            call_with("COALESCE", vec![Expression::Literal(Literal::Null), string("a")]),
             Some(TypeSpec::string()),
         ),
         (
             call_with("NULLIF", vec![string("a"), string("b")]),
             Some(TypeSpec::string()),
         ),
-        (
-            call_with("SESSION_USER", vec![]),
-            Some(TypeSpec::string()),
-        ),
+        (call_with("SESSION_USER", vec![]), Some(TypeSpec::string())),
     ];
 
     for (call, expected) in cases {
@@ -589,13 +509,8 @@ fn grammar_rules(grammar: &str) -> HashMap<String, String> {
         }
         let trimmed = line.trim();
         if !trimmed.is_empty()
-            && trimmed
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_lowercase())
-            && trimmed
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && trimmed.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+            && trimmed.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         {
             current = Some((trimmed.to_string(), String::new()));
         }
@@ -638,8 +553,8 @@ fn rule_symbols(body: &str) -> (Vec<String>, Vec<String>) {
 #[test]
 fn registry_covers_every_grammar_builtin() {
     let grammar_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/GQL.g4");
-    let grammar = fs::read_to_string(&grammar_path)
-        .unwrap_or_else(|error| panic!("cannot read {}: {error}", grammar_path.display()));
+    let grammar =
+        fs::read_to_string(&grammar_path).unwrap_or_else(|error| panic!("cannot read {}: {error}", grammar_path.display()));
     let rules = grammar_rules(&grammar);
 
     // Grammar rules whose alternatives are built as function calls.
@@ -692,18 +607,10 @@ fn registry_covers_every_grammar_builtin() {
         "dynamicParameterSpecification",
         "userDefinedFunction",
     ]
-        .into_iter()
-        .collect();
+    .into_iter()
+    .collect();
     // Punctuation and keywords that only shape a function form.
-    let structural_tokens: HashSet<&str> = [
-        "LEFT_PAREN",
-        "RIGHT_PAREN",
-        "COMMA",
-        "ASTERISK",
-        "IS",
-        "NOT",
-        "OF",
-    ]
+    let structural_tokens: HashSet<&str> = ["LEFT_PAREN", "RIGHT_PAREN", "COMMA", "ASTERISK", "IS", "NOT", "OF"]
         .into_iter()
         .collect();
 
@@ -746,8 +653,8 @@ fn registry_covers_every_grammar_builtin() {
 #[test]
 fn builtin_function_documentation_lists_every_entry() {
     let docs_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/builtin_functions.md");
-    let docs = fs::read_to_string(&docs_path)
-        .unwrap_or_else(|error| panic!("cannot read {}: {error}", docs_path.display()));
+    let docs =
+        fs::read_to_string(&docs_path).unwrap_or_else(|error| panic!("cannot read {}: {error}", docs_path.display()));
     for entry in BUILTIN_FUNCTIONS {
         assert!(
             docs.contains(&format!("| `{}` |", entry.name)),

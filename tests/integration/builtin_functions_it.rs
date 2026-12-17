@@ -53,27 +53,12 @@ mod builtin_function_tests {
     #[test]
     fn known_argument_types_are_checked_per_family() {
         assert_rejected(&[
-            (
-                "RETURN FLOOR('a')",
-                "FLOOR requires a numeric argument, got STRING",
-            ),
+            ("RETURN FLOOR('a')", "FLOOR requires a numeric argument, got STRING"),
             ("RETURN SQRT(TRUE)", "SQRT requires a numeric argument"),
-            (
-                "RETURN POWER(2, 'x')",
-                "POWER argument 2 requires a numeric argument",
-            ),
-            (
-                "RETURN ABS('a')",
-                "ABS requires a numeric or duration argument",
-            ),
-            (
-                "RETURN UPPER(1)",
-                "UPPER requires a string-like argument, got INTEGER",
-            ),
-            (
-                "RETURN CHAR_LENGTH(1)",
-                "CHAR_LENGTH requires a string-like argument",
-            ),
+            ("RETURN POWER(2, 'x')", "POWER argument 2 requires a numeric argument"),
+            ("RETURN ABS('a')", "ABS requires a numeric or duration argument"),
+            ("RETURN UPPER(1)", "UPPER requires a string-like argument, got INTEGER"),
+            ("RETURN CHAR_LENGTH(1)", "CHAR_LENGTH requires a string-like argument"),
             (
                 "RETURN BYTE_LENGTH('abc')",
                 "BYTE_LENGTH requires a byte string argument",
@@ -108,10 +93,7 @@ mod builtin_function_tests {
                 "TRIM argument 2 requires a non-negative integer",
             ),
             ("RETURN ELEMENTS(1)", "ELEMENTS requires a path argument"),
-            (
-                "RETURN PATH_LENGTH('p')",
-                "PATH_LENGTH requires a path argument",
-            ),
+            ("RETURN PATH_LENGTH('p')", "PATH_LENGTH requires a path argument"),
             (
                 "RETURN DURATION_BETWEEN(CURRENT_DATE, 1)",
                 "DURATION_BETWEEN requires temporal-compatible arguments",
@@ -203,10 +185,7 @@ mod builtin_function_tests {
         ]);
         assert_rejected(&[
             ("MATCH (a) RETURN ELEMENT_ID(z)", "Unknown variable 'z'"),
-            (
-                "MATCH (a) RETURN ALL_DIFFERENT(a, z)",
-                "Unknown variable 'z'",
-            ),
+            ("MATCH (a) RETURN ALL_DIFFERENT(a, z)", "Unknown variable 'z'"),
         ]);
     }
 
@@ -220,17 +199,12 @@ mod builtin_function_tests {
         ]);
         assert_rejected(&[
             ("RETURN myFunction(missing)", "Unknown variable 'missing'"),
-            (
-                "RETURN ns.helper(FLOOR(missing))",
-                "Unknown variable 'missing'",
-            ),
+            ("RETURN ns.helper(FLOOR(missing))", "Unknown variable 'missing'"),
         ]);
     }
 
     #[test]
     fn duration_between_qualifier_is_validated() {
-        assert_accepted(&[
-            "RETURN DURATION_BETWEEN(CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) YEAR TO MONTH",
-        ]);
+        assert_accepted(&["RETURN DURATION_BETWEEN(CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) YEAR TO MONTH"]);
     }
 }

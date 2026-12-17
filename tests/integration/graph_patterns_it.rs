@@ -38,10 +38,7 @@ fn test_path_quantifier_exact_maps_to_exact_quantifier() {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = pattern
-        .patterns
-        .first()
-        .expect("pattern should exist");
+    let pattern = pattern.patterns.first().expect("pattern should exist");
 
     let edge = pattern
         .elements
@@ -71,10 +68,7 @@ fn test_path_quantifier_at_least_maps_to_at_least_quantifier() {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = pattern
-        .patterns
-        .first()
-        .expect("pattern should exist");
+    let pattern = pattern.patterns.first().expect("pattern should exist");
 
     let edge = pattern
         .elements
@@ -104,10 +98,7 @@ fn test_path_quantifier_at_most_maps_to_at_most_quantifier() {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = pattern
-        .patterns
-        .first()
-        .expect("pattern should exist");
+    let pattern = pattern.patterns.first().expect("pattern should exist");
 
     let edge = pattern
         .elements
@@ -137,10 +128,7 @@ fn test_path_quantifier_plus_maps_to_at_least_one() {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = pattern
-        .patterns
-        .first()
-        .expect("pattern should exist");
+    let pattern = pattern.patterns.first().expect("pattern should exist");
 
     let edge = pattern
         .elements
@@ -170,10 +158,7 @@ fn test_path_quantifier_star_maps_to_unbounded_range() {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = pattern
-        .patterns
-        .first()
-        .expect("pattern should exist");
+    let pattern = pattern.patterns.first().expect("pattern should exist");
 
     let edge = pattern
         .elements
@@ -184,10 +169,7 @@ fn test_path_quantifier_star_maps_to_unbounded_range() {
         })
         .expect("edge should exist");
 
-    assert!(matches!(
-        edge.quantifier,
-        Some(PathQuantifier::AtLeast(0))
-    ));
+    assert!(matches!(edge.quantifier, Some(PathQuantifier::AtLeast(0))));
 }
 
 #[test]
@@ -206,10 +188,7 @@ fn test_path_quantifier_bounded_range_maps_to_range_quantifier() {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = pattern
-        .patterns
-        .first()
-        .expect("pattern should exist");
+    let pattern = pattern.patterns.first().expect("pattern should exist");
 
     let edge = pattern
         .elements
@@ -245,7 +224,9 @@ fn parenthesized_quantifiers_apply_to_the_complete_operand() {
             panic!("expected one quantified operand");
         };
         assert_eq!(path.quantifier, expected);
-        let PatternElement::Group(group) = path.operand.as_ref() else { panic!("expected a group") };
+        let PatternElement::Group(group) = path.operand.as_ref() else {
+            panic!("expected a group")
+        };
         let [_, PatternElement::Edge(first), _, PatternElement::Edge(last), _] = group.pattern.elements.as_slice() else {
             panic!("expected two edges inside the group");
         };
@@ -266,21 +247,30 @@ fn node_primary_quantifier_is_preserved() {
 
 #[test]
 fn group_preserves_local_mode_predicate_and_nested_alternation() {
-    let ast = gql_rs::analyze(
-        "MATCH ((s = TRAIL (a)-[e]->(b) WHERE a.active) |+| ((c)-[f]->(d) | (x)-[g]->(y))){2} RETURN a",
-    ).unwrap();
+    let ast =
+        gql_rs::analyze("MATCH ((s = TRAIL (a)-[e]->(b) WHERE a.active) |+| ((c)-[f]->(d) | (x)-[g]->(y))){2} RETURN a")
+            .unwrap();
     let [PatternElement::Quantified(path)] = match_payload(&ast).patterns[0].elements.as_slice() else {
         panic!("expected a quantified group");
     };
-    let PatternElement::Group(group) = path.operand.as_ref() else { panic!("expected a group") };
+    let PatternElement::Group(group) = path.operand.as_ref() else {
+        panic!("expected a group")
+    };
     let alternatives = group.pattern.alternation.as_ref().unwrap();
     assert_eq!(alternatives.operator, PathAlternationOperator::MultisetAlternation);
-    let [PatternElement::Group(first)] = alternatives.alternatives[0].as_slice() else { panic!("expected named subpath") };
+    let [PatternElement::Group(first)] = alternatives.alternatives[0].as_slice() else {
+        panic!("expected named subpath")
+    };
     assert_eq!(first.pattern.variable.as_deref(), Some("s"));
     assert_eq!(first.pattern.path_mode, Some(PathMode::Trail));
     assert!(first.where_clause.is_some());
-    let [PatternElement::Group(second)] = alternatives.alternatives[1].as_slice() else { panic!("expected nested union") };
-    assert_eq!(second.pattern.alternation.as_ref().unwrap().operator, PathAlternationOperator::Union);
+    let [PatternElement::Group(second)] = alternatives.alternatives[1].as_slice() else {
+        panic!("expected nested union")
+    };
+    assert_eq!(
+        second.pattern.alternation.as_ref().unwrap().operator,
+        PathAlternationOperator::Union
+    );
 }
 
 #[test]
@@ -291,13 +281,17 @@ fn graph_match_mode_keep_and_yield_have_separate_roles() {
     ] {
         let ast = gql_rs::analyze(&format!(
             "MATCH {source} p = TRAIL (a)-[e]->(b) KEEP ANY 2 WHERE b.active YIELD p RETURN p",
-        )).unwrap();
+        ))
+        .unwrap();
         let payload = match_payload(&ast);
         assert_eq!(payload.match_mode, Some(mode));
         assert_eq!(payload.patterns[0].path_mode, Some(PathMode::Trail));
-        assert_eq!(payload.keep.as_ref().unwrap().path_search, Some(PathSearch::CountedAnyPaths {
-            count: PathCount::Literal(2),
-        }));
+        assert_eq!(
+            payload.keep.as_ref().unwrap().path_search,
+            Some(PathSearch::CountedAnyPaths {
+                count: PathCount::Literal(2),
+            })
+        );
         assert_eq!(payload.yield_items.as_ref().unwrap()[0].variable, "p");
     }
 }
@@ -307,11 +301,23 @@ fn graph_pattern_yield_limits_exports_after_predicates() {
     assert!(gql_rs::analyze("LET prior = 1 MATCH (a)-[e]->(b) WHERE b.active YIELD a RETURN a, prior").is_ok());
     for (source, expected) in [
         ("MATCH (a)-[e]->(b) YIELD a RETURN b", "Unknown variable"),
-        ("MATCH (a)-[e]->(b) YIELD missing RETURN a", "Unknown graph pattern YIELD variable"),
-        ("MATCH (a)-[e]->(b) YIELD a, a RETURN a", "Duplicate graph pattern YIELD variable"),
+        (
+            "MATCH (a)-[e]->(b) YIELD missing RETURN a",
+            "Unknown graph pattern YIELD variable",
+        ),
+        (
+            "MATCH (a)-[e]->(b) YIELD a, a RETURN a",
+            "Duplicate graph pattern YIELD variable",
+        ),
         ("MATCH ((a)-[e]->(b) WHERE missing.active) RETURN a", "Unknown variable"),
-        ("MATCH p = ((a)-[e]->(b) WHERE p IS NOT NULL) RETURN a", "Unknown variable"),
-        ("LET prior = 1 MATCH (a) YIELD prior RETURN a", "Unknown graph pattern YIELD variable"),
+        (
+            "MATCH p = ((a)-[e]->(b) WHERE p IS NOT NULL) RETURN a",
+            "Unknown variable",
+        ),
+        (
+            "LET prior = 1 MATCH (a) YIELD prior RETURN a",
+            "Unknown graph pattern YIELD variable",
+        ),
     ] {
         let error = gql_rs::analyze(source).expect_err(source);
         assert!(error.to_string().contains(expected), "{source}: {error}");
@@ -322,7 +328,10 @@ fn graph_pattern_yield_limits_exports_after_predicates() {
 fn subpath_markers_and_sibling_alternatives_are_out_of_scope() {
     for (source, expected) in [
         ("MATCH (s = (a)-[e]->(b)) YIELD s RETURN s", "subpath"),
-        ("MATCH (s = (a)-[e]->(b) WHERE s IS NOT NULL) RETURN a", "Unknown variable"),
+        (
+            "MATCH (s = (a)-[e]->(b) WHERE s IS NOT NULL) RETURN a",
+            "Unknown variable",
+        ),
         ("MATCH (s = (a)-[e]->(b)) RETURN s", "Unknown variable"),
         ("MATCH ((a WHERE b.active) | (b)) RETURN a", "Unknown variable"),
     ] {
@@ -345,13 +354,31 @@ fn match_modes_and_keep_constrain_every_path() {
     }
 
     for (source, expected) in [
-        ("MATCH REPEATABLE ELEMENTS TRAIL (a)-[e]->+(b), (b)-[f]->+(c) RETURN a", "unbounded REPEATABLE ELEMENTS"),
-        ("MATCH REPEATABLE ELEMENTS ((a)-[e]->(b))* KEEP ALL WALK RETURN a", "unbounded REPEATABLE ELEMENTS"),
+        (
+            "MATCH REPEATABLE ELEMENTS TRAIL (a)-[e]->+(b), (b)-[f]->+(c) RETURN a",
+            "unbounded REPEATABLE ELEMENTS",
+        ),
+        (
+            "MATCH REPEATABLE ELEMENTS ((a)-[e]->(b))* KEEP ALL WALK RETURN a",
+            "unbounded REPEATABLE ELEMENTS",
+        ),
         ("MATCH (a), p = TRAIL (b) KEEP ACYCLIC RETURN p", "KEEP path mode"),
-        ("MATCH (a), p = ANY (b) KEEP ALL RETURN p", "KEEP cannot be combined with a path search prefix"),
-        ("MATCH ANY (a) KEEP TRAIL RETURN a", "KEEP cannot be combined with a path search prefix"),
-        ("MATCH (a), (b)-[e]->(b) KEEP ACYCLIC RETURN a", "forbids repeating node"),
-        ("MATCH ACYCLIC ((a)-[e]->(b)-[f]->(a)) RETURN a", "forbids repeating node"),
+        (
+            "MATCH (a), p = ANY (b) KEEP ALL RETURN p",
+            "KEEP cannot be combined with a path search prefix",
+        ),
+        (
+            "MATCH ANY (a) KEEP TRAIL RETURN a",
+            "KEEP cannot be combined with a path search prefix",
+        ),
+        (
+            "MATCH (a), (b)-[e]->(b) KEEP ACYCLIC RETURN a",
+            "forbids repeating node",
+        ),
+        (
+            "MATCH ACYCLIC ((a)-[e]->(b)-[f]->(a)) RETURN a",
+            "forbids repeating node",
+        ),
         ("MATCH ACYCLIC (WALK (a)-[e]->(a)) RETURN a", "forbids repeating node"),
         ("MATCH WALK (ACYCLIC (a)-[e]->(a)) RETURN a", "forbids repeating node"),
     ] {
@@ -375,10 +402,19 @@ fn graph_pattern_alternatives_and_groups_preserve_binding_types() {
     }
     for (source, expected) in [
         ("MATCH ((a) | ()-[a]->()) RETURN a", "Conflicting declaration"),
-        ("MATCH ((a)-[e]->(b) | (a)-[e]->{1,2}(c)) RETURN e", "Conflicting declaration"),
+        (
+            "MATCH ((a)-[e]->(b) | (a)-[e]->{1,2}(c)) RETURN e",
+            "Conflicting declaration",
+        ),
         ("MATCH ((a) | (b))-(a) RETURN a", "Conflicting declaration"),
-        ("MATCH ((a)-[e]->{1,2}(b)){2} RETURN a", "cannot contain another repetition"),
-        ("MATCH ((a)-[e]->(b) | (c)){2} RETURN a", "contain an edge in every alternative"),
+        (
+            "MATCH ((a)-[e]->{1,2}(b)){2} RETURN a",
+            "cannot contain another repetition",
+        ),
+        (
+            "MATCH ((a)-[e]->(b) | (c)){2} RETURN a",
+            "contain an edge in every alternative",
+        ),
         ("MATCH (a){2} RETURN a", "contain an edge in every alternative"),
         ("MATCH (a)-[e]->{1,3}(b) YIELD e RETURN ELEMENT_ID(e)", "ELEMENT_ID"),
         ("MATCH (a)-[e]->{1,3}(b) YIELD e SET e.active = TRUE FINISH", "SET"),
@@ -397,7 +433,9 @@ fn graph_yield_aliases_are_syntax_errors_and_duplicate_has_item_span() {
         Err(GqlError::Parse { .. })
     ));
     let error = gql_rs::analyze("MATCH (a) YIELD a,\n a RETURN a").unwrap_err();
-    let GqlError::Validation { context, .. } = error else { panic!("{error}") };
+    let GqlError::Validation { context, .. } = error else {
+        panic!("{error}")
+    };
     let span = context.span.unwrap();
     assert_eq!((span.start_line, span.start_col, span.end_col), (2, 1, 2));
 }
@@ -456,9 +494,13 @@ fn simplified_expression(ast: &QueryAST) -> &SimplifiedPathExpression {
 fn simplified_conjunction_preserves_negation_and_direction() {
     use SimplifiedPathExpression::*;
     let ast = gql_rs::analyze("MATCH -/ Person & !Employee /-> RETURN 1").unwrap();
-    let Conjunction { left, right, .. } = simplified_expression(&ast) else { panic!("expected conjunction") };
+    let Conjunction { left, right, .. } = simplified_expression(&ast) else {
+        panic!("expected conjunction")
+    };
     assert!(matches!(left.as_ref(), Edge { label, .. } if label == "Person"));
-    let Negated { operand, .. } = right.as_ref() else { panic!("expected negation") };
+    let Negated { operand, .. } = right.as_ref() else {
+        panic!("expected negation")
+    };
     assert!(matches!(operand.as_ref(), Edge { label, .. } if label == "Employee"));
 }
 
@@ -466,25 +508,46 @@ fn simplified_conjunction_preserves_negation_and_direction() {
 fn simplified_group_retains_union_under_its_quantifier() {
     use SimplifiedPathExpression::*;
     let ast = gql_rs::analyze("MATCH -/ (Person|Employee)+ /-> RETURN 1").unwrap();
-    let Quantified { operand, quantifier: PathQuantifier::AtLeast(1), .. } = simplified_expression(&ast) else {
+    let Quantified {
+        operand,
+        quantifier: PathQuantifier::AtLeast(1),
+        ..
+    } = simplified_expression(&ast)
+    else {
         panic!("expected quantified simplified operand");
     };
-    let Group { expression, .. } = operand.as_ref() else { panic!("expected simplified group") };
-    assert!(matches!(expression.as_ref(), Alternation { operator: PathAlternationOperator::Union, operands, .. }
-        if operands.len() == 2));
+    let Group { expression, .. } = operand.as_ref() else {
+        panic!("expected simplified group")
+    };
+    assert!(
+        matches!(expression.as_ref(), Alternation { operator: PathAlternationOperator::Union, operands, .. }
+        if operands.len() == 2)
+    );
 }
 
 #[test]
 fn simplified_multihop_alternation_retains_branch_pairs() {
     use SimplifiedPathExpression::*;
-    for (operator, expected) in [("|", PathAlternationOperator::Union), ("|+|", PathAlternationOperator::MultisetAlternation)] {
-        let ast = gql_rs::analyze(&format!("MATCH -/ Person Employee {operator} Customer Supplier /-> RETURN 1")).unwrap();
-        let Alternation { operator, operands, .. } = simplified_expression(&ast) else { panic!("expected alternation") };
+    for (operator, expected) in [
+        ("|", PathAlternationOperator::Union),
+        ("|+|", PathAlternationOperator::MultisetAlternation),
+    ] {
+        let ast = gql_rs::analyze(&format!(
+            "MATCH -/ Person Employee {operator} Customer Supplier /-> RETURN 1"
+        ))
+        .unwrap();
+        let Alternation { operator, operands, .. } = simplified_expression(&ast) else {
+            panic!("expected alternation")
+        };
         assert_eq!(*operator, expected);
         for (operand, labels) in operands.iter().zip([["Person", "Employee"], ["Customer", "Supplier"]]) {
-            let Concatenation { operands: edges, .. } = operand else { panic!("expected a two-hop operand") };
-            assert!(matches!(&edges[..], [Edge { label: first, .. }, Edge { label: last, .. }]
-                if first == labels[0] && last == labels[1]));
+            let Concatenation { operands: edges, .. } = operand else {
+                panic!("expected a two-hop operand")
+            };
+            assert!(
+                matches!(&edges[..], [Edge { label: first, .. }, Edge { label: last, .. }]
+                if first == labels[0] && last == labels[1])
+            );
         }
     }
 }
@@ -570,7 +633,9 @@ fn test_exists_optional_block_preserves_all_nested_matches() {
         panic!("expected basic query statement");
     };
 
-    let Some(QueryClause::Match(MatchClause::Required { pattern, .. })) = query.pipeline.first() else { panic!("expected MATCH") };
+    let Some(QueryClause::Match(MatchClause::Required { pattern, .. })) = query.pipeline.first() else {
+        panic!("expected MATCH")
+    };
     let filter_clause = pattern.where_clause.as_ref().expect("expected MATCH predicate");
 
     let Expression::Subquery(subquery_expr) = &filter_clause.condition else {
@@ -585,7 +650,10 @@ fn test_exists_optional_block_preserves_all_nested_matches() {
     let [QueryClause::Match(MatchClause::Optional { matches, .. })] = exists_query.pipeline.as_slice() else {
         panic!("expected one optional block");
     };
-    assert!(matches!(matches.as_slice(), [MatchClause::Required { .. }, MatchClause::Required { .. }]));
+    assert!(matches!(
+        matches.as_slice(),
+        [MatchClause::Required { .. }, MatchClause::Required { .. }]
+    ));
 }
 
 #[test]
@@ -604,10 +672,7 @@ fn test_path_pattern_union_sets_alternation_metadata() {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = pattern
-        .patterns
-        .first()
-        .expect("pattern should exist");
+    let pattern = pattern.patterns.first().expect("pattern should exist");
 
     let alternation = pattern.alternation.as_ref().expect("expected alternation metadata");
 
@@ -631,10 +696,7 @@ fn test_path_pattern_multiset_sets_alternation_metadata() {
         panic!("expected MATCH as first pipeline step");
     };
 
-    let pattern = pattern
-        .patterns
-        .first()
-        .expect("pattern should exist");
+    let pattern = pattern.patterns.first().expect("pattern should exist");
 
     let alternation = pattern.alternation.as_ref().expect("expected alternation metadata");
 
@@ -656,12 +718,8 @@ fn basic_pipeline(query: &str) -> Vec<QueryClause> {
 
 #[test]
 fn optional_match_block_is_one_pipeline_step() {
-    let block = basic_pipeline(
-        "MATCH (a) OPTIONAL { MATCH (a)-[r]->(b) MATCH (b)-[s]->(c) } RETURN a, b, c",
-    );
-    let separate = basic_pipeline(
-        "MATCH (a) OPTIONAL MATCH (a)-[r]->(b) OPTIONAL MATCH (b)-[s]->(c) RETURN a, b, c",
-    );
+    let block = basic_pipeline("MATCH (a) OPTIONAL { MATCH (a)-[r]->(b) MATCH (b)-[s]->(c) } RETURN a, b, c");
+    let separate = basic_pipeline("MATCH (a) OPTIONAL MATCH (a)-[r]->(b) OPTIONAL MATCH (b)-[s]->(c) RETURN a, b, c");
     assert!(matches!(block.as_slice(), [
         QueryClause::Match(MatchClause::Required { .. }),
         QueryClause::Match(MatchClause::Optional { matches, .. }),
@@ -719,32 +777,39 @@ fn optional_block_validates_predicates_and_yield_in_order() {
 
     for (query, name) in [
         ("OPTIONAL { MATCH (b) WHERE c.active MATCH (c) } RETURN b", "c"),
-        ("OPTIONAL { MATCH (b)-[r]->(c) YIELD b MATCH (b) WHERE r.active } RETURN b", "r"),
+        (
+            "OPTIONAL { MATCH (b)-[r]->(c) YIELD b MATCH (b) WHERE r.active } RETURN b",
+            "r",
+        ),
         ("OPTIONAL { MATCH (b)-[r]->(c) YIELD b MATCH (b) } RETURN c", "c"),
     ] {
         let error = gql_rs::analyze(query).expect_err(query);
         assert!(matches!(error, GqlError::Validation { .. }), "{query}: {error}");
-        assert!(error.to_string().contains(&format!("Unknown variable '{name}'")), "{query}: {error}");
+        assert!(
+            error.to_string().contains(&format!("Unknown variable '{name}'")),
+            "{query}: {error}"
+        );
     }
 }
 
 #[test]
 fn optional_match_keeps_its_where_clause_inside_the_match() {
-    let pipeline = basic_pipeline(
-        "MATCH (n) WHERE n.name = 'a' OPTIONAL MATCH (n)-[r]-(m) WHERE m.name = 'b' RETURN n, r, m",
-    );
+    let pipeline =
+        basic_pipeline("MATCH (n) WHERE n.name = 'a' OPTIONAL MATCH (n)-[r]-(m) WHERE m.name = 'b' RETURN n, r, m");
 
     let [
         QueryClause::Match(MatchClause::Required { pattern: mandatory, .. }),
         QueryClause::Match(MatchClause::Optional { matches, .. }),
-    ] = pipeline.as_slice() else {
+    ] = pipeline.as_slice()
+    else {
         panic!("expected MATCH and OPTIONAL MATCH, got {pipeline:?}");
     };
     assert!(mandatory.where_clause.is_some());
     let [MatchClause::Required { pattern, .. }] = matches.as_slice() else {
         panic!("expected a block of one");
     };
-    let where_clause = pattern.where_clause
+    let where_clause = pattern
+        .where_clause
         .as_ref()
         .expect("OPTIONAL MATCH must keep its WHERE clause");
     assert!(matches!(where_clause.condition, Expression::Binary(_)));

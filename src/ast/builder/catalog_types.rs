@@ -30,21 +30,32 @@ impl GQLAstBuilder {
             cst.graphTypeSpecificationBody().and_then(|body| body.elementTypeList()),
             "graph type element list",
         )?;
-        let element_type_specifications = list.elementTypeSpecification_all().iter().map(|element| {
-            if let Some(node) = element.nodeTypeSpecification() {
-                Self::build_catalog_node_type(&node).map(ElementTypeSpecification::Node)
-            } else if let Some(edge) = element.edgeTypeSpecification() {
-                Self::build_catalog_edge_type(&edge).map(ElementTypeSpecification::Edge)
-            } else {
-                Self::parse_error("Unsupported graph type element")
-            }
-        }).collect::<GqlResult<Vec<_>>>()?;
-        Ok(NestedGraphTypeSpecification { element_type_specifications, span: Self::extract_span(cst) })
+        let element_type_specifications = list
+            .elementTypeSpecification_all()
+            .iter()
+            .map(|element| {
+                if let Some(node) = element.nodeTypeSpecification() {
+                    Self::build_catalog_node_type(&node).map(ElementTypeSpecification::Node)
+                } else if let Some(edge) = element.edgeTypeSpecification() {
+                    Self::build_catalog_edge_type(&edge).map(ElementTypeSpecification::Edge)
+                } else {
+                    Self::parse_error("Unsupported graph type element")
+                }
+            })
+            .collect::<GqlResult<Vec<_>>>()?;
+        Ok(NestedGraphTypeSpecification {
+            element_type_specifications,
+            span: Self::extract_span(cst),
+        })
     }
 
     fn build_catalog_node_type(cst: &NodeTypeSpecificationContextAll) -> GqlResult<NodeTypeSpecification> {
         let (name, alias, filler) = if let Some(pattern) = cst.nodeTypePattern() {
-            (pattern.nodeTypeName(), pattern.localNodeTypeAlias(), pattern.nodeTypeFiller())
+            (
+                pattern.nodeTypeName(),
+                pattern.localNodeTypeAlias(),
+                pattern.nodeTypeFiller(),
+            )
         } else if let Some(phrase) = cst.nodeTypePhrase() {
             let body = Self::required(phrase.nodeTypePhraseFiller(), "node type phrase")?;
             (body.nodeTypeName(), phrase.localNodeTypeAlias(), body.nodeTypeFiller())
@@ -63,7 +74,14 @@ impl GQLAstBuilder {
     fn build_catalog_edge_type(cst: &EdgeTypeSpecificationContextAll) -> GqlResult<EdgeTypeSpecification> {
         let (name, kind, filler, direction, source, destination) = if let Some(pattern) = cst.edgeTypePattern() {
             let (filler, direction, source, destination) = Self::build_catalog_edge_pattern(&pattern)?;
-            (pattern.edgeTypeName(), pattern.edgeKind(), Some(filler), direction, source, destination)
+            (
+                pattern.edgeTypeName(),
+                pattern.edgeKind(),
+                Some(filler),
+                direction,
+                source,
+                destination,
+            )
         } else if let Some(phrase) = cst.edgeTypePhrase() {
             let body = Self::required(phrase.edgeTypePhraseFiller(), "edge type phrase")?;
             let kind = Self::required(phrase.edgeKind(), "edge kind")?;
@@ -72,7 +90,14 @@ impl GQLAstBuilder {
                 "CONNECTING endpoint pair",
             )?;
             let (direction, source, destination) = Self::build_catalog_endpoint_pair(&pair, &kind)?;
-            (body.edgeTypeName(), Some(kind), body.edgeTypeFiller(), direction, source, destination)
+            (
+                body.edgeTypeName(),
+                Some(kind),
+                body.edgeTypeFiller(),
+                direction,
+                source,
+                destination,
+            )
         } else {
             return Self::parse_error("Unsupported catalog edge type");
         };
@@ -101,24 +126,35 @@ impl GQLAstBuilder {
 
     fn build_catalog_edge_pattern<'input>(
         pattern: &EdgeTypePatternContextAll<'input>,
-    ) -> GqlResult<(Rc<EdgeTypeFillerContextAll<'input>>, EdgeTypeDirection, EdgeTypeEndpoint, EdgeTypeEndpoint)> {
+    ) -> GqlResult<(
+        Rc<EdgeTypeFillerContextAll<'input>>,
+        EdgeTypeDirection,
+        EdgeTypeEndpoint,
+        EdgeTypeEndpoint,
+    )> {
         use EdgeTypeDirection::*;
         let (filler, direction, source, destination) = if let Some(undirected) = pattern.edgeTypePatternUndirected() {
             (
                 undirected.arcTypeUndirected().and_then(|arc| arc.edgeTypeFiller()),
-                Undirected, undirected.sourceNodeTypeReference(), undirected.destinationNodeTypeReference(),
+                Undirected,
+                undirected.sourceNodeTypeReference(),
+                undirected.destinationNodeTypeReference(),
             )
         } else {
             let directed = Self::required(pattern.edgeTypePatternDirected(), "directed edge type pattern")?;
             if let Some(right) = directed.edgeTypePatternPointingRight() {
                 (
                     right.arcTypePointingRight().and_then(|arc| arc.edgeTypeFiller()),
-                    PointingRight, right.sourceNodeTypeReference(), right.destinationNodeTypeReference(),
+                    PointingRight,
+                    right.sourceNodeTypeReference(),
+                    right.destinationNodeTypeReference(),
                 )
             } else if let Some(left) = directed.edgeTypePatternPointingLeft() {
                 (
                     left.arcTypePointingLeft().and_then(|arc| arc.edgeTypeFiller()),
-                    PointingLeft, left.sourceNodeTypeReference(), left.destinationNodeTypeReference(),
+                    PointingLeft,
+                    left.sourceNodeTypeReference(),
+                    left.destinationNodeTypeReference(),
                 )
             } else {
                 return Self::parse_error("Unsupported directed edge type pattern");
@@ -149,9 +185,15 @@ impl GQLAstBuilder {
         span: Span,
     ) -> GqlResult<EdgeTypeEndpoint> {
         Ok(if let Some(alias) = alias {
-            EdgeTypeEndpoint::Alias { name: Self::identifier_text(&alias), span }
+            EdgeTypeEndpoint::Alias {
+                name: Self::identifier_text(&alias),
+                span,
+            }
         } else {
-            EdgeTypeEndpoint::Inline { filler: filler.map(Self::build_node_type_filler).transpose()?, span }
+            EdgeTypeEndpoint::Inline {
+                filler: filler.map(Self::build_node_type_filler).transpose()?,
+                span,
+            }
         })
     }
 
@@ -171,7 +213,11 @@ impl GQLAstBuilder {
                 };
                 (direction, right.sourceNodeTypeAlias(), right.destinationNodeTypeAlias())
             } else if let Some(left) = directed.endpointPairPointingLeft() {
-                (PointingLeft, left.sourceNodeTypeAlias(), left.destinationNodeTypeAlias())
+                (
+                    PointingLeft,
+                    left.sourceNodeTypeAlias(),
+                    left.destinationNodeTypeAlias(),
+                )
             } else {
                 return Self::parse_error("Unsupported directed CONNECTING pair");
             }
@@ -182,7 +228,11 @@ impl GQLAstBuilder {
             } else {
                 Undirected
             };
-            (direction, undirected.sourceNodeTypeAlias(), undirected.destinationNodeTypeAlias())
+            (
+                direction,
+                undirected.sourceNodeTypeAlias(),
+                undirected.destinationNodeTypeAlias(),
+            )
         } else {
             return Self::parse_error("Unsupported CONNECTING pair");
         };
@@ -203,35 +253,59 @@ impl GQLAstBuilder {
     }
 
     fn build_node_type_filler(filler: &NodeTypeFillerContextAll) -> GqlResult<ElementTypeFiller> {
-        let key_labels = filler.nodeTypeKeyLabelSet().map(|key| {
-            Self::build_catalog_label_set(key.labelSetPhrase().as_deref(), Self::extract_span(&*key))
-        }).transpose()?;
+        let key_labels = filler
+            .nodeTypeKeyLabelSet()
+            .map(|key| Self::build_catalog_label_set(key.labelSetPhrase().as_deref(), Self::extract_span(&*key)))
+            .transpose()?;
         let content = filler.nodeTypeImpliedContent();
-        let labels = content.as_ref().and_then(|body| body.nodeTypeLabelSet())
+        let labels = content
+            .as_ref()
+            .and_then(|body| body.nodeTypeLabelSet())
             .map(|labels| {
                 let phrase = Self::required(labels.labelSetPhrase(), "node label set")?;
                 Self::build_catalog_label_set(Some(&phrase), Self::extract_span(&*labels))
-            }).transpose()?;
-        let property_types = content.and_then(|body| body.nodeTypePropertyTypes())
+            })
+            .transpose()?;
+        let property_types = content
+            .and_then(|body| body.nodeTypePropertyTypes())
             .and_then(|properties| properties.propertyTypesSpecification())
-            .as_deref().map(Self::build_catalog_property_types).transpose()?;
-        Ok(ElementTypeFiller { key_labels, labels, property_types, span: Self::extract_span(filler) })
+            .as_deref()
+            .map(Self::build_catalog_property_types)
+            .transpose()?;
+        Ok(ElementTypeFiller {
+            key_labels,
+            labels,
+            property_types,
+            span: Self::extract_span(filler),
+        })
     }
 
     fn build_edge_type_filler(filler: &EdgeTypeFillerContextAll) -> GqlResult<ElementTypeFiller> {
-        let key_labels = filler.edgeTypeKeyLabelSet().map(|key| {
-            Self::build_catalog_label_set(key.labelSetPhrase().as_deref(), Self::extract_span(&*key))
-        }).transpose()?;
+        let key_labels = filler
+            .edgeTypeKeyLabelSet()
+            .map(|key| Self::build_catalog_label_set(key.labelSetPhrase().as_deref(), Self::extract_span(&*key)))
+            .transpose()?;
         let content = filler.edgeTypeImpliedContent();
-        let labels = content.as_ref().and_then(|body| body.edgeTypeLabelSet())
+        let labels = content
+            .as_ref()
+            .and_then(|body| body.edgeTypeLabelSet())
             .map(|labels| {
                 let phrase = Self::required(labels.labelSetPhrase(), "edge label set")?;
                 Self::build_catalog_label_set(Some(&phrase), Self::extract_span(&*labels))
-            }).transpose()?;
-        let property_types = content.and_then(|body| body.edgeTypePropertyTypes())
+            })
+            .transpose()?;
+        let property_types = content
+            .and_then(|body| body.edgeTypePropertyTypes())
             .and_then(|properties| properties.propertyTypesSpecification())
-            .as_deref().map(Self::build_catalog_property_types).transpose()?;
-        Ok(ElementTypeFiller { key_labels, labels, property_types, span: Self::extract_span(filler) })
+            .as_deref()
+            .map(Self::build_catalog_property_types)
+            .transpose()?;
+        Ok(ElementTypeFiller {
+            key_labels,
+            labels,
+            property_types,
+            span: Self::extract_span(filler),
+        })
     }
 
     fn build_catalog_label_set(phrase: Option<&LabelSetPhraseContextAll>, span: Span) -> GqlResult<CatalogLabelSet> {
@@ -241,10 +315,13 @@ impl GQLAstBuilder {
             } else {
                 Self::required(phrase.labelSetSpecification(), "catalog label set")?.labelName_all()
             };
-            labels.iter().map(|label| CatalogLabel {
-                name: Self::identifier_text(&label.get_text()),
-                span: Self::extract_span(&**label),
-            }).collect()
+            labels
+                .iter()
+                .map(|label| CatalogLabel {
+                    name: Self::identifier_text(&label.get_text()),
+                    span: Self::extract_span(&**label),
+                })
+                .collect()
         } else {
             Vec::new()
         };
@@ -252,28 +329,38 @@ impl GQLAstBuilder {
     }
 
     fn build_catalog_property_types(cst: &PropertyTypesSpecificationContextAll) -> GqlResult<PropertyTypesSpecification> {
-        let properties = cst.propertyTypeList().map(|list| {
-            list.propertyType_all().iter().map(|property| {
-                let name = Self::required(property.propertyName(), "property name")?;
-                let value_type = Self::required(
-                    property.propertyValueType().and_then(|value| value.valueType()),
-                    "property value type",
-                )?;
-                let marker = property.typed().map(|marker| {
-                    if marker.DOUBLE_COLON().is_some() {
-                        PropertyTypeMarker::DoubleColon
-                    } else {
-                        PropertyTypeMarker::Typed
-                    }
-                });
-                Ok(PropertyTypeSpecification {
-                    name: Self::identifier_text(&name.get_text()),
-                    marker,
-                    value_type: Self::build_value_type(&value_type)?,
-                    span: Self::extract_span(&**property),
-                })
-            }).collect::<GqlResult<Vec<_>>>()
-        }).transpose()?.unwrap_or_default();
-        Ok(PropertyTypesSpecification { properties, span: Self::extract_span(cst) })
+        let properties = cst
+            .propertyTypeList()
+            .map(|list| {
+                list.propertyType_all()
+                    .iter()
+                    .map(|property| {
+                        let name = Self::required(property.propertyName(), "property name")?;
+                        let value_type = Self::required(
+                            property.propertyValueType().and_then(|value| value.valueType()),
+                            "property value type",
+                        )?;
+                        let marker = property.typed().map(|marker| {
+                            if marker.DOUBLE_COLON().is_some() {
+                                PropertyTypeMarker::DoubleColon
+                            } else {
+                                PropertyTypeMarker::Typed
+                            }
+                        });
+                        Ok(PropertyTypeSpecification {
+                            name: Self::identifier_text(&name.get_text()),
+                            marker,
+                            value_type: Self::build_value_type(&value_type)?,
+                            span: Self::extract_span(&**property),
+                        })
+                    })
+                    .collect::<GqlResult<Vec<_>>>()
+            })
+            .transpose()?
+            .unwrap_or_default();
+        Ok(PropertyTypesSpecification {
+            properties,
+            span: Self::extract_span(cst),
+        })
     }
 }

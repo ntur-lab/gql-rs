@@ -430,13 +430,11 @@ mod value_type_tests {
             })
         ));
 
-        let ast = analyze("CREATE GRAPH TYPE g AS { (p :Person { name STRING(1, 64) NOT NULL }) }")
-            .expect("query should parse");
+        let ast =
+            analyze("CREATE GRAPH TYPE g AS { (p :Person { name STRING(1, 64) NOT NULL }) }").expect("query should parse");
         let json = serde_json::to_string(&ast).expect("AST serializes");
         assert!(
-            json.contains(
-                r#""value_type":{"base":{"String":{"min_length":1,"max_length":64}},"not_null":true}"#
-            ),
+            json.contains(r#""value_type":{"base":{"String":{"min_length":1,"max_length":64}},"not_null":true}"#),
             "{json}"
         );
     }
@@ -542,7 +540,8 @@ mod value_type_tests {
 
     #[test]
     fn typed_let_variables_keep_their_declared_type() {
-        let definitions = let_definitions("LET VALUE x :: UINT8 NOT NULL = 5, VALUE y TYPED STRING(3) = 'abc', z = 1 RETURN x, y, z");
+        let definitions =
+            let_definitions("LET VALUE x :: UINT8 NOT NULL = 5, VALUE y TYPED STRING(3) = 'abc', z = 1 RETURN x, y, z");
         assert_eq!(
             definitions[0].declared_type,
             Some(ValueType::new(integer(false, IntegerSize::Bits8), true))
@@ -575,14 +574,32 @@ mod value_type_tests {
             analyze(query).unwrap_or_else(|error| panic!("query: {query}, error: {error}"));
         }
         for (query, message) in [
-            ("LET VALUE x :: INT8 = 'abc' RETURN x", "declared as INT8 cannot be initialized with a value of type STRING"),
-            ("LET VALUE x :: INT NOT NULL = NULL RETURN x", "declared as INTEGER NOT NULL cannot be initialized with NULL"),
-            ("LET VALUE x :: DATE = 1 RETURN x", "declared as DATE cannot be initialized with a value of type INTEGER"),
-            ("LET VALUE x :: LIST<INT> = ['a'] RETURN x", "declared as LIST cannot be initialized with a value of type LIST"),
-            ("RETURN LET VALUE x :: BOOLEAN = 1 IN x END", "declared as BOOLEAN cannot be initialized"),
+            (
+                "LET VALUE x :: INT8 = 'abc' RETURN x",
+                "declared as INT8 cannot be initialized with a value of type STRING",
+            ),
+            (
+                "LET VALUE x :: INT NOT NULL = NULL RETURN x",
+                "declared as INTEGER NOT NULL cannot be initialized with NULL",
+            ),
+            (
+                "LET VALUE x :: DATE = 1 RETURN x",
+                "declared as DATE cannot be initialized with a value of type INTEGER",
+            ),
+            (
+                "LET VALUE x :: LIST<INT> = ['a'] RETURN x",
+                "declared as LIST cannot be initialized with a value of type LIST",
+            ),
+            (
+                "RETURN LET VALUE x :: BOOLEAN = 1 IN x END",
+                "declared as BOOLEAN cannot be initialized",
+            ),
         ] {
             let error = analyze(query).expect_err(&format!("query must fail: {query}"));
-            assert!(matches!(error, GqlError::Validation { .. }), "query: {query}, error: {error}");
+            assert!(
+                matches!(error, GqlError::Validation { .. }),
+                "query: {query}, error: {error}"
+            );
             assert!(error.message().contains(message), "query: {query}, error: {error}");
         }
         assert!(analyze("LET VALUE x :: STRING(5, 2) = 'a' RETURN x").is_err());

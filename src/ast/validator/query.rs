@@ -71,9 +71,15 @@ pub(super) fn validate_query_clauses(basic: &QueryClauses, scope: &mut SemanticC
                         ));
                     }
                     if ord_var == var_name {
-                        return Err(validation_err("FOR ordinality/offset duplicates its iteration variable", Some(&for_clause.span)));
+                        return Err(validation_err(
+                            "FOR ordinality/offset duplicates its iteration variable",
+                            Some(&for_clause.span),
+                        ));
                     }
-                    scope.bind(ord_var, Symbol::new(Some(TypeSpec::integer()), Some(false), &for_clause.span));
+                    scope.bind(
+                        ord_var,
+                        Symbol::new(Some(TypeSpec::integer()), Some(false), &for_clause.span),
+                    );
                 }
             }
             QueryClause::Page(page_stmt) => {
@@ -115,15 +121,24 @@ pub(super) fn validate_query_clauses(basic: &QueryClauses, scope: &mut SemanticC
                 validate_group_clause(group, scope.names(), &return_aliases)?;
                 validate_non_aggregated_return_variables_in_group_by(return_clause, group)?;
                 if matches!(return_clause.projection, ReturnProjection::Wildcard) {
-                    let grouped: HashSet<&str> = group.keys.as_ref().into_iter().flatten()
-                        .map(|key| match key { GroupKey::BindingVariable { name, .. } => name.trim() })
+                    let grouped: HashSet<&str> = group
+                        .keys
+                        .as_ref()
+                        .into_iter()
+                        .flatten()
+                        .map(|key| match key {
+                            GroupKey::BindingVariable { name, .. } => name.trim(),
+                        })
                         .collect();
                     let mut variables: Vec<&String> = scope.names().iter().collect();
                     variables.sort();
                     for variable in variables {
                         if !grouped.contains(variable.as_str()) {
                             return Err(validation_err(
-                                format!("Non-aggregated variable '{}' in RETURN * must appear in GROUP BY", variable),
+                                format!(
+                                    "Non-aggregated variable '{}' in RETURN * must appear in GROUP BY",
+                                    variable
+                                ),
                                 Some(&return_clause.span),
                             ));
                         }
@@ -151,24 +166,37 @@ pub(super) fn validate_query_clauses(basic: &QueryClauses, scope: &mut SemanticC
     })
 }
 
-
 fn project_return(return_clause: &ReturnClause, scope: &SemanticContext) -> QueryOutput {
     let ReturnProjection::Items(items) = &return_clause.projection else {
-        return QueryOutput::projected(scope.iter().map(|(name, symbol)| OutputColumn {
-            names: vec![name.to_owned()],
-            symbol: symbol.clone(),
-            explicit_alias: false,
-        }).collect());
+        return QueryOutput::projected(
+            scope
+                .iter()
+                .map(|(name, symbol)| OutputColumn {
+                    names: vec![name.to_owned()],
+                    symbol: symbol.clone(),
+                    explicit_alias: false,
+                })
+                .collect(),
+        );
     };
 
-    QueryOutput::projected(items.iter().map(|item| {
-        let symbol = scope.expression_symbol(&item.expression, &item.span);
-        let names = match &item.alias {
-            Some(alias) => vec![alias.trim().to_owned()],
-            None => derive_output_names_from_expression(&item.expression),
-        };
-        OutputColumn { names, symbol, explicit_alias: item.alias.is_some() }
-    }).collect())
+    QueryOutput::projected(
+        items
+            .iter()
+            .map(|item| {
+                let symbol = scope.expression_symbol(&item.expression, &item.span);
+                let names = match &item.alias {
+                    Some(alias) => vec![alias.trim().to_owned()],
+                    None => derive_output_names_from_expression(&item.expression),
+                };
+                OutputColumn {
+                    names,
+                    symbol,
+                    explicit_alias: item.alias.is_some(),
+                }
+            })
+            .collect(),
+    )
 }
 
 /// Function to validate a MATCH clause, ensuring that all patterns and their components are structurally and semantically correct. This includes checking that path patterns are well-formed, that any variables used are properly declared and do not conflict with each other, and that any mode-specific constraints on patterns are respected. The function also manages the scope of declared variables to ensure that they are available for subsequent query steps.
@@ -239,10 +267,7 @@ pub(super) fn derive_output_names_from_expression(expression: &Expression) -> Ve
 }
 
 /// Function to validate LET definitions and updates variable scope incrementally.
-pub(super) fn validate_let_statement(
-    let_statement: &LetStatement,
-    scope: &mut SemanticContext,
-) -> Result<(), GqlError> {
+pub(super) fn validate_let_statement(let_statement: &LetStatement, scope: &mut SemanticContext) -> Result<(), GqlError> {
     if let_statement.variable_definitions.is_empty() {
         return Err(validation_err(
             "LET statement must contain at least one variable definition".to_string(),
@@ -275,7 +300,10 @@ pub(super) fn validate_let_statement(
     Ok(())
 }
 
-pub(super) fn validate_let_definition(definition: &VariableDefinition, scope: &mut SemanticContext) -> Result<(), GqlError> {
+pub(super) fn validate_let_definition(
+    definition: &VariableDefinition,
+    scope: &mut SemanticContext,
+) -> Result<(), GqlError> {
     scope.validate(&definition.expression)?;
     validate_declared_variable_type(definition, scope.names(), scope.types())?;
     let symbol = match &definition.declared_type {
@@ -516,10 +544,7 @@ pub(super) fn collect_non_aggregated_variable_refs(
 }
 
 /// Function to validate ORDER BY items against declared variables and return aliases.
-pub(super) fn validate_typed_order_clause(
-    order_clause: &OrderClause,
-    scope: &SemanticContext,
-) -> Result<(), GqlError> {
+pub(super) fn validate_typed_order_clause(order_clause: &OrderClause, scope: &SemanticContext) -> Result<(), GqlError> {
     if order_clause.items.is_empty() {
         return Err(validation_err(
             "ORDER BY must contain at least one sort item".to_string(),
@@ -536,7 +561,10 @@ pub(super) fn validate_typed_order_clause(
                 || is_boolean_type(&order_type)
                 || matches!(order_type, TypeSpec::Any)
                 || (matches!(&item.expression, Expression::Variable { .. })
-                    && matches!(order_type, TypeSpec::Node { .. } | TypeSpec::Edge { .. } | TypeSpec::Path));
+                    && matches!(
+                        order_type,
+                        TypeSpec::Node { .. } | TypeSpec::Edge { .. } | TypeSpec::Path
+                    ));
             if !sortable {
                 return Err(validation_err(
                     format!("ORDER BY expression has non-sortable type {}", type_name(&order_type)),
@@ -616,9 +644,7 @@ fn simple_case_when_value_type(
 ) -> Option<TypeSpec> {
     match when_value {
         Expression::WhenOperand(operand) => match &operand.kind {
-            WhenOperandKind::Comparison { right, .. } => {
-                infer_expression_type(right, inferred, Some(declared_variables))
-            }
+            WhenOperandKind::Comparison { right, .. } => infer_expression_type(right, inferred, Some(declared_variables)),
             _ => None,
         },
         other => infer_expression_type(other, inferred, Some(declared_variables)),
@@ -630,7 +656,6 @@ pub(super) fn validate_typed_case_expression(
     case_expression: &CaseExpression,
     scope: &SemanticContext,
 ) -> Result<(), GqlError> {
-
     match &case_expression.case_type {
         CaseType::Simple(simple_case) => {
             scope.validate(&simple_case.test_expression)?;
@@ -702,18 +727,30 @@ fn validate_predicate_type(
     Ok(())
 }
 
-pub(super) fn validate_condition(expression: &Expression, scope: &SemanticContext, name: &str, span: &Span) -> Result<(), GqlError> {
+pub(super) fn validate_condition(
+    expression: &Expression,
+    scope: &SemanticContext,
+    name: &str,
+    span: &Span,
+) -> Result<(), GqlError> {
     scope.validate(expression)?;
     validate_predicate_type(expression, scope.names(), scope.types(), name, Some(span))
 }
 
 #[cfg(test)]
 pub(super) fn validate_case_expression(expression: &CaseExpression, names: &HashSet<String>) -> Result<(), GqlError> {
-    validate_typed_case_expression(expression, &SemanticContext::from_expression_scope(names, &HashMap::new()))
+    validate_typed_case_expression(
+        expression,
+        &SemanticContext::from_expression_scope(names, &HashMap::new()),
+    )
 }
 
 #[cfg(test)]
-pub(super) fn validate_predicate_condition_type(expression: &Expression, names: &HashSet<String>, context: &str) -> Result<(), GqlError> {
+pub(super) fn validate_predicate_condition_type(
+    expression: &Expression,
+    names: &HashSet<String>,
+    context: &str,
+) -> Result<(), GqlError> {
     validate_predicate_type(expression, names, &HashMap::new(), context, None)
 }
 

@@ -110,9 +110,7 @@ mod structural_expression_tests {
             "query: {query}, error: {error}"
         );
         assert!(
-            error
-                .message()
-                .contains(&format!("Unknown variable '{variable}'")),
+            error.message().contains(&format!("Unknown variable '{variable}'")),
             "query: {query}, error: {error}"
         );
     }
@@ -122,8 +120,7 @@ mod structural_expression_tests {
         match expression {
             Expression::Literal(Literal::String(value)) => value == text,
             Expression::Binary(binary) => {
-                contains_string_literal(&binary.left, text)
-                    || contains_string_literal(&binary.right, text)
+                contains_string_literal(&binary.left, text) || contains_string_literal(&binary.right, text)
             }
             Expression::Unary(unary) => contains_string_literal(&unary.expression, text),
             Expression::FunctionCall(call) => call
@@ -134,9 +131,7 @@ mod structural_expression_tests {
                 .elements
                 .iter()
                 .any(|element| contains_string_literal(element, text)),
-            Expression::Map(items) => items
-                .iter()
-                .any(|item| contains_string_literal(&item.value, text)),
+            Expression::Map(items) => items.iter().any(|item| contains_string_literal(&item.value, text)),
             _ => false,
         }
     }
@@ -148,10 +143,7 @@ mod structural_expression_tests {
         assert_eq!(call.name, "FLOOR");
         let sum = binary(&call.arguments[0]);
         assert_eq!(sum.operator, Operator::Plus);
-        assert!(matches!(
-            *sum.right,
-            Expression::Literal(Literal::Integer(1))
-        ));
+        assert!(matches!(*sum.right, Expression::Literal(Literal::Integer(1))));
         let product = binary(&sum.left);
         assert_eq!(product.operator, Operator::Star);
         assert_property(&product.left, "n", "price");
@@ -204,9 +196,10 @@ mod structural_expression_tests {
                 !contains_string_literal(&expression, "x+1"),
                 "argument was reconstructed from text: {query} -> {expression:?}"
             );
-            let structural = call.arguments.iter().filter(|argument| {
-                matches!(argument, Expression::Binary(binary) if binary.operator == Operator::Plus)
-            });
+            let structural = call
+                .arguments
+                .iter()
+                .filter(|argument| matches!(argument, Expression::Binary(binary) if binary.operator == Operator::Plus));
             assert!(structural.count() >= 1, "query: {query} -> {expression:?}");
         }
     }
@@ -235,8 +228,7 @@ mod structural_expression_tests {
 
     #[test]
     fn binary_set_functions_preserve_set_quantifier_and_arguments() {
-        let expression =
-            single_return_expression("MATCH (n) RETURN PERCENTILE_CONT(DISTINCT n.score, 0.5)");
+        let expression = single_return_expression("MATCH (n) RETURN PERCENTILE_CONT(DISTINCT n.score, 0.5)");
         let call = function_call(&expression);
         assert_eq!(call.name, "PERCENTILE_CONT");
         assert!(matches!(call.distinct, DistinctQualifier::Distinct));
@@ -370,9 +362,7 @@ mod structural_expression_tests {
 
     #[test]
     fn numeric_literal_forms_are_decoded() {
-        let expressions = return_expressions(
-            "RETURN 0x1F, 0o17, 0b101, 1_000, 0x_FF, 10M, 1.5M, 2.5F, 3D, 1e3, 1.5e-1F",
-        );
+        let expressions = return_expressions("RETURN 0x1F, 0o17, 0b101, 1_000, 0x_FF, 10M, 1.5M, 2.5F, 3D, 1e3, 1.5e-1F");
         let integers = [31, 15, 5, 1000, 255];
         for (expression, expected) in expressions.iter().zip(integers) {
             assert!(
@@ -399,7 +389,10 @@ mod structural_expression_tests {
     #[test]
     fn non_decimal_integer_literals_use_the_narrowest_variant() {
         let expression = single_return_expression("RETURN 0x7FFFFFFFFFFFFFFF");
-        assert!(matches!(expression, Expression::Literal(Literal::Integer(i64::MAX))), "{expression:?}");
+        assert!(
+            matches!(expression, Expression::Literal(Literal::Integer(i64::MAX))),
+            "{expression:?}"
+        );
         let expression = single_return_expression("RETURN 0x8000000000000000");
         assert!(
             matches!(expression, Expression::Literal(Literal::BigInteger(value)) if value == 1i128 << 63),
@@ -408,10 +401,7 @@ mod structural_expression_tests {
         let error = analyze("RETURN 0x80000000000000000000000000000000").expect_err("out of range");
         assert!(error.message().contains("outside the signed 128-bit range"));
 
-        for query in [
-            "RETURN -0x8000000000000000",
-            "RETURN FLOOR(-9223372036854775808)",
-        ] {
+        for query in ["RETURN -0x8000000000000000", "RETURN FLOOR(-9223372036854775808)"] {
             let expression = single_return_expression(query);
             let value = match &expression {
                 Expression::FunctionCall(call) => call.arguments[0].clone(),
@@ -510,7 +500,8 @@ mod structural_expression_tests {
         let ProgramBody::Activity {
             activity: ProgramActivity::Transaction(TransactionActivity::WithBody { body, .. }),
             ..
-        } = &ast.body else {
+        } = &ast.body
+        else {
             panic!("expected a procedure body");
         };
         let [BindingVariableDefinition::BindingTable(table)] = body.definitions.as_slice() else {
@@ -610,7 +601,10 @@ mod structural_expression_tests {
 
     #[test]
     fn accent_quoted_variables_work_in_element_id() {
-        for query in ["MATCH (`x`) RETURN ELEMENT_ID(`x`)", "MATCH (`x`) RETURN ELEMENT_ID(`x`) AS id"] {
+        for query in [
+            "MATCH (`x`) RETURN ELEMENT_ID(`x`)",
+            "MATCH (`x`) RETURN ELEMENT_ID(`x`) AS id",
+        ] {
             let expression = single_return_expression(query);
             let call = function_call(&expression);
             assert!(
@@ -638,10 +632,12 @@ mod structural_expression_tests {
     #[test]
     fn next_passes_on_the_returned_columns_with_their_aliases() {
         analyze("MATCH (n) RETURN n AS x NEXT RETURN count(x)").expect("an alias returned before NEXT is visible after it");
-        analyze("MATCH (n) RETURN n.name AS name NEXT RETURN name").expect("a projected property alias is visible after NEXT");
+        analyze("MATCH (n) RETURN n.name AS name NEXT RETURN name")
+            .expect("a projected property alias is visible after NEXT");
         analyze("MATCH (n) NEXT RETURN n").expect("a source without RETURN passes on its bindings");
 
-        let error = analyze("MATCH (n) RETURN n AS x NEXT RETURN n").expect_err("a variable not returned before NEXT is not visible");
+        let error = analyze("MATCH (n) RETURN n AS x NEXT RETURN n")
+            .expect_err("a variable not returned before NEXT is not visible");
         assert!(matches!(error, GqlError::Validation { .. }), "got {error:?}");
     }
 
@@ -656,6 +652,7 @@ mod structural_expression_tests {
             assert!(matches!(error, GqlError::Validation { .. }), "{query}: got {error:?}");
         }
         analyze("MATCH (n) RETURN count(n) AS total NEXT RETURN total").expect("a named aggregate is visible after NEXT");
-        analyze("MATCH (n) RETURN count(n) NEXT RETURN 1").expect("an unnamed column does not block a query that needs no variable");
+        analyze("MATCH (n) RETURN count(n) NEXT RETURN 1")
+            .expect("an unnamed column does not block a query that needs no variable");
     }
 }
