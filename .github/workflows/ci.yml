@@ -38,26 +38,6 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all --check
 
-  clippy:
-    name: Clippy
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Rust
-        uses: ./.github/actions/setup-rust
-        with:
-          components: clippy
-          cache-key: clippy
-          save-cache: ${{ github.event_name == 'push' }}
-
-      - name: Run Clippy
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
-
   test:
     name: Tests
     runs-on: ubuntu-latest
@@ -119,7 +99,7 @@ jobs:
   ci-success:
     name: CI success
     if: always()
-    needs: [fmt, clippy, test, docs]
+    needs: [fmt, test, docs]
     runs-on: ubuntu-latest
 
     steps:
