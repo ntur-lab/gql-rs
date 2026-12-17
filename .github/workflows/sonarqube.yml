@@ -2,8 +2,8 @@ name: SonarQube
 
 on:
   push:
-    branches:
-      - dev
+    branches: ["dev-ci"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,7 +15,6 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  RUST_TOOLCHAIN: 1.99.0
 
 jobs:
   sonarqube:
@@ -24,51 +23,59 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install Rust toolchain
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" \
-            --profile minimal \
-            --component clippy
-          rustup default "$RUST_TOOLCHAIN"
-
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
         with:
-          shared-key: sonarqube
-          save-if: true
+          components: clippy llvm-tools-preview
+          cache-key: sonarqube
+          save-cache: "true"
 
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2
+        with:
+          tool: cargo-llvm-cov
+
+      # Report only: the CI workflow is the gate that fails on warnings.
       - name: Generate Clippy report
         run: |
+          mkdir -p target
           cargo clippy \
+            --locked \
             --all-targets \
             --all-features \
             --message-format=json \
-            -- \
-            -D warnings \
-            | tee clippy.json
+            > target/clippy.json
+
+      - name: Generate coverage report
+        run: >
+          cargo llvm-cov
+          --locked
+          --all-features
+          --ignore-filename-regex 'src/antlr/'
+          --lcov
+          --output-path target/lcov.info
+
+      - name: Read package version
+        id: package
+        run: echo "version=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
 
       - name: Cache SonarQube packages
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
 
-      - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
+      - name: SonarQube scan
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         with:
           args: >
-            -Dsonar.projectKey=ntur-lab_gql-rs
-            -Dsonar.organization=ntur-lab
-            -Dsonar.sources=src
-            -Dsonar.tests=tests
-            -Dsonar.sourceEncoding=UTF-8
-            -Dsonar.rust.clippyReport.reportPaths=clippy.json
-            -Dsonar.exclusions=src/antlr/**/*
+            -Dproject.settings=.config/sonar-project.properties
+            -Dsonar.projectVersion=${{ steps.package.outputs.version }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
