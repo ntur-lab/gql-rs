@@ -2,7 +2,7 @@ name: SonarQube
 
 on:
   push:
-    branches: ["dev-ci"]
+    branches: ["dev"]
   workflow_dispatch:
 
 permissions:
