@@ -31,7 +31,7 @@ jobs:
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
         with:
-          components: clippy llvm-tools-preview
+          components: llvm-tools-preview
           cache-key: sonarqube
           save-cache: "true"
 
@@ -39,17 +39,6 @@ jobs:
         uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2
         with:
           tool: cargo-llvm-cov
-
-      # Report only: the CI workflow is the gate that fails on warnings.
-      - name: Generate Clippy report
-        run: |
-          mkdir -p target
-          cargo clippy \
-            --locked \
-            --all-targets \
-            --all-features \
-            --message-format=json \
-            > target/clippy.json
 
       - name: Generate coverage report
         run: >
