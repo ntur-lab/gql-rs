@@ -961,7 +961,7 @@ impl GQLAstBuilder {
     pub(super) fn build_for_clause_from_context(for_stmt: &ForStatementContextAll) -> GqlResult<ForClause> {
         let span = Self::extract_span(for_stmt);
 
-        let for_item: Rc<antlr_rust::parser_rule_context::BaseParserRuleContext<'_, ForItemContextExt<'_>>> = for_stmt
+        let for_item: Rc<antlr4rust::parser_rule_context::BaseParserRuleContext<'_, ForItemContextExt<'_>>> = for_stmt
             .forItem()
             .ok_or_else(|| Self::parse_err("CST not valid: forItem missing in forStatement".into()))?;
 

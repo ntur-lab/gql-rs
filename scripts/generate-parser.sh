@@ -27,7 +27,7 @@ set -eu
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repository_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
 grammar_dir="$repository_root/resources"
-generator="$grammar_dir/antlr4-4.8-2-SNAPSHOT-complete.jar"
+generator="$grammar_dir/antlr4-4.13.3-SNAPSHOT-complete.jar"
 output_dir="$repository_root/src/antlr"
 utility_dir="$output_dir/utility"
 
