@@ -28,31 +28,23 @@ such changes, and the grammar would no longer explain the parser's behaviour.
 
 ## Compatible generator
 
-The crate currently uses `antlr-rust = "0.3.0-beta"`. Its generated sources are
-compatible with the Rust-target ANTLR 4.8 generator historically named:
+For `antlr4rust = "0.6.0"`, use the Rust-target generator
+[antlr4-4.13.3-SNAPSHOT-complete.jar](https://github.com/antlr4rust/antlr4/releases/download/v0.6.0/antlr4-4.13.3-SNAPSHOT-complete.jar)
+from the [antlr4rust v0.6.0 release](https://github.com/antlr4rust/antlr4/releases/tag/v0.6.0).
 
-```text
-antlr4-4.8-2-SNAPSHOT-complete.jar
-```
-
-This is the Rust-target generator distributed by the `antlr4rust` project, not
-an unmodified ANTLR Java-target release. Do not replace it with a newer standard
-ANTLR JAR without also planning and testing a runtime/code-generator migration.
-
-The exact generator is kept in the source repository for maintainers, but is
-excluded from the crate published on crates.io. If it is not present locally,
-download the matching `antlr4rust` release asset:
+The generation script expects the JAR in `resources/`. If it is missing,
+download it from the repository root with the following command.
 
 ```sh
 curl --fail --location \
-  --output resources/antlr4-4.8-2-SNAPSHOT-complete.jar \
-  https://github.com/rrevenantt/antlr4rust/releases/download/antlr4-4.8-2-Rust0.3.0-beta/antlr4-4.8-2-SNAPSHOT-complete.jar
+  --output resources/antlr4-4.13.3-SNAPSHOT-complete.jar \
+  https://github.com/antlr4rust/antlr4/releases/download/v0.6.0/antlr4-4.13.3-SNAPSHOT-complete.jar
 ```
 
 Verify the downloaded generator before running it:
 
 ```sh
-echo "d23d7b0006f7477243d2d85c54632baa1932a5e05588e0c2548dbe3dd69f4637  resources/antlr4-4.8-2-SNAPSHOT-complete.jar" \
+echo "391e77311794f7c8fed2bc6d291f54b04725e37456d79e1981edfd3fc919b677  resources/antlr4-4.13.3-SNAPSHOT-complete.jar" \
   | shasum -a 256 -c -
 ```
 
@@ -72,9 +64,9 @@ java -version
 - semantic checks belong in `src/ast/validator`, not in lexer or parser rules;
 - CST-to-AST mapping belongs in `src/ast/builder`.
 
-Keywords are case-insensitive because their lexer rules are composed from the
-`A` through `Z` fragments. The ANTLR 4.8 Rust generator does not support the
-newer `caseInsensitive` grammar option.
+The grammar enables `caseInsensitive = true`. Write keywords as quoted literals
+such as `MATCH: 'MATCH';`. Use `options { caseInsensitive = false; }` on rules
+where case matters, such as the Unicode escape prefixes `\u` and `\U`.
 
 ## Update workflow
 
@@ -99,7 +91,7 @@ From the repository root, run:
 
 The script:
 
-1. checks that Java and the bundled JAR are available;
+1. checks that Java and the downloaded JAR are available;
 2. generates every artifact in a temporary directory;
 3. verifies that all eight expected files were produced;
 4. replaces the generated Rust and utility files only after successful
@@ -120,7 +112,7 @@ temporary output directory:
 ```sh
 cd resources
 temporary_dir=$(mktemp -d)
-java -jar antlr4-4.8-2-SNAPSHOT-complete.jar \
+java -jar antlr4-4.13.3-SNAPSHOT-complete.jar \
   -Dlanguage=Rust \
   -listener \
   -visitor \
@@ -192,7 +184,7 @@ input path rather than `resources/GQL.g4`.
 
 ### Rust compilation fails after regeneration
 
-Verify that the generator matches `antlr-rust = "0.3.0-beta"`. Then inspect
+Verify that the generator matches `antlr4rust = "0.6.0"`. Then inspect
 changed context types and update the corresponding code in `src/ast/builder`.
 
 ### Parsing succeeds but the AST is wrong

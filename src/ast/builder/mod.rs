@@ -26,9 +26,9 @@ use crate::ast::model::Span;
 use crate::constants::function_names as fn_names;
 use crate::error_handler::error::GqlError;
 use crate::types::GqlResult;
-use antlr_rust::parser_rule_context::ParserRuleContext;
-use antlr_rust::token::Token;
-use antlr_rust::tree::ParseTree;
+use antlr4rust::parser_rule_context::ParserRuleContext;
+use antlr4rust::token::Token;
+use antlr4rust::tree::ParseTree;
 use std::rc::Rc;
 
 // Statement-level CST -> AST mapping helpers.

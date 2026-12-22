@@ -45,7 +45,7 @@ exclude = [
 ]
 
 [dependencies]
-antlr-rust = "0.3.0-beta"
+antlr4rust = "0.6.0"
 serde = { version = "1.0.229", features = ["derive"] }
 
 [dev-dependencies]

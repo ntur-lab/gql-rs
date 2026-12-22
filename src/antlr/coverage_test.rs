@@ -23,9 +23,10 @@
 use super::gqllexer::GQLLexer;
 use super::gqllistener::GQLListener;
 use super::gqlparser::{GQLParser, GQLParserContext, GQLParserContextType, ruleNames};
-use antlr_rust::common_token_stream::CommonTokenStream;
-use antlr_rust::tree::{ParseTreeListener, ParseTreeWalker};
-use antlr_rust::{InputStream, Parser};
+use antlr4rust::common_token_stream::CommonTokenStream;
+use antlr4rust::errors::ANTLRError;
+use antlr4rust::tree::{ParseTreeListener, ParseTreeWalker};
+use antlr4rust::{InputStream, Parser};
 use cucumber::gherkin::{Feature, GherkinEnv};
 use std::collections::BTreeSet;
 use std::fs;
@@ -37,11 +38,12 @@ struct RuleCoverage {
 }
 
 impl<'input> ParseTreeListener<'input, GQLParserContextType> for RuleCoverage {
-    fn enter_every_rule(&mut self, context: &dyn GQLParserContext<'input>) {
+    fn enter_every_rule(&mut self, context: &dyn GQLParserContext<'input>) -> Result<(), ANTLRError> {
         let rule_index = context.get_rule_index();
         if rule_index < ruleNames.len() {
             self.covered.insert(rule_index);
         }
+        Ok(())
     }
 }
 
@@ -76,7 +78,8 @@ fn tck_covers_all_reachable_parser_rules() {
                     .gqlProgram()
                     .unwrap_or_else(|error| panic!("cannot parse TCK query: {error:?}\n{query}"));
                 coverage =
-                    *ParseTreeWalker::<GQLParserContextType, dyn GQLListener<'_>>::walk(Box::new(coverage), tree.as_ref());
+                    *ParseTreeWalker::<GQLParserContextType, dyn GQLListener<'_>>::walk(Box::new(coverage), tree.as_ref())
+                        .unwrap_or_else(|error| panic!("cannot walk TCK query: {error:?}\n{query}"));
             }
         }
     }

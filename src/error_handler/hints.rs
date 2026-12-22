@@ -28,9 +28,9 @@
 //! and the first match is appended to the error message.
 
 use crate::antlr::gqllexer::{self, GQLLexer};
-use antlr_rust::InputStream;
-use antlr_rust::TokenSource;
-use antlr_rust::token::{TOKEN_DEFAULT_CHANNEL, TOKEN_EOF, Token};
+use antlr4rust::InputStream;
+use antlr4rust::TokenSource;
+use antlr4rust::token::{TOKEN_DEFAULT_CHANNEL, TOKEN_EOF, Token};
 
 /// Keywords that GQL allows as identifiers (`nonReservedWords` in GQL.g4).
 const NON_RESERVED_WORDS: &[&str] = &[
@@ -85,7 +85,7 @@ const NON_RESERVED_WORDS: &[&str] = &[
 
 /// A default-channel token: its type and its text.
 struct LexedToken {
-    kind: isize,
+    kind: i32,
     text: String,
 }
 
@@ -341,7 +341,7 @@ fn first_in_predicate(tokens: &[LexedToken]) -> bool {
 }
 
 /// Tokens that open a bracket: `[` and the edge forms `-[`, `<-[`, `~[`, `<~[`.
-const BRACKET_OPENERS: &[isize] = &[
+const BRACKET_OPENERS: &[i32] = &[
     gqllexer::LEFT_BRACKET,
     gqllexer::MINUS_LEFT_BRACKET,
     gqllexer::LEFT_ARROW_BRACKET,
@@ -350,7 +350,7 @@ const BRACKET_OPENERS: &[isize] = &[
 ];
 
 /// Tokens that close a bracket: `]` and the edge forms `]-`, `]->`, `]~`, `]~>`.
-const BRACKET_CLOSERS: &[isize] = &[
+const BRACKET_CLOSERS: &[i32] = &[
     gqllexer::RIGHT_BRACKET,
     gqllexer::RIGHT_BRACKET_MINUS,
     gqllexer::BRACKET_RIGHT_ARROW,
@@ -359,7 +359,7 @@ const BRACKET_CLOSERS: &[isize] = &[
 ];
 
 /// Keywords that start a statement or clause: after a LET they show it was a LET statement.
-const STATEMENT_KEYWORDS: &[isize] = &[
+const STATEMENT_KEYWORDS: &[i32] = &[
     gqllexer::MATCH,
     gqllexer::OPTIONAL,
     gqllexer::RETURN,
