@@ -57,11 +57,11 @@ use crate::error_handler::error::GqlError;
 use crate::error_handler::error_listener::GqlErrorListener;
 use crate::error_handler::hints::syntax_hint;
 use crate::types::GqlResult;
-use antlr_rust::common_token_stream::CommonTokenStream;
-use antlr_rust::int_stream::IntStream;
-use antlr_rust::token::{TOKEN_DEFAULT_CHANNEL, TOKEN_EOF, Token};
-use antlr_rust::token_stream::TokenStream;
-use antlr_rust::{InputStream, Parser};
+use antlr4rust::common_token_stream::CommonTokenStream;
+use antlr4rust::int_stream::IntStream;
+use antlr4rust::token::{TOKEN_DEFAULT_CHANNEL, TOKEN_EOF, Token};
+use antlr4rust::token_stream::TokenStream;
+use antlr4rust::{InputStream, Parser};
 use std::rc::Rc;
 
 /// Parses GQL source and builds a typed AST without semantic validation.

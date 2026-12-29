@@ -30,8 +30,8 @@ Main builder modules:
 For application code, `gql_rs::parse(query)` performs lexing, parsing, and typed AST construction without invoking the semantic validator.
 Use `gql_rs::analyze(query)` to include semantic validation.
 
-Whitespace and comments before the first token are skipped (the `antlr-rust` token stream does
-not do it on its own, issue #38). An input with no statement at all (empty, or only whitespace
+The query analyzer skips leading whitespace and comments in the `antlr4rust` token
+stream before parsing. An input with no statement at all (empty, or only whitespace
 and comments) fails with `Parse error: Empty query: the input contains no GQL statement`.
 
 The functions described below are builder implementation details.

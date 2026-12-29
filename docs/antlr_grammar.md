@@ -46,12 +46,12 @@ At the top of GQL.g4:
 - grammar name: `GQL`
 - parser rules use lower-camel-case names
 - lexer rules use upper-case names
-- case-insensitive keywords are composed from the `A` through `Z` fragments
+- keywords use quoted literals such as `MATCH: 'MATCH';`
 - Rule names follow an ISO-like naming style with numbered section comments.
 
-The explicit letter fragments are required by the ANTLR 4.8 Rust-target
-generator currently used by the project. That generator does not support the
-newer `caseInsensitive` grammar option.
+The grammar enables `caseInsensitive = true` so keywords match in any case.
+Rules for escape sequences, numeric base prefixes, the exact number suffix
+and the byte string prefix override this setting to preserve their spelling.
 
 ## High-level grammar structure
 

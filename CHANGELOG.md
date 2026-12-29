@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - Unreleased
+
+### Changed
+
+- Migrated the parser from `antlr-rust` 0.3.0-beta to `antlr4rust` 0.6.0 and
+  regenerated the Rust parser, lexer, listener and visitor.
+- Replaced the 26 letter fragments with ANTLR's native `caseInsensitive` option.
+  Keywords still match in any case. Escape sequences, numeric base prefixes,
+  the exact number suffix and the byte string prefix retain their case rules.
+- Updated the parser generation guide with the matching generator and checksum.
+- Updated `serde`, `serde_json` and `tokio` to latest version.
+
+The public Rust API and the serialized AST format are unchanged.
+
 ## [0.1.0] - 2026-12-15
 
 This release changes the Rust AST and its JSON form. A migration guide from 0.0.x is
