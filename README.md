@@ -32,7 +32,7 @@ Add the crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gql-rs = "0.1.0"
+gql-rs = "0.1.1"
 ```
 
 The Cargo package is named `gql-rs` and its Rust library is imported as `gql_rs`.
@@ -188,7 +188,9 @@ The project uses the Rust 2024 edition and requires **Rust 1.99 or newer**. Run 
 cargo test
 ```
 
-**Next steps:** One of the main pain points is that the current dependency `antlr-rust:0.3.0-beta` has not been updated since 2022; for future releases, the team is evaluating replacing it with an official [ANTLR4](https://github.com/antlr/antlr4/blob/master/doc/cpp-target.md) target. Other planned language and semantic features are tracked in [Supported features](docs/supported_features.md#capability-overview).
+The parser uses `antlr4rust` 0.6.0. See the [parser generation guide](docs/generating_parser.md)
+for instructions on rebuilding it and [Supported features](docs/supported_features.md#capability-overview)
+for current coverage and planned work.
 
 ## About NTUR LAB
 
