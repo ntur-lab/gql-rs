@@ -182,6 +182,9 @@ Full API documentation is published on [docs.rs](https://docs.rs/gql-rs). Additi
 
 ## Development & Roadmap
 
+See the [project roadmap](ROADMAP.md) for release targets, planned changes
+and links to the GitHub issues behind each milestone.
+
 The project uses the Rust 2024 edition and requires **Rust 1.99 or newer**. Run the complete test suite with:
 
 ```bash
